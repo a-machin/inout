@@ -365,7 +365,7 @@ The figure is for your whole account, so other projects use it up too. The Sessi
 
 There are two ways to stop, in the project's settings. "Finish up first" is Finish up and stop for this project alone, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
 
-`c` on the Finish up and stop page lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets nothing starts by itself.
+`c` on the Finish up and stop page lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
 
 **InOut has to be told the figure.** Claude Code gives it to your status line script, on Pro, Max and Ultra. Have the script pass what it reads on stdin to `inout usage` as well, which sends InOut the week's percentage and when the week and the five hours reset, and nothing else, prints nothing and uses no tokens. For a script that starts with `input=$(cat)`, that's one more line: `printf '%s' "$input" | inout usage`. Until then the Session block says "InOut can't see your usage yet". InOut hears as a session finishes a reply, so one long turn can go past the budget first.
 

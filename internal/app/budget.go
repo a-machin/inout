@@ -64,6 +64,9 @@ func (m *Model) setBudget(project, typed string) {
 	m.notice = name + " stops at " + strconv.Itoa(n) + "% of the week"
 }
 
+// budgetRoom is how many lines the Session block needs to say it in full.
+const budgetRoom = 10
+
 // budgetOf is what the budget of project has done, "" for nothing.
 func budgetOf(projects []protocol.ProjectInfo, project string) string {
 	for _, p := range projects {
