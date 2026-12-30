@@ -236,6 +236,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, boardRowOf(m, proj))
 	}
 
+	rows = append(rows, serverRows(m, proj)...)
 	rows = append(rows, listRow{Kind: lrText})
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {

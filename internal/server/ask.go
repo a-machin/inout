@@ -307,7 +307,7 @@ func (s *Server) usersShell(id string, pid int) bool {
 		return false // it has closed, or isn't back yet after a restart
 	}
 	r := tab.Record
-	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
+	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && r.Server == "" && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
 }
 
 // runners are what a script is often run with, so they say nothing of what it is.

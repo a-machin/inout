@@ -579,6 +579,10 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		// again the next time it is shown.
 		return nil, rec, false, false, errGone
 	}
+	if rec.Server != "" {
+		// Nor is a dev server, which starts when somebody asks for it.
+		return nil, rec, false, false, errGone
+	}
 	if ts.closing(rec.ID) {
 		return nil, rec, false, false, errShut
 	}

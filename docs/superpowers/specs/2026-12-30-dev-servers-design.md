@@ -4,7 +4,7 @@ Each project has a list of the programs it needs running, such as its site. InOu
 
 The moment it's for: three sessions have each started their own copy of the site on three ports, the Mac is crawling, and nobody knows which one has the fix in it.
 
-Token use: one line as a session starts, only in a project with a list, at most 60 tokens on high and 25 on low. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "shorter".
+Token use: one line as a session starts, only in a project with a server Ash has agreed to, at most 60 tokens on high and none on low, where SERVERS says it's off. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "stops": a session on low can still run `inout dev`.
 
 ## The limits, set before building
 
@@ -12,7 +12,7 @@ Token use: one line as a session starts, only in a project with a list, at most 
 |---|---|---|
 | InOut's own processor use with 3 servers up and nothing changing | no more than 0.1% of one processor over the same InOut with none | the server's processor time over 5 minutes each way, in a throwaway InOut |
 | `inout dev start web` when web is up, the whole command | half of them under 150 ms, none over 500 ms | 50 runs in the same throwaway InOut |
-| Text added to a session | 60 tokens on high, 25 on low, 0 with no list | characters divided by 4, for a list of three |
+| Text added to a session | 60 tokens on high, 0 on low or with no list | characters divided by 4, for a list of three |
 
 ## The commands
 
@@ -72,7 +72,7 @@ SERVERS 2
   exited with status 1
 ```
 
-`✓` up, `◌` starting, `✗` stopped by itself, and no mark for one that isn't running. One that runs but doesn't answer says "not answering". The rows are only to read: its tab is under SESSIONS, in the group Servers.
+`✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each has two rows whatever it's doing, so the sessions under them don't move. The rows are only to read: its tab is under SESSIONS, in the group Servers.
 
 ## Approaches
 

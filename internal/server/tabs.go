@@ -268,8 +268,10 @@ type Tabs struct {
 	onSay func(tab string, rec store.TabRecord, was *store.Said)
 	// onEnd is told of each tab that has ended (see ended), with mu
 	// released; under mu.
-	onEnd    func(id string)
-	finished chan struct{} // closed once DetachAll or CloseAll begins
+	onEnd func(id string)
+	// onServerEnd is told of each dev server's tab that ends.
+	onServerEnd func(tab, how, last string, closed bool)
+	finished    chan struct{} // closed once DetachAll or CloseAll begins
 
 	// closedTabs are the tabs that closed recently, for reopening.
 	// closedChanged says they changed since onClosed was last told; both
@@ -463,6 +465,8 @@ type Opening struct {
 	// ClaudeArgs go on a Claude tab's command line after its session and
 	// before its prompt (a plugin's appendSystemPrompt, addDirs and model).
 	ClaudeArgs []string
+	// Server is the project's dev server a command tab runs (Open only).
+	Server string
 	// First puts the tab first among its project's tabs (OpenFor only).
 	First bool
 	// Choice, when set, is the agent and model to start, whatever Kind says:
@@ -503,7 +507,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		return nil, err
 	}
 	rec.Key, rec.Title = o.Key, o.Title
-	rec.Group = o.Group
+	rec.Group, rec.Server = o.Group, o.Server
 	if place == nil {
 		rec.ProjectID = o.Project
 		return ts.addFirst(rec, first, "", false)
@@ -2082,6 +2086,9 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 		return
 	}
 	removePinFile(e.tab.Record)
+	if e.tab.Record.Server != "" {
+		ts.tellServerEnded(e, how)
+	}
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
 		ts.dropped(e)
@@ -2104,6 +2111,38 @@ func (ts *Tabs) onEnded(f func(id string)) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.onEnd = f
+}
+
+// onServerEnded has f told of each dev server's tab that ends: how, the last it
+// wrote, and whether InOut closed it.
+func (ts *Tabs) onServerEnded(f func(tab, how, last string, closed bool)) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onServerEnd = f
+}
+
+// closingDown is whether tab id has been closed and its program hasn't ended yet.
+func (ts *Tabs) closingDown(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.hungUp
+}
+
+// tellServerEnded tells onServerEnd that e, a dev server's tab, has ended. ts.mu
+// must not be held.
+func (ts *Tabs) tellServerEnded(e *entry, how string) {
+	ts.mu.Lock()
+	f, tm, closed := ts.onServerEnd, e.tab.Term, e.hungUp
+	ts.mu.Unlock()
+	if f == nil {
+		return
+	}
+	last := ""
+	if tm != nil && !closed {
+		last = lastLines(tm, devLastLines)
+	}
+	f(e.tab.Record.ID, how, last, closed)
 }
 
 // tellEnded tells onEnd that tab id has ended. ts.mu must not be held.

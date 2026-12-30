@@ -444,6 +444,29 @@ The Session block says what it's waiting for and until when. "End this session's
 
 "Who is waiting for whom" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 
+## Dev servers
+
+Each project can have a list of the programs it needs running, such as its site. InOut runs each one once, and the project's sessions share it, so three sessions don't start three copies on three ports.
+
+| Command | What it does |
+| --- | --- |
+| `inout dev` | Lists the project's servers: whether each is up, where, and from which folder and commit |
+| `inout dev start web` | Gives the one that's running. If none is, starts it from the checkout you're in and waits up to a minute for it to answer |
+| `inout dev restart web` | Stops it, and starts it from the checkout you're in |
+| `inout dev stop web` | Stops it |
+| `inout dev add web --port 5173 -- npm run dev` | Puts it on the list, once you've said yes. `--folder site` runs it in a folder of the checkout, and `--url` is for a site that isn't at `http://localhost:<port>` |
+| `inout dev remove web` | Takes it off the list, when it isn't running |
+
+One server runs one checkout's code, and everything says which. A session in another worktree is told the server isn't running its code, and can move it there with `restart`. When another session is using it, InOut asks you before it's stopped or restarted, and says who is.
+
+InOut only starts a command you've said yes to, exactly as it was then. If the list is changed some other way, the next start shows you the new command first. It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs.
+
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+
+A session in a project with a list is told its servers' names as it starts, in about 40 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
+
+The list is `servers.json` in the project's folder. What you've agreed to and what's running are in `dev-servers.json` in the state folder.
+
 ## Mouse
 
 Whatever a click would act on lights up under the pointer.

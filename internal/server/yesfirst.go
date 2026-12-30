@@ -57,6 +57,10 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"reload-all":        askToReloadAll,
 	"carry-on":          askToCarryOn,
 	"closing-questions": askToAskClosing,
+	"dev-add":           askAboutDev("dev-add"),
+	"dev-start":         askAboutDev("dev-start"),
+	"dev-restart":       askAboutDev("dev-restart"),
+	"dev-stop":          askAboutDev("dev-stop"),
 }
 
 // callAsking answers m, one of yesFirst, once the user has said yes when it

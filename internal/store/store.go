@@ -98,7 +98,11 @@ type TabRecord struct {
 	Said *Said `json:"-"`
 	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
 	// too, for an older build to find it by, so check the Kind first.
-	Space      string   `json:"space,omitempty"`
+	Space string `json:"space,omitempty"`
+	// Server is the project's dev server a command tab runs, by its name on
+	// the project's list. Its program is never started again as the tab comes
+	// back, and no call from it counts as the user's.
+	Server     string   `json:"server,omitempty"`
 	ClaudeArgs []string `json:"claudeArgs,omitempty"`
 	// First puts the tab first among its project's tabs, at the root,
 	// after the project's forum (a plugin's tab/open with first: an Ask).

@@ -126,6 +126,7 @@ func TestEveryCommandHelpAndUnknownFlag(t *testing.T) {
 		"look":       func(a []string, o, e *bytes.Buffer) int { return Look(a, o, e, envOf(nil)) },
 		"report":     func(a []string, o, e *bytes.Buffer) int { return Report(a, o, e, envOf(nil)) },
 		"wait":       func(a []string, o, e *bytes.Buffer) int { return Wait(a, o, e, envOf(nil)) },
+		"dev":        func(a []string, o, e *bytes.Buffer) int { return Dev(a, o, e, envOf(nil)) },
 		"offer":      func(a []string, o, e *bytes.Buffer) int { return Offer(a, o, e, envOf(nil)) },
 		"tab":        func(a []string, o, e *bytes.Buffer) int { return Tab(a, o, e, envOf(nil)) },
 		"goto":       func(a []string, o, e *bytes.Buffer) int { return Goto(a, o, e, envOf(nil)) },

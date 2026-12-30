@@ -1205,6 +1205,20 @@ type SessionLink struct {
 	State string `json:"state,omitempty"`
 }
 
+// ServerInfo is one of a project's dev servers. State is off, starting, up,
+// silent (it runs and its port doesn't answer) or stopped (it ended by itself,
+// and Why says how). Where is the branch or folder it runs from and Commit what
+// that was at as By started it.
+type ServerInfo struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Port   int    `json:"port,omitempty"`
+	Where  string `json:"where,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	By     string `json:"by,omitempty"`
+	Why    string `json:"why,omitempty"`
+}
+
 // ProjectInfo is one project in a tabs message: Main is its main agent's
 // tab ("" when it has none), and Waiting how many of its tabs have a
 // Claude that needs A or has flagged A (purple).
@@ -1219,6 +1233,8 @@ type ProjectInfo struct {
 
 	Archived bool `json:"archived,omitempty"`
 	Waiting  int  `json:"waiting,omitempty"`
+	// Servers are its dev servers, in its list's order.
+	Servers []ServerInfo `json:"servers,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last

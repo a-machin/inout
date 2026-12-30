@@ -1,0 +1,108 @@
+package devservers
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func web() Entry {
+	return Entry{Name: "web", Command: []string{"npm", "run", "dev"}, Folder: "site", Port: 5173}
+}
+
+func TestWhatCanBeOnTheList(t *testing.T) {
+	if err := web().Check(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Entry){
+		"no name":                  func(e *Entry) { e.Name = "" },
+		"a path as a name":         func(e *Entry) { e.Name = "../web" },
+		"no command":               func(e *Entry) { e.Command = nil },
+		"a blank command":          func(e *Entry) { e.Command = []string{" "} },
+		"a command too long":       func(e *Entry) { e.Command = []string{"echo", strings.Repeat("a", 600)} },
+		"a line break":             func(e *Entry) { e.Command = []string{"echo", "a\nb"} },
+		"an escape":                func(e *Entry) { e.Command = []string{"echo", "\x1b[8m"} },
+		"text that turns round":    func(e *Entry) { e.Command = []string{"echo", "\u202eoops"} },
+		"bytes that aren't text":   func(e *Entry) { e.Command = []string{"echo", "\xff"} },
+		"a folder outside":         func(e *Entry) { e.Folder = "../other" },
+		"a port that can't be":     func(e *Entry) { e.Port = 70000 },
+		"a url that isn't http":    func(e *Entry) { e.URL = "file:///etc" },
+		"a url and nothing to ask": func(e *Entry) { e.URL, e.Port = "http://recipe.test", 0 },
+	} {
+		e := web()
+		change(&e)
+		if e.Check() == nil {
+			t.Errorf("%s is let through: %+v", name, e)
+		}
+	}
+}
+
+func TestTheListIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "recipe", "servers.json")
+	if list, err := Read(path); err != nil || len(list) != 0 {
+		t.Fatalf("no file gives %v, %v", list, err)
+	}
+	if err := Write(path, []Entry{web(), {Name: "api", Command: []string{"go", "run", "."}}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := Read(path)
+	if err != nil || len(list) != 2 || !list[0].Same(web()) {
+		t.Fatalf("got %+v, %v", list, err)
+	}
+	if err := Write(path, []Entry{web(), web()}); err == nil {
+		t.Error("two of one name are written")
+	}
+}
+
+func TestAListThatIsntRight(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "servers.json")
+	for name, text := range map[string]string{
+		"not JSON":         `{"servers":`,
+		"a word it hasn't": `{"servers":[{"name":"web","command":["a"],"prot":1}]}`,
+		"two of a name":    `{"servers":[{"name":"web","command":["a"]},{"name":"web","command":["b"]}]}`,
+		"more after it":    `{"servers":[]} {}`,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "servers.json") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	os.Remove(path)
+	if err := os.Symlink("/dev/zero", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(path); err == nil {
+		t.Error("a link is followed")
+	}
+}
+
+func TestWhereItRunsAndAnswers(t *testing.T) {
+	e := web()
+	if got := e.Dir("/code/recipe"); got != "/code/recipe/site" {
+		t.Errorf("runs in %s", got)
+	}
+	if got := e.Dir(""); got != "" {
+		t.Errorf("with no checkout it runs in %s", got)
+	}
+	if e.Folder = "/srv/site"; e.Dir("") != "/srv/site" {
+		t.Errorf("a full path runs in %s", e.Dir(""))
+	}
+	if got := e.Address(); got != "http://localhost:5173" {
+		t.Errorf("answers at %s", got)
+	}
+	if e.URL = "https://recipe.test"; e.Address() != "https://recipe.test" {
+		t.Errorf("answers at %s", e.Address())
+	}
+}
+
+func TestQuoteGivesTheShellTheSameWords(t *testing.T) {
+	words := []string{"a b", "it's", "$HOME", "", "x;y", "--port=1", "*"}
+	out, err := exec.Command("/bin/sh", "-c", `for w in `+Quote(words)+`; do printf '%s|' "$w"; done`).Output()
+	if err != nil || string(out) != strings.Join(words, "|")+"|" {
+		t.Errorf("the shell has %q, %v", out, err)
+	}
+}
