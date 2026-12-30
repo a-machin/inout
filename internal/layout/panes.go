@@ -238,14 +238,22 @@ func (p Panes) Resized(area Rect, at string, side Side, cells int) (Panes, bool)
 	if p.Stacked != (side == SideDown || side == SideUp) {
 		return p, false
 	}
-	i = min(i, len(kids)-2) // the edge is between i and i+1
 	if side == SideLeft || side == SideUp {
 		cells = -cells
 	}
+	p, _ = p.moved(area, min(i, len(kids)-2), cells)
+	return p, true
+}
+
+// moved is p, shown in area, with the edge between its kids i and i+1 moved
+// cells right, or down with them Stacked, as far as their minimums allow, and
+// how far that was.
+func (p Panes) moved(area Rect, i, cells int) (Panes, int) {
+	rooms, kids := p.rooms(area), slices.Clone(p.Kids)
 	size := func(i int) int { return p.along(rooms[i].W, rooms[i].H) }
 	spare := func(i int) int { return size(i) - p.along(kids[i].Least()) }
 	if cells = max(min(cells, spare(i+1)), -spare(i)); cells == 0 {
-		return p, true
+		return p, 0
 	}
 	for j := range kids {
 		kids[j].Share = size(j)
@@ -253,7 +261,96 @@ func (p Panes) Resized(area Rect, at string, side Side, cells int) (Panes, bool)
 	kids[i].Share += cells
 	kids[i+1].Share -= cells
 	p.Kids = kids
-	return p, true
+	return p, cells
+}
+
+// Edge is the border between two neighbours in a group of a split, each a pane
+// or a group of its own. It's that same border at any size, for as long as no
+// pane is added to the split, swapped or taken out.
+type Edge struct {
+	Stacked bool   // the two are one above the other, so it moves up and down
+	in      string // the way to its group: which kid at each level, a byte each
+	at      int    // it's after this kid
+}
+
+// EdgeAt is the edge under cell x, y of p shown in area: the last column of what
+// is left of it and the first of what's right, or the last row of what's above.
+// The row under that has the title of the pane below.
+func (p Panes) EdgeAt(area Rect, x, y int) (Edge, bool) {
+	if w, h := p.Least(); area.W < w || area.H < h {
+		return Edge{}, false
+	}
+	return p.edgeAt(area, x, y, "")
+}
+
+func (p Panes) edgeAt(area Rect, x, y int, in string) (Edge, bool) {
+	if len(p.Kids) == 0 {
+		return Edge{}, false
+	}
+	rooms := p.rooms(area)
+	for i := range len(rooms) - 1 {
+		if r := p.edgeRect(rooms[i]); x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
+			return Edge{Stacked: p.Stacked, in: in, at: i}, true
+		}
+	}
+	for i, r := range rooms {
+		if e, ok := p.Kids[i].edgeAt(r, x, y, in+string([]byte{byte(i)})); ok {
+			return e, true
+		}
+	}
+	return Edge{}, false
+}
+
+// edgeRect is where the edge after a kid that has room is drawn.
+func (p Panes) edgeRect(room Rect) Rect {
+	if p.Stacked {
+		return Rect{X: room.X, Y: room.Y + room.H - 1, W: room.W, H: 1}
+	}
+	return Rect{X: room.X + room.W - 1, Y: room.Y, W: 2, H: room.H}
+}
+
+// EdgeRect is where edge e of p is drawn with p shown in area.
+func (p Panes) EdgeRect(area Rect, e Edge) (r Rect) {
+	p.atEdge(area, e, func(g Panes, area Rect) Panes {
+		r = g.edgeRect(g.rooms(area)[e.at])
+		return g
+	})
+	return r
+}
+
+// EdgeMoved is p, shown in area, with edge e moved cells right, or down for one
+// that's Stacked, and how far it went: it stops where Resized does.
+func (p Panes) EdgeMoved(area Rect, e Edge, cells int) (to Panes, went int) {
+	to = p.atEdge(area, e, func(g Panes, area Rect) Panes {
+		g, went = g.moved(area, e.at, cells)
+		return g
+	})
+	return to, went
+}
+
+// EdgeEven is p, shown in area, with the two on either side of edge e the same
+// size, or as near as their minimums allow. The rest keep theirs.
+func (p Panes) EdgeEven(area Rect, e Edge) Panes {
+	return p.atEdge(area, e, func(g Panes, area Rect) Panes {
+		rooms := g.rooms(area)
+		one, other := g.along(rooms[e.at].W, rooms[e.at].H), g.along(rooms[e.at+1].W, rooms[e.at+1].H)
+		g, _ = g.moved(area, e.at, (one+other)/2-one)
+		return g
+	})
+}
+
+// atEdge is p with the group e is in, and the room that has, given to do and
+// replaced by what it returns. e must be one of p's, which fits in area.
+func (p Panes) atEdge(area Rect, e Edge, do func(g Panes, area Rect) Panes) Panes {
+	if e.in == "" {
+		return do(p, area)
+	}
+	i := int(e.in[0])
+	room := p.rooms(area)[i]
+	p.Kids = slices.Clone(p.Kids)
+	e.in = e.in[1:]
+	p.Kids[i] = p.Kids[i].atEdge(room, e, do)
+	return p
 }
 
 // Grown is p, shown in area, with the pane at cells bigger, or smaller when

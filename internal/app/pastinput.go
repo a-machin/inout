@@ -126,6 +126,9 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		if msg.String() == "esc" && m.heldEdge() != nil {
+			return pastOn // for the drag, which is what ended it
+		}
 		if a, direct := m.keymap.Direct(msg.String()); m.opensAnew(msg.String()) && !(direct && m.keymap.IsPlugin(a)) {
 			m.pastEnded = time.Time{}
 			return pastOn

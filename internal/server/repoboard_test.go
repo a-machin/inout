@@ -402,6 +402,45 @@ func TestExtraBoardTabsClose(t *testing.T) {
 	eventually(t, 10*time.Second, "the extra board tabs to close", func() bool { return slices.Equal(left(), want) })
 }
 
+// With two board tabs open for a repo, the one a window has just put in a pane
+// stays, and not the one that was opened first.
+func TestTheBoardPutInAPaneIsTheOneThatStays(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"ab-616", "ab-700", "ab-800"} {
+		if err := srv.work.SetRepo(p, "/r"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(paths.ProjectDir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := ts.OpenBoard("ab-700")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inPane, err := ts.OpenBoard("ab-616") // listed first, as its project is
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.showPanes(ids["b1"], inPane.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-800", Tab: inPane.Record.ID, Stay: true})
+	if got := c.next("the board", isType(protocol.TypeBoard)); got.Tab != inPane.Record.ID {
+		t.Fatalf("the board is %s, want the one in the pane, %s", got.Tab, inPane.Record.ID)
+	}
+	eventually(t, 10*time.Second, "the other to close", func() bool { return ts.Get(first.Record.ID) == nil })
+	if tab := ts.Get(inPane.Record.ID); tab == nil || tab.Record.ProjectID != "ab-800" {
+		t.Fatalf("the one in the pane is %+v", tab)
+	}
+	// One that has gone isn't kept: the repo's own is.
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-616", Tab: first.Record.ID, Stay: true})
+	if got := c.next("the board again", isType(protocol.TypeBoard)); got.Tab != inPane.Record.ID {
+		t.Fatalf("the board is %s", got.Tab)
+	}
+}
+
 // The window that opens the board from another project is moved to it there.
 func TestWindowTakesTheBoardAlong(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)

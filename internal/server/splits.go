@@ -277,7 +277,13 @@ func (s *Server) keepUnseen(now []layout.Panes) []layout.Panes {
 func (ts *Tabs) unseen(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	return ts.tabs[id] == nil && !ts.comingLocked(id) && !ts.detaching
+	if ts.detaching {
+		return false
+	}
+	if e := ts.tabs[id]; e != nil {
+		return e.leaving // notes told to close: listed again if they don't
+	}
+	return !ts.comingLocked(id)
 }
 
 // sendFirstSplits is window c, of this build, having said hello: from here on

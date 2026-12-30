@@ -80,7 +80,7 @@ func (m *Model) putInPane(p paneTab, at string, side layout.Side) bool {
 	m.shell.list.forumTabs(m) // a forum's posts are on show now
 	t, _ := m.tabInfo(tab)
 	if p.kind == "board" && t.ProjectID != p.project {
-		m.send(protocol.Message{Type: protocol.TypeBoard, Project: p.project, Stay: true}) // it's this project's now, as when Ash goes to it
+		m.send(protocol.Message{Type: protocol.TypeBoard, Project: p.project, Tab: tab, Stay: true}) // it's this project's now, as when Ash goes to it
 	}
 	if moved {
 		m.notice = sessionName(m.projects, t) + " moved here from another split"
