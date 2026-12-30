@@ -533,8 +533,17 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	for _, line := range waitLines(t, f.Now) {
-		for _, l := range plain(line, waitRows, text) {
+	// In a short block these give way to one row, and to none while the session
+	// asks something: they're never cut, and the question would be.
+	waits, rows := waitLines(t, f.Now), waitRows
+	if h < 10 && len(waits) > 0 {
+		waits, rows = waits[:1], 1
+		if t.NeedsYou != "" || t.Look != "" {
+			waits = nil
+		}
+	}
+	for _, line := range waits {
+		for _, l := range plain(line, rows, text) {
 			l[0].act = actWaits
 			head = append(head, l)
 		}

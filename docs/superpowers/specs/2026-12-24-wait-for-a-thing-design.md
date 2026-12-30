@@ -88,7 +88,7 @@ Nothing is read while the window handles a key.
 ## What Ash sees
 
 - **The row:** `◷38m` in place of `✓` once the session's turn is over.
-- **The Session block:** `Waiting for offline-mode to reach main · 38m, until 15:24`.
+- **The Session block:** `Waiting for offline-mode to reach main · 38m, until 15:24`. In a block of under 10 rows it's one row, and it goes while the session asks something, so the question is never pushed out.
 - **No "finished" notification** for a session that ended its turn to wait.
 - **Catch me up** lists it under In progress.
 - **Who is waiting for whom:** a page from the palette, or a click on the wait line in the Session block. Each thing that holds others up is at the top of its own tree, those that need Ash first, then by how many each frees. Enter goes to the session, `x` ends the wait. It's made of the waits above and nothing else.

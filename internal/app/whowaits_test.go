@@ -6,6 +6,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // waitingTabs is Photo upload, which needs A, with Merging waiting for it and
@@ -138,5 +139,31 @@ func TestWhoWaitsWithNobodyWaiting(t *testing.T) {
 	h.press("down", "enter", "x")
 	if out := h.plain(); !strings.Contains(out, "Nobody is waiting for anything.") {
 		t.Errorf("it says\n%s", out)
+	}
+}
+
+// In a short block it takes one row, and none while the session asks something,
+// so the question is there to read.
+func TestTheWaitLineGivesWay(t *testing.T) {
+	tab := protocol.TabInfo{Kind: "claude", Name: "Login page", State: "done", Record: &protocol.SessionRecord{Summary: strings.Repeat("Adding the sign-in form. ", 6)}, Waits: []protocol.Wait{{ID: "w1", What: "the offline-mode branch and zebra to reach main", Since: sessionNow.Unix(), Until: sessionNow.Unix() + 1800}}}
+	block := func(h int) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), sessionFacts{Tab: tab, Now: sessionNow}, 33, h) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := block(5); !strings.Contains(got, "Waiting for") || strings.Contains(got, "zebra") {
+		t.Errorf("5 rows, want one of them:\n%s", got)
+	}
+	if got := block(12); !strings.Contains(got, "zebra") {
+		t.Errorf("12 rows, want all of it:\n%s", got)
+	}
+	tab.State, tab.NeedsYou = "needs_you", "Push it?"
+	if got := block(5); !strings.Contains(got, "Push it?") || strings.Contains(got, "Waiting for") {
+		t.Errorf("5 rows, asking:\n%s", got)
+	}
+	if got := block(12); !strings.Contains(got, "Push it?") || !strings.Contains(got, "Waiting for") {
+		t.Errorf("12 rows, asking:\n%s", got)
 	}
 }
