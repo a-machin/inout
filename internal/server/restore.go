@@ -884,7 +884,8 @@ func forgetClaudeProcess(r *store.TabRecord) {
 		return
 	}
 	c := *r.Claude
-	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
+	c.PID, c.State, c.Since, c.Turn, c.TurnEnded, c.AtStart = 0, "", time.Time{}, time.Time{}, time.Time{}, false
+	c.Before, c.BeforeAt = "", time.Time{}
 	c.NeedsYou, c.Stopped, c.Lifts, c.Background, c.Rested = "", "", time.Time{}, 0, time.Time{}
 	r.Claude = &c
 }
@@ -893,7 +894,11 @@ func forgetClaudeProcess(r *store.TabRecord) {
 // in, say what was did if that had stopped on an error or A had paused it: the
 // work is still part way through, until a prompt starts it again.
 func stillStopped(r *store.TabRecord, was *claude.Session) {
-	if was == nil || was.State != claude.Error && was.State != claude.Paused {
+	if was == nil {
+		return
+	}
+	is := claude.StartOver(*was) // one that asked something as it came back
+	if was = &is; was.State != claude.Error && was.State != claude.Paused {
 		return
 	}
 	c := *r.Claude

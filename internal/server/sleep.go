@@ -219,7 +219,7 @@ func firstConversation(r store.TabRecord) bool { return startedOn(r.Argv, r.Clau
 // asleepRecord is r with the waiting program in place of its Claude. Its
 // Claude keeps its state (done, or none), in no process.
 func asleepRecord(r store.TabRecord) store.TabRecord {
-	c := *r.Claude
+	c := claude.StartOver(*r.Claude)
 	c.PID = 0
 	r.Claude, r.ClaudeSession = &c, c.ID
 	r = inUsableDir(r)

@@ -169,6 +169,7 @@ type entry struct {
 	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
 	restLook       restLook              // what findClaudes last saw of it
+	startLook      startLook             // what findStartAsks last saw it ask
 	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
 	repoCwd        string                // the folder Record.Repo and the colour were worked out for
 	repoFor        string                // the folder Record.Repo is for, git's answer or not

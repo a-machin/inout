@@ -97,7 +97,7 @@ func (s *Server) pressEditor(ctx context.Context, tab string, d *draftSwap) (str
 		why = errDraftGone
 	case !t.Term.Drafts():
 		why = errDraftOld
-	case t.Record.Claude == nil: // starting, or asking whether to trust the folder
+	case t.Record.Claude == nil || t.Record.Claude.AtStart: // starting, or asking whether to trust the folder
 		why = errDraftNoBox
 	case !claudeAtPrompt(t):
 		why = errDraftGone
