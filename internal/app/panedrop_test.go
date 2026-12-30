@@ -430,7 +430,7 @@ func TestDragBesideAFloat(t *testing.T) {
 		}
 	} else {
 		// The float covers the list, as here: a drag begun before it opened.
-		h.m.shell.list.held = &heldPress{tab: "c", dragging: true}
+		h.m.shell.list.held = &heldPress{paneTab: paneTab{tab: "c"}, dragging: true}
 		h.m.shell.drag = BlockList
 	}
 	h.update(drag(r.X+r.W/2, r.Y+r.H/2))

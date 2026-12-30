@@ -5,12 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 var weekly = settings.Improvements{Enabled: true, Excerpts: true, Day: "monday", Time: "09:00"}
@@ -137,7 +140,7 @@ func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 	w := newWorld(t)
 	w.set.Improvements.Enabled = false
 	w.tick()
-	id, err := w.Start(context.Background(), true)
+	id, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +174,7 @@ func TestHowAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 			w := newWorld(t)
 			w.set.Improvements.Enabled = false
 			w.tick()
-			id, err := w.Start(context.Background(), true)
+			id, err := w.Start(context.Background(), true, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -222,10 +225,144 @@ func TestLate(t *testing.T) {
 	if err := l.save(); err != nil || !Late(w.now, off) {
 		t.Error("not late once a try has failed", err)
 	}
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}
 	if Late(w.now, off) {
 		t.Error("late while this week's is going")
+	}
+}
+
+// On low the weekly run doesn't start by itself, one missed isn't made up for
+// on high, and the user can still start one, which low leaves alone.
+func TestLowStartsNoWeeklyRun(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 || len(w.said) != 0 {
+		t.Fatalf("on low it opened %v and said %q", w.opened, w.said)
+	}
+	w.Spend.Set(spend.High)
+	w.pass(3 * time.Minute)
+	w.set.Improvements.Time = "09:02" // which has gone by too
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 {
+		t.Fatal("high made up for the run low had skipped")
+	}
+	w.set.Improvements.Time = "09:00"
+	w.now = at(t, "UTC", "2026-12-28 09:00")
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatalf("the next week's run didn't start: %q", w.said)
+	}
+}
+
+func TestLowEndsTheRunInOutStarted(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.High)
+	var ended []string
+	stuck := true
+	w.End = func(tab string) error {
+		if stuck {
+			stuck = false
+			return errors.New("its tab isn't back yet")
+		}
+		ended = append(ended, tab)
+		return nil
+	}
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatalf("no session: %q", w.said)
+	}
+	w.Spend.Set(spend.Low)
+	w.pass(3 * time.Minute)
+	if r := w.run("2026-W52"); r.State != improve.Failed || !strings.Contains(r.Error, "token use") {
+		t.Fatalf("the run is %s, %q", r.State, r.Error)
+	}
+	if len(ended) != 1 {
+		t.Fatalf("its session was ended %d times", len(ended))
+	}
+	w.Spend.Set(spend.High)
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 1 {
+		t.Fatal("high started it again at once")
+	}
+}
+
+func TestLowLeavesARunTheUserStarted(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.End = func(string) error { t.Error("ended the user's own run"); return nil }
+	if _, err := w.Start(context.Background(), true, false); !errors.Is(err, spend.ErrLow) {
+		t.Fatalf("an agent's start gave %v", err)
+	}
+	id, err := w.Start(context.Background(), true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.pass(3 * time.Minute)
+	if r := w.run(id); r.State != improve.Analysing {
+		t.Fatalf("the run is %s, %q", r.State, r.Error)
+	}
+}
+
+// One cut off by low as it starts isn't tried again, nor said to be, even when
+// it's high again at once.
+func TestLowAndHighAgainAsARunStartsMakesUpForNothing(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.High)
+	opens := 0
+	w.Open = func(Opening) (improve.Session, error) {
+		opens++
+		w.Spend.Set(spend.Low)
+		w.Spend.Set(spend.High)
+		return improve.Session{}, errors.New("stopped")
+	}
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	w.pass(3 * time.Minute)
+	w.now = at(t, "UTC", "2026-12-22 10:00")
+	w.tick()
+	if opens != 1 {
+		t.Errorf("it was started %d times", opens)
+	}
+	if r := w.run("2026-W52"); r.State != improve.Failed || r.Error != improve.StoppedByLow {
+		t.Errorf("the run is %s, %q", r.State, r.Error)
+	}
+	if said := strings.Join(w.said, "\n"); strings.Contains(said, "again") {
+		t.Errorf("it promised another try: %q", said)
+	}
+}
+
+// Token use put back to high while InOut was closed makes up for nothing.
+func TestARunLowSkippedStaysSkippedAfterARestart(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 08:00")
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 10:00") // closed when it fell due
+	w.Runner = &Runner{Now: w.Now, Settings: w.Settings, Open: w.Open, Look: w.Look, Close: w.Close, Notify: w.Notify,
+		CanStart: w.CanStart, End: w.End, Spend: spend.New(spend.High)}
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 {
+		t.Fatal("high made up for the run low had skipped")
+	}
+}
+
+// One that low let go by can be started by hand without --force.
+func TestTheUserStartsTheRunLowSkipped(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	if _, err := w.Start(context.Background(), false, true); err != nil {
+		t.Fatal(err)
 	}
 }

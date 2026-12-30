@@ -70,9 +70,9 @@ func probeResume(path string) error {
 // exactly as before. Output reads stop while it runs (readMu), so nothing
 // read from the pty is lost, and no new connection attaches (mu).
 func (h *holder) reexec(c *client) error {
-	bin, err := os.Executable()
-	if err != nil {
-		return err
+	bin := h.inout
+	if bin == "" {
+		return errors.New("it wasn't told which inout started it")
 	}
 	if err := canResume(bin); err != nil {
 		return err
@@ -124,7 +124,7 @@ func (h *holder) reexec(c *client) error {
 		}
 	}
 	log.Printf("holder: swapping for %s", bin)
-	err = execImage(bin, os.Args, env)
+	err = execImage(bin, append([]string{bin}, os.Args[1:]...), env)
 	return fmt.Errorf("couldn't start %s: %w", bin, err)
 }
 
@@ -207,9 +207,12 @@ func resume(o Options) error {
 	if !ok {
 		return fmt.Errorf("fd %d isn't a Unix socket", st.Listener)
 	}
-	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue()}
+	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue(), inout: o.Inout}
 	h.ring.Write(st.Ring)
-	h.ring.written = max(st.Written, int64(len(st.Ring)))
+	carriedBytes := len(st.Ring)
+	st.Ring = nil
+	h.ring.written = max(st.Written, int64(carriedBytes))
+	handBack(carriedBytes)
 	h.widths = st.Widths
 	if sz, err := pty.GetsizeFull(ptmx); err == nil {
 		h.noteWidth(int(sz.Cols)) // a build from before widths were kept hands on none

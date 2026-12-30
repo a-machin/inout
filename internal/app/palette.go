@@ -27,18 +27,22 @@ const tabNumberScore = 100000
 type palKind int
 
 const (
-	palProject  palKind = iota // a project: go into it
-	palSession                 // a session (a tab): open it
-	palAction                  // an action: run it
-	palTyped                   // a plugin command offered with what was typed
-	palHarness                 // open a project's harness
-	palForum                   // open a project's forum
-	palBoard                   // open a project's board
-	palNotes                   // open a project's notes
-	palChanges                 // open a project's Changes page
-	palSettings                // open a project's settings page
-	palFound                   // a session the server found: go to it, or resume it
-	palTakeOut                 // take a tab out of the split (see splitpick.go)
+	palProject   palKind = iota // a project: go into it
+	palSession                  // a session (a tab): open it
+	palAction                   // an action: run it
+	palTyped                    // a plugin command offered with what was typed
+	palHarness                  // open a project's harness
+	palForum                    // open a project's forum
+	palBoard                    // open a project's board
+	palNotes                    // open a project's notes
+	palChanges                  // open a project's Changes page
+	palSettings                 // open a project's settings page
+	palFound                    // a session the server found: go to it, or resume it
+	palTakeOut                  // take a tab out of the split (see splitpick.go)
+	palSetting                  // a setting: its choices, or Settings on it (see palettesettings.go)
+	palChoice                   // one of the choices of a setting
+	palShortcuts                // Settings, on your own shortcuts
+	palOpened                   // go to what an agent has just opened, or list it (see opened.go)
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -50,11 +54,13 @@ const (
 	palettePages // the open tabs that aren't sessions, in a split's list
 	paletteOld   // what the server found (see palettehistory.go)
 	paletteActions
+	paletteInSettings // last, so that nothing else moves for it
+	paletteChoices
 	paletteGroups
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS"}
+var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
 
 // palette is the open palette's state.
 type palette struct {
@@ -68,6 +74,8 @@ type palette struct {
 	history paletteHistory
 	// split is set when it's to pick a tab for a split, not to go somewhere.
 	split *splitPick
+	// choosing is the setting whose choices are listed, nil for none.
+	choosing *paletteChoosing
 
 	// insertNav moves for the always-keys only (letters go to the query);
 	// normalNav is vim's moves, used while the query is in normal mode.
@@ -88,11 +96,16 @@ type palItem struct {
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
 	recent bool // listed under RECENT
-	page   bool // an open tab with no session row: a main agent, a forum
+	page   bool // a tab with no session row: a main agent, a forum
+	// opens is "forum", "board" or "notes" for one of those, in a split's list.
+	// It's open when it has a tab.
+	opens string
 	// For a found session: the id its tab had if it's closed, its Claude
 	// conversation, and what was said, on a line of its own ("" for none).
 	closed, session, said string
-	stale                 bool // it was found for an older query
+	stale                 bool   // it was found for an older query
+	setting               string // a setting's row, by its id
+	choice                int    // which of its choices
 }
 
 // group is the heading the row is listed under.
@@ -112,6 +125,10 @@ func (it palItem) group() int {
 		return paletteOld
 	case palTakeOut:
 		return paletteTakeOut
+	case palSetting:
+		return paletteInSettings
+	case palChoice:
+		return paletteChoices
 	}
 	return paletteActions
 }
@@ -174,6 +191,13 @@ func (paletteFloat) Hints(m *Model) []Hint {
 	}
 	if m.palette.split != nil {
 		return m.splitListHints(move)
+	}
+	if m.palette.choosing != nil {
+		esc := Hint{Key: "esc", Label: "back", Press: "esc"}
+		if in := m.palette.input; in.Value() != "" {
+			esc = m.escTyping(in, esc)
+		}
+		return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: move, Label: "move"}, esc}
 	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
 		{Key: move, Label: "move"},
@@ -255,6 +279,9 @@ func (m *Model) paletteResults() []palItem {
 		return nil
 	}
 	q := m.paletteQuery()
+	if m.palette.choosing != nil {
+		return m.paletteChoiceRows(q)
+	}
 	if m.palette.split != nil {
 		return m.splitRows(q)
 	}
@@ -330,15 +357,25 @@ func (m *Model) paletteResults() []palItem {
 	}
 	others = append(others, m.pluginPaletteItems(q)...)
 	sortByScore(others)
+	if asksForShortcuts(q) {
+		actions = append([]palItem{{kind: palShortcuts, label: "Change your shortcuts, in Settings", score: shortcutsScore}}, actions...)
+	}
 	actions = append(actions, others...)
 	if q == "" {
 		// Where A was comes first, so the palette and enter go back there.
 		recent, rest := m.paletteRecentRows(sessions)
-		return append(append(append(append(recent, rest...), projects...), actions...), m.typedPaletteItems(q)...)
+		// What an agent has just opened is above that, but never highlighted
+		// first: enter goes where it always does.
+		var top []palItem
+		if !m.palette.command {
+			top = m.openedPalette()
+		}
+		return append(append(append(append(append(top, recent...), rest...), projects...), actions...), m.typedPaletteItems(q)...)
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
-	return append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
+	out := append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
+	return append(out, m.paletteSettings(q, actions)...)
 }
 
 // oldLabels are names actions had until Dec 2026, which still find them.
@@ -602,6 +639,12 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	if m.palette.split != nil && it.kind != palTakeOut && m.splitWith(id) >= 0 {
 		return styledLine{{text: "In another split: it leaves that one and comes here", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
+	if it.kind == palSetting || it.kind == palChoice {
+		return styledLine{{text: m.paletteSettingSays(it), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
+	if it.kind == palShortcuts {
+		return styledLine{{text: "See what each key does, and give anything another key", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
 	var none styledLine // that nobody has said what a project is about
 	if it.kind == palFound && id == "" {
 		does := "⏎ opens it again"
@@ -663,13 +706,15 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 		p := m.projects[i]
 		short := m.projectShort(p)
-		add := func(it palItem, word string) {
+		add := func(it palItem, called ...string) {
 			texts := []string{it.label}
 			whole := strings.Contains(strings.ToLower(it.label), strings.ToLower(q))
 			for _, name := range []string{short, m.projectTitle(p), cleanLine(p.Name)} {
-				for _, plain := range []string{name + " " + word, "Open " + name + " " + word} {
-					texts = append(texts, plain)
-					whole = whole || wholeFromWord(q, plain)
+				for _, word := range called {
+					for _, plain := range []string{name + " " + word, "Open " + name + " " + word} {
+						texts = append(texts, plain)
+						whole = whole || wholeFromWord(q, plain)
+					}
 				}
 			}
 			if !found[id] && !whole {
@@ -695,7 +740,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
 		add(palItem{kind: palChanges, project: id, label: "Open " + possessive(short) + " changes", right: keyHere(keys.Changes)}, "changes")
-		add(palItem{kind: palSettings, project: id, label: "Open " + possessive(short) + " settings", right: keyHere(keys.ProjectSettings)}, "settings")
+		add(palItem{kind: palSettings, project: id, label: "Open " + possessive(short) + " project settings", right: keyHere(keys.ProjectSettings)}, "project settings", "settings")
 	}
 	return items
 }
@@ -793,8 +838,8 @@ func (m *Model) paletteKeep(held heldRow) {
 	}
 	res, was := m.paletteResults(), held.it
 	at := slices.IndexFunc(res, func(it palItem) bool {
-		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action &&
-			it.closed == was.closed && it.session == was.session
+		return it.kind == was.kind && it.project == was.project && it.opens == was.opens && (it.tabID == was.tabID || it.opens != "") && it.action == was.action &&
+			it.closed == was.closed && it.session == was.session && it.setting == was.setting && it.choice == was.choice
 	})
 	if at < 0 {
 		at = m.paletteBest(res)
@@ -803,9 +848,13 @@ func (m *Model) paletteKeep(held heldRow) {
 }
 
 // paletteBest is the row to highlight: the best score, the earliest row (so
-// a tab) winning a tie.
+// a tab) winning a tie. The row about what was just opened is never it while
+// there's another.
 func (m *Model) paletteBest(res []palItem) int {
 	best := 0
+	if len(res) > 1 && res[0].kind == palOpened {
+		best = 1
+	}
 	for i, it := range res {
 		if it.score > res[best].score {
 			best = i
@@ -859,6 +908,7 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	before := p.input.Value()
 	res := m.paletteResults()
 	switch {
+	case p.choosing != nil && (k == openOnlyKey || k == closedOnlyKey || k == typedKey || k == "tab" || k == "shift+tab"):
 	case k == openOnlyKey:
 		m.paletteFilter(openOnly)
 	case k == closedOnlyKey:
@@ -883,10 +933,18 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 			}
 			break
 		}
+		if k == "esc" && p.choosing != nil && before == "" {
+			m.paletteUnchoose()
+			return true, nil
+		}
 		switch p.input.Feed(k, msg.Text) {
 		case Accepted:
 			return true, m.paletteAccept(res)
 		case Cancelled:
+			if p.choosing != nil {
+				m.paletteUnchoose()
+				return true, nil
+			}
 			return false, nil
 		}
 	}
@@ -980,7 +1038,10 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	if sel >= 0 && sel < len(res) && res[sel].stale && !m.palette.history.moved {
 		return nil // only there until the server answers for what's typed now
 	}
-	split := m.palette.split
+	if sel >= 0 && sel < len(res) && res[sel].kind == palSetting && m.paletteChoose(res[sel]) {
+		return nil
+	}
+	split, choosing := m.palette.split, m.palette.choosing
 	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
 		if split != nil && len(m.sidesFor("", split.at)) == 0 {
@@ -1028,6 +1089,14 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.goToChanges(it.project)
 	case palSettings:
 		return m.openProjectSettings(it.project)
+	case palSetting:
+		return m.openPlaceOn(it.setting, true)
+	case palShortcuts:
+		return m.openPlaceOn(settingRow{key: "keys"}.id(), false)
+	case palChoice:
+		m.paletteChose(choosing.row, it.choice)
+	case palOpened:
+		return m.awayFromHere(m.goToOpened)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
@@ -1070,10 +1139,14 @@ func paletteLines(res []palItem) []palLine {
 	var out []palLine
 	for i, it := range res {
 		if i == 0 || res[i-1].group() != it.group() {
-			out = append(out, palLine{header: paletteHeadings[it.group()], item: -1})
+			header := paletteHeadings[it.group()]
+			if it.kind == palChoice {
+				header = strings.ToUpper(it.said)
+			}
+			out = append(out, palLine{header: header, item: -1})
 		}
 		out = append(out, palLine{item: i})
-		if it.said != "" {
+		if it.said != "" && it.kind != palChoice {
 			out = append(out, palLine{item: i, said: true})
 		}
 	}
@@ -1212,6 +1285,8 @@ func (m *Model) paletteBox() string {
 		asks := paletteAsks
 		if p.split != nil {
 			asks = m.splitAsks()
+		} else if p.choosing != nil {
+			asks = "Choose one"
 		}
 		left += muted.Render(ansi.Truncate(asks, max(room, 0), "…"))
 	}

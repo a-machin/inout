@@ -83,6 +83,14 @@ func TestImproveReadyAndStatus(t *testing.T) {
 	if code, _, _ := runImprove("ready"); code != 2 {
 		t.Errorf("exit %d with no run named", code)
 	}
+	for why, want := range map[string]string{improve.StoppedByLow: "stopped", "no digest": "failed"} {
+		if err := improve.UpdateRun(ctx, s.ID, func(r *improve.Run) error { r.State, r.Error = improve.Failed, why; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if _, out, _ := runImprove("status"); !strings.HasPrefix(out, s.ID+": "+want+": "+why+"\n") {
+			t.Errorf("ended by %q: %q", why, out)
+		}
+	}
 	os.WriteFile(paths.Settings(), []byte(`{"improvements":{"enabled":false}}`), 0o600)
 	if _, out, _ := runImprove("status"); !strings.HasSuffix(out, "The weekly run is off (improvements.enabled).\n") {
 		t.Errorf("%q", out)

@@ -204,7 +204,7 @@ func TestAnUnreviewedRunHoldsTheNextOne(t *testing.T) {
 	if got := w.lastSaid(3); !strings.Contains(got, "still waiting") || len(w.opened) != 1 {
 		t.Fatalf("%q, %d opened", got, len(w.opened))
 	}
-	if _, err := w.Start(context.Background(), false); err == nil || !strings.Contains(err.Error(), "waiting") {
+	if _, err := w.Start(context.Background(), false, true); err == nil || !strings.Contains(err.Error(), "waiting") {
 		t.Fatal(err)
 	}
 	// Reviewed: the week's run starts, and the old session is closed.
@@ -220,21 +220,21 @@ func TestAnUnreviewedRunHoldsTheNextOne(t *testing.T) {
 func TestForce(t *testing.T) {
 	w := newWorld(t)
 	w.tick()
-	if _, err := w.Start(context.Background(), false); err == nil || !strings.Contains(err.Error(), "Monday 21 December at 09:00") {
+	if _, err := w.Start(context.Background(), false, true); err == nil || !strings.Contains(err.Error(), "Monday 21 December at 09:00") {
 		t.Fatal(err)
 	}
-	id, err := w.Start(context.Background(), true)
+	id, err := w.Start(context.Background(), true, true)
 	if err != nil || id != "2026-W51" {
 		t.Fatal(id, err)
 	}
-	if _, err := w.Start(context.Background(), true); err == nil || !strings.Contains(err.Error(), "still going") {
+	if _, err := w.Start(context.Background(), true, true); err == nil || !strings.Contains(err.Error(), "still going") {
 		t.Fatal(err)
 	}
 	propose(t, id)
 	if _, err := Ready(context.Background(), id, w.now); err != nil {
 		t.Fatal(err)
 	}
-	id, err = w.Start(context.Background(), true)
+	id, err = w.Start(context.Background(), true, true)
 	if err != nil || id != "2026-W51-2" || w.opened[1].Key != "W51b" || len(w.closed) != 0 {
 		t.Fatal(id, err, w.opened, w.closed)
 	}
@@ -487,7 +487,7 @@ func TestOldDigestsGo(t *testing.T) {
 		put(t, filepath.Join(paths.ImprovementRun(id), "digest.md"), "x")
 		put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "x")
 	}
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}
 	digests, _ := filepath.Glob(filepath.Join(paths.Improvements(), "runs/*/digest.md"))
@@ -542,7 +542,7 @@ func TestReadyIsSaidWhenItsChangesCantBeCounted(t *testing.T) {
 	if got := w.lastSaid(2); !strings.Contains(got, "to review") {
 		t.Fatal(got)
 	}
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatalf("--force was refused: %v", err)
 	}
 }
@@ -747,7 +747,7 @@ func TestARunStartedJustBeforeADueTimeIsntCalledLate(t *testing.T) {
 	w := newWorld(t)
 	w.tick()
 	w.now = at(t, "UTC", "2026-12-21 08:00")
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}
 	w.tab.Waiting = true
@@ -774,7 +774,7 @@ func TestALateFinishGoesByTheRunBeingFollowed(t *testing.T) {
 	w := newWorld(t)
 	w.tick()
 	w.now = at(t, "UTC", "2026-12-17 09:00")
-	first, err := w.Start(context.Background(), true)
+	first, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +784,7 @@ func TestALateFinishGoesByTheRunBeingFollowed(t *testing.T) {
 	}
 	w.tick()
 	w.now = at(t, "UTC", "2026-12-25 09:00") // the clock is a week ahead
-	second, err := w.Start(context.Background(), true)
+	second, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -804,7 +804,7 @@ func TestTheNextDateSaidSkipsACoveredDueTime(t *testing.T) {
 	w := newWorld(t)
 	w.tick()
 	w.now = at(t, "UTC", "2026-12-20 20:00") // Sunday night
-	id, err := w.Start(context.Background(), true)
+	id, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -813,7 +813,7 @@ func TestTheNextDateSaidSkipsACoveredDueTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.tick()
-	if _, err := w.Start(context.Background(), false); err == nil || !strings.Contains(err.Error(), "Monday 28 December") {
+	if _, err := w.Start(context.Background(), false, true); err == nil || !strings.Contains(err.Error(), "Monday 28 December") {
 		t.Fatal(err)
 	}
 	s, err := ReadStatus(context.Background(), w.now, w.set.Improvements)
@@ -873,7 +873,7 @@ func TestAClosedSessionIsGivenUpInMinutes(t *testing.T) {
 	if r := w.run(id); r.State != improve.Failed || r.Error != "its tab was closed" {
 		t.Fatalf("%+v", r)
 	}
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -923,7 +923,7 @@ func TestTheDigestHasNoHiddenValue(t *testing.T) {
 	put(t, filepath.Join(home, ".claude/settings.json"), `{"env": {"WORD": "madeupword"}}`)
 	put(t, filepath.Join(home, ".claude/projects/-y/s2.jsonl"),
 		`{"type":"user","uuid":"u2","sessionId":"s2","timestamp":"2026-12-15T10:00:00Z","cwd":"/y/madeupword","message":{"role":"user","content":"please run the tests again"}}`+"\n")
-	id, err := w.Start(context.Background(), true)
+	id, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

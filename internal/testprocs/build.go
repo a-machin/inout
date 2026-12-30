@@ -1,11 +1,13 @@
 package testprocs
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // module is this module's path.
@@ -31,6 +33,31 @@ func Build(bin, pkg string, flags ...string) error {
 // empty.
 func BuildInout(bin, version string) error {
 	return Build(bin, "cmd/inout", "-ldflags", "-X "+module+"internal/version.Version="+version)
+}
+
+// BuildInoutHolding is BuildInout with the small holder inside, as
+// scripts/build makes it. The small holder is left beside bin, as bin-hold.
+func BuildInoutHolding(bin, version string) error {
+	flags := func(more ...string) []string {
+		return append(more, "-ldflags", "-X "+module+"internal/version.Version="+version)
+	}
+	small := bin + "-hold"
+	if err := Build(small, "cmd/inout-hold", flags()...); err != nil {
+		return err
+	}
+	dir, err := exec.Command("go", "list", "-f", "{{.Dir}}", module+"internal/holderbin").Output()
+	if err != nil {
+		return fmt.Errorf("finding internal/holderbin: %w", err)
+	}
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {
+		filepath.Join(strings.TrimSpace(string(dir)), "built", "inout-hold"): small}})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(bin+"-overlay.json", overlay, 0o600); err != nil {
+		return err
+	}
+	return Build(bin, "cmd/inout", flags("-overlay", bin+"-overlay.json")...)
 }
 
 // BuildFakePlugin builds the fake plugin (internal/testprocs/fakeplugin)

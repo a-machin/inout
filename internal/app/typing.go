@@ -165,16 +165,14 @@ func (m *Model) textBoxNow() textBox {
 		if m.copy != nil && m.copy.search != nil {
 			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
 		}
-	case modeThemes:
-		if in := m.themesField(); in != nil {
-			return textBox{box: in, name: "The theme"}
-		}
 	}
 	if m.mode != modeTab {
 		return textBox{}
 	}
 	if p := m.settingsPage; m.placeShowing() {
-		if p.box != nil {
+		if in := m.themesField(); in != nil {
+			return textBox{box: in, name: "The theme"}
+		} else if p.box != nil {
 			return textBox{box: p.box, name: "The setting"}
 		} else if p.input != nil {
 			return textBox{box: p.input, name: "The setting"}

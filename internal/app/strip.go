@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -200,9 +201,13 @@ func (c *barCount) add(s string, span barSpan) {
 	c.spans = append(c.spans, span)
 }
 
-// barCounts is how many tabs and decisions are waiting, at any width, each
+// barCounts is what the bar says in room columns besides its hints: what an
+// agent has just opened, then what's waiting.
+func (m *Model) barCounts(room int) barCount { return m.withOpened(m.waitingCounts(room), room) }
+
+// waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
-func (m *Model) barCounts(room int) barCount {
+func (m *Model) waitingCounts(room int) barCount {
 	var out barCount
 	if m.barToItself() {
 		return out
@@ -363,6 +368,8 @@ type barSpan struct {
 	x, w int
 	cmd  string
 	jump bool
+	// opened goes to what an agent has just opened.
+	opened bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each
@@ -423,7 +430,7 @@ func (m *Model) barRow() (string, []barSpan) {
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:
-// the prefix, the palette and help, each shown as its key is bound. The bar is
+// the prefix, the palette, Settings and help, each shown as its key is bound. The bar is
 // short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
 	prefix := Hint{Key: shortKey(m.keymap.Prefix()), Label: "more keys", Press: m.keymap.Prefix(), Anywhere: true}
@@ -431,6 +438,9 @@ func (m *Model) terminalHints() []Hint {
 		return []Hint{prefix} // the top bar has the rest
 	}
 	hs := []Hint{prefix, {Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true}}
+	if k := m.rowKey(keys.Settings); k != "" && m.set.TopBar && m.h < layout.TopFrom { // too short for its button
+		hs = append(hs, Hint{Key: k, Label: "settings", Action: keys.Settings, Anywhere: true, Spare: true})
+	}
 	if k := m.keymap.KeyFor(keys.Help); k != "" {
 		hs = append(hs, Hint{Key: shortKey(k), Label: "help", Action: keys.Help, Anywhere: true})
 	}

@@ -51,6 +51,7 @@ func (w *realWindow) send(msg tea.Msg) {
 
 func (w *realWindow) keys(names ...string) {
 	for _, k := range names {
+		w.m.entered = lastEnter{} // with time to read in between, as harness.press
 		w.send(key(k))
 	}
 }
@@ -220,7 +221,7 @@ func TestPastingTouchesNoFileUntilSaved(t *testing.T) {
 	if got, err := theme.Load(filepath.Dir(w.path), "mine-2"); err != nil || got.Name != "Mine 2" {
 		t.Errorf("saved %q, %v", got.Name, err)
 	}
-	if w.m.themes != nil || w.m.look.id == "mine-2" || w.m.look.id == "nord" {
+	if w.m.look.id == "mine-2" || w.m.look.id == "nord" {
 		t.Errorf("the keys pressed meanwhile were lost: the window has %s", w.m.look.id)
 	}
 }
@@ -277,12 +278,15 @@ func TestAFailedSaveGoesBack(t *testing.T) {
 	w.settle()
 	w.selectTheme("dracula")
 	w.keys("enter")
-	if w.m.look.id != "dracula" || w.m.themes != nil {
+	if w.m.look.id != "dracula" {
 		t.Fatal("it isn't the window's at once")
 	}
 	w.settle()
-	if w.m.look.id != "nord" || w.m.theme != loaded(t, "nord") || w.m.set.Theme.Name != "nord" || !strings.HasPrefix(w.m.notice, "Couldn't save settings.json: ") {
-		t.Errorf("showing %s, saying %q", w.m.look.id, w.m.notice)
+	said := w.m.settingsPage.said // beside the theme
+	w.m.CloseFloat()              // the list tries on the one it's on
+	w.send(themeSettledMsg{-1})   // the end of the Update that's in
+	if w.m.look.id != "nord" || w.m.theme != loaded(t, "nord") || w.m.set.Theme.Name != "nord" || !strings.HasPrefix(said, "Couldn't save settings.json: ") {
+		t.Errorf("showing %s, saying %q", w.m.look.id, said)
 	}
 	if w.toldServer() {
 		t.Error("the server was told of a change that isn't there")
@@ -500,8 +504,8 @@ func TestAPairThatCantBeSavedIsntSaidToBe(t *testing.T) {
 	defer os.Chmod(filepath.Dir(w.path), 0o700)
 	w.keys("a")
 	w.settle()
-	if w.m.themes.said != "" || w.m.set.Theme.Pair() || !strings.Contains(w.m.notice, "Couldn't save") {
-		t.Errorf("the list says %q, the strip %q", w.m.themes.said, w.m.notice)
+	if w.m.themes.said != "" || w.m.set.Theme.Pair() || !strings.Contains(w.m.settingsPage.said, "Couldn't save") {
+		t.Errorf("the list says %q, the page %q, the strip %q", w.m.themes.said, w.m.settingsPage.said, w.m.notice)
 	}
 }
 

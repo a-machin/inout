@@ -304,6 +304,57 @@ func TestABoxBeingSavedIsKept(t *testing.T) {
 	}
 }
 
+// Left while it's being saved, and then refused, the text is in the box again.
+func TestARefusedDescriptionIsStillThere(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		for label, typed := range map[string]string{"What it's for": " And more.", "Model for new sessions": "er"} {
+			h := projectPage(t, own("about", "Panes."), own("model", "fast"))
+			goToRow(t, h, label)
+			h.press("tab", "enter")
+			h.typed(typed)
+			h.press("enter")
+			sent := sentSet(t, h)
+			if h.press("esc", "esc"); h.m.settingsPage.typing() {
+				t.Fatalf("%s: esc asked about what's being saved", label)
+			}
+			if lost {
+				h.m.asksLost()
+			} else {
+				h.server(protocol.Message{Type: protocol.TypeError, ID: sent.ID, Text: "no room"})
+				wantSaid(t, "beside it", foot(t, h), "No room. What you typed is still in its box.")
+			}
+			h.press("enter")
+			if p := h.m.settingsPage; !strings.HasSuffix(p.typed(), typed) || h.m.unsaved() == "" {
+				t.Fatalf("%s: the box has %q", label, p.typed())
+			}
+			h.press("enter")
+			setAnswered(h, sentSet(t, h))
+			if h.m.settingsPage.typing() {
+				t.Errorf("%s: saved the second time, the box is open", label)
+			}
+		}
+	}
+}
+
+// Two ways to have nothing typed: to have none, and to go back.
+func TestTabInAnEmptyBoxPutsItBack(t *testing.T) {
+	for label, name := range map[string]string{"What it's for": "about", "Model for new sessions": "model"} {
+		h := projectPage(t, own("about", "Panes."), own("model", "fast"))
+		goToRow(t, h, label)
+		h.press("enter", "tab")
+		if len(h.srv.take()) != 0 {
+			t.Errorf("%s: tab with something typed", label)
+		}
+		h.press("ctrl+u")
+		wantSaid(t, label, foot(t, h), "With nothing typed, enter", "tab")
+		h.press("tab")
+		wantSet(t, h, name, "", true)
+		if h.m.settingsPage.typing() {
+			t.Errorf("%s: the box is still open", label)
+		}
+	}
+}
+
 // A value of the wrong kind in the file isn't taken out by enter on nothing.
 func TestEnterOnNothingKeepsAWrongValue(t *testing.T) {
 	const file = `{"plugins": {"notes": {"claude": 123}}}`
