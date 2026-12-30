@@ -1,0 +1,82 @@
+# Carry on at a time
+
+Pick a time, or when your usage comes back, and InOut starts the stopped sessions then.
+
+Ash's words: "again, needs to be easy to use - maybe just a pallete action?"
+
+It's built on the usage budget (`usage-budget`) and Finish up and stop, and starts sessions the way those and "Carry on stopped sessions" already do.
+
+## What Ash sees
+
+- **One palette action, "Carry on at...".** The bottom bar asks `Carry on at`, and he types `18:00` or `6pm`. With nothing typed, it says beside the cursor what Enter alone does: `⏎ when your five hours reset, 18:20`. That part is only there when InOut knows a reset. No page, no form.
+- **Set:** "Carrying on at 18:00 · 4 sessions. A Mac that's asleep won't wake for it: they start once it's awake". The Session block says "Carrying on at 18:00", and so does the palette's row.
+- **The same action again** changes it, and `off` clears it.
+- **Which sessions:** the stopped ones of the project he's in when the time comes. From the top level, every project's and the top level's own.
+- **When it runs:** a toast, a notification and a line in Notifications: "Recipe app: Carrying on 4 sessions".
+
+## Which are started
+
+1. Sessions that finished up, whoever asked them to (Finish up and stop, or a budget). One still working is told to carry on.
+2. Sessions stopped by a failed sign-in, or still stopped after a limit has lifted.
+
+Left alone: one with a question up, one with something half typed, one he has started again himself since it finished up, and one he paused himself with `esc` under a budget. `typeCarryOn` already looks for the first two right before typing.
+
+Claude Code starts sessions again itself in the two minutes after a limit lifts. So if a limit has lifted in the last three minutes, everything waits until those are up, then what's still stopped is started. That can be three minutes after the time.
+
+## When usage comes back
+
+Claude Code gives the status line `rate_limits.five_hour.resets_at` as well as the week's (its docs, read 30 December). `inout usage` now sends that time too. The first of these that InOut knows is offered, and the words say which it is:
+
+| What InOut knows | Offered |
+|---|---|
+| This week's budget has stopped the project | when the week resets |
+| A session of the project is stopped at a limit | when that limit lifts |
+| The week is used up | when the week resets |
+| When the five hours reset | that |
+| When the week resets | that, with the day |
+
+With none of these it isn't offered, and a time still works. It's a fixed time once it's set.
+
+## A budget
+
+Carrying on at a time never lifts a budget. If one still holds the project then, nothing is started, and it says so. When he sets a time inside that week, it says so then too. A budget from a week that has ended doesn't hold: its reset time is compared with the clock, as no session is up to give the new week's figure.
+
+From the top level, projects whose budget holds are left out and named.
+
+## Once, and late rather than never
+
+- Kept in `carry-on.json` in the state folder. It's taken out of the file before anything is started, so it can't run twice.
+- The clock is looked at every 10 seconds, only while something is set. A timer would stop while the Mac sleeps.
+- After a restart past the time, it runs 30 seconds after the tabs are back, so the Claudes have drawn their prompts. More than 10 minutes late, it says what time it was for.
+
+## Token use
+
+**Token use: none unasked.** Ash asks for it, at a time he picks, so it's Kept on low: `CarryOnAt` in `internal/spend/list.go`. Nothing is spent while it waits. When it runs, each session gets the two words "carry on", which starts one turn. That turn reads the whole conversation again: after more than an hour away Claude's cache has gone, so a session holding 100,000 tokens costs about 100,000 tokens of input to start, before it does any work.
+
+## Limits set before building
+
+- Nothing while it waits but one look at the clock every 10 seconds, under 0.1 ms.
+- Nothing at all with no time set.
+
+## Our picks
+
+Ash can change any of these later.
+
+- One for each project, and one for everything from the top level. A project with its own time is left out of the other, so it isn't started early.
+- They all start at once, as "Carry on stopped sessions" does it.
+- A bare `6` isn't taken, as it could be morning or evening. `off` clears it.
+- A time that has gone today is tomorrow's, and the line says "tomorrow".
+- It can be set with nothing stopped yet: he may be about to run Finish up and stop.
+- It doesn't keep the Mac awake or wake it.
+- **An agent can't set it.** The plan had it through `run_action`, but that takes no argument, and every action that starts sessions is his alone. The answer it gives says so.
+- No key.
+
+## Known limits
+
+- The time offered for his usage needs the line in his status line script that the budget needs. Without it, only a session stopped at a limit gives one.
+- After Finish up and stop for every project, starting one project leaves the others' requests in place, and those still hold `inout wait` in the project that was started (`stopsNow`).
+- A session that isn't at its prompt when the time comes is named and not tried again.
+
+## Tested by
+
+A made-up clock: set, change and clear; runs once; runs once and late after a restart; a session waiting on him is left; a budget that holds, and one from a week that has ended; one project's sessions and not another's; both kinds of stopped session; waiting out a lifted limit; each row of the table above. A golden screen of the prompt and the line. By hand in a throwaway InOut with fake Claudes.
