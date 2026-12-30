@@ -271,6 +271,10 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 	if v, _ := srv.projectSettings(p.ID).OwnText("model"); v != "opus" {
 		t.Errorf("choosing the agent it had left the model %q", v)
 	}
+	set(map[string]any{"name": "agent", "clear": true})
+	if v, _ := srv.projectSettings(p.ID).OwnText("model"); v != "opus" {
+		t.Errorf("taking that agent off left the model %q", v)
+	}
 	set(map[string]any{"name": "agent", "value": "codex"})
 	if v, _ := srv.projectSettings(p.ID).OwnText("model"); v != "" {
 		t.Errorf("another agent has the model %q", v)

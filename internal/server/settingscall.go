@@ -299,7 +299,7 @@ func (s *Server) projectMoves(p work.Project, a settingsAsked) ([]settings.Move,
 		}
 	}
 	moves := []settings.Move{to}
-	if a.Name == "agent" {
+	if a.Name == "agent" && !s.sameAgent(p.ID, a.Value) {
 		moves = append(moves, settings.Move{Name: "model"}) // as settingslog.Make does
 	}
 	return moves, nil

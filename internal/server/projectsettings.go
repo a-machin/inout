@@ -393,11 +393,7 @@ func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmp
 	} else if err := settings.ForProject(name); err != nil {
 		return c, err
 	}
-	same := false // it's the agent its sessions get as it is, so the model is still for it
-	if name == "agent" && value != nil {
-		own, home, err := s.projectPick(id)
-		same = err == nil && own.Agent == "" && *value == cmp.Or(home.Agent, s.tabs.cfg().Agent, agent.Default)
-	}
+	same := name == "agent" && s.sameAgent(id, value)
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
 	if same {
@@ -430,4 +426,19 @@ func (s *Server) projectSettingsMoved(id string) {
 		s.tellProjectSettings(s.windows())
 		go s.checkBudgets()
 	}
+}
+
+// sameAgent reports whether giving project id the agent value, nil to clear
+// its own, leaves its sessions on the one they get now. Its model is still for
+// that one, so it stays.
+func (s *Server) sameAgent(id string, value *string) bool {
+	own, home, err := s.projectPick(id)
+	if err != nil {
+		return false
+	}
+	others := cmp.Or(home.Agent, s.tabs.cfg().Agent, agent.Default)
+	if value == nil {
+		return own.Agent == others
+	}
+	return own.Agent == "" && *value == others
 }
