@@ -49,10 +49,10 @@ func (m *Model) unsplitButton(tab string, w int) string {
 }
 
 // unsplitDrawn is the button as it's drawn now: with the pointer on it, it says
-// what it does.
+// what it does. With no tab open, tab is "", which is also no button pointed at.
 func (m *Model) unsplitDrawn(tab string, w int) string {
 	const least = 6 // of the title, and the spaces round it
-	if m.hover.on && m.unsplitPointed(m.hover.x, m.hover.y) == tab && w >= ansi.StringWidth(unsplitOn)+least {
+	if tab != "" && m.hover.on && m.unsplitPointed(m.hover.x, m.hover.y) == tab && w >= ansi.StringWidth(unsplitOn)+least {
 		return unsplitOn
 	}
 	return m.unsplitButton(tab, w)
