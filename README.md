@@ -1311,7 +1311,7 @@ These ask you first, in a box in InOut's window with the old value and the new o
 
 "Make me a warmer Nord" works too. An agent can make a theme from another, and change, rename or delete one of yours, with the `themes` tool. Each can be undone, InOut's own themes never change, and you aren't asked first. "Show me the light one" flips a light and dark pair until the computer next changes.
 
-A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says.
+A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says. An always-there project's prompt that has a word like password, key or token in it isn't shown either, as InOut can't tell which words are the password. The agent can't write over it by giving back what it was shown or leaving it out.
 
 A plugin may keep a password under any name, so an agent only sees a plugin's setting when the plugin says it's a switch, a number, one of a list of choices or a text that may be shown. Any other is "set, not shown", and changing one can't be undone, as the old text isn't kept. The box says so, and how long the new text is: `v` shows it, there only, and `v` again hides it.
 
