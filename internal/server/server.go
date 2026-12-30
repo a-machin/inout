@@ -786,6 +786,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
+	tabs.onReopening(s.carryMarks)
 	tabs.onArchived(s.projectArchived)
 	tabs.holdInput = s.holdInput
 	tabs.onProjectClosed(s.projectClosed)

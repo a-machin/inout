@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,6 +181,14 @@ func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.projectLive = live
+}
+
+// onReopening has Reopen call carry before it starts the tab was again as now,
+// in project, and back when it couldn't.
+func (ts *Tabs) onReopening(carry func(project, was, now string) (back func())) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.carryOver = carry
 }
 
 // onArchived has archived say whether a project is there and archived, so its
@@ -375,10 +384,17 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
+	carry, carryBack := ts.carryOver, func() {}
 	ts.mu.Unlock()
+	if carry != nil && rec.ProjectID != "" {
+		carryBack = carry(rec.ProjectID, was.ID, rec.ID)
+	}
 	tab, err := ts.addIn(rec, after, family)
 	if err != nil {
-		if back = !errors.Is(err, errLeftRunning); !back {
+		if back = !errors.Is(err, errLeftRunning); back {
+			carryBack()
+		}
+		if !back {
 			now, opened = rec.ID, rec
 		} else if rec.Kind == "claude" && rec.Key == "main" && !errors.Is(err, errStopping) && cantRun("", rec.Argv[0]) != nil {
 			if why := ts.harnessNeeds(); why != nil {
@@ -688,11 +704,35 @@ func (s *Server) projectClosed(id string) bool {
 	return ok && p.Archived && !p.TabsKept
 }
 
-// reopened brings back the archived project a reopened tab came back in,
-// notes a main agent that is back as its project's,
-// and carries what the forum knows of the tab under its old id (the posts
-// it was given or woken for) over to its new one, so the hook doesn't give
-// them again.
+// carryMarks moves what project's forum knows of tab was (the posts it was
+// given or woken for) to now, its id once it's reopened, so it isn't given them
+// again. That's done before its program starts, as an agent that is idle at once
+// is typed what it seems not to have had. back undoes it.
+func (s *Server) carryMarks(project, was, now string) (back func()) {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		log.Printf("server: can't tell which posts reopened tab %s has had, so it may be given some again: %v", now, err)
+		return func() {}
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	m := pf.marksOf(was)
+	m.Was = append(m.Was, was)
+	pf.marks[now] = m
+	delete(pf.marks, was)
+	pf.save()
+	return func() {
+		pf.mu.Lock()
+		defer pf.mu.Unlock()
+		m.Was = slices.DeleteFunc(m.Was, func(id string) bool { return id == was })
+		pf.marks[was] = m
+		delete(pf.marks, now)
+		pf.save()
+	}
+}
+
+// reopened brings back the archived project a reopened tab came back in, and
+// notes a main agent that is back as its project's.
 func (s *Server) reopened(got Reopened) {
 	if got.Existing && got.Tab != nil {
 		s.bringBackKept(got.Tab.Record.ProjectID)
@@ -710,17 +750,6 @@ func (s *Server) reopened(got Reopened) {
 			log.Printf("server: can't note that %s's main agent is open again: %v", r.ProjectID, err)
 		}
 	}
-	pf, err := s.forumFor(got.Tab.Record.ProjectID)
-	if err != nil {
-		return
-	}
-	pf.mu.Lock()
-	defer pf.mu.Unlock()
-	m := pf.marksOf(got.Was)
-	m.Was = append(m.Was, got.Was)
-	pf.marks[got.Tab.Record.ID] = m
-	delete(pf.marks, got.Was)
-	pf.save()
 }
 
 // tildePath is path with home written as ~.

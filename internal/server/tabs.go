@@ -287,6 +287,10 @@ type Tabs struct {
 	// projectLive is the server's answer to whether a project is still
 	// open, under mu; nil (no server) takes every project as open.
 	projectLive func(id string) bool
+	// carryOver has the server move what it keeps under a closed tab's id to
+	// its new one, before the program starts, under mu; nil with no server.
+	// back undoes that.
+	carryOver func(project, was, now string) (back func())
 	// projectArchived is the server's answer to whether a project is there
 	// and archived, under mu; nil (no server) takes none as archived.
 	projectArchived func(id string) bool
