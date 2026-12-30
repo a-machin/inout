@@ -269,7 +269,7 @@ func (p *overviewPage) pickHints(m *Model) []Hint {
 	if len(p.pickRows(m, pickClosed))+len(p.pickRows(m, pickAsks)) == 0 {
 		return nil
 	}
-	return []Hint{{Key: "⇥", Label: "closed, Asks", Press: "tab"}}
+	return []Hint{{Key: "⇥", Label: "lists below", Press: "tab"}}
 }
 
 // listHints is what the keys do with the highlight in list. Tab goes on to
@@ -279,7 +279,7 @@ func (p *overviewPage) listHints(m *Model, list int) []Hint {
 	if list == pickClosed {
 		pick = "resume"
 		if len(p.pickRows(m, pickAsks)) > 0 {
-			next = "Asks"
+			next = "quick questions"
 		}
 	}
 	return []Hint{{Key: "⏎", Label: pick, Press: "enter"}, {Key: "⇥", Label: next, Press: "tab"}, {Key: "esc", Label: "close", Press: "esc"}}
@@ -321,7 +321,7 @@ func (p *overviewPage) pickLines(m *Model, list, room int) []string {
 		none = "Nothing closed yet"
 	}
 	if list == pickAsks {
-		title, none = "Asks", "No Asks yet. "+m.asksOne()
+		title, none = "Quick questions", "None yet. "+m.asksOne()
 		if note := cleanLine(m.listNotes[asksList]); note != "" {
 			title += " · " + note
 		}

@@ -245,7 +245,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
 | `a` | Ask a quick question |
-| `A` | Your quick questions (Asks): the list of open and earlier ones |
+| `A` | Your quick questions: the list of open and earlier ones |
 
 #### View
 
@@ -335,7 +335,7 @@ One listed as "may be ready" has something InOut can't tell, which the list says
 
 `h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` go to the next and previous filter (All, Needs you, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it.
 
-Along the bottom are the sessions that closed last, newest first, and your Asks, three to five of each. `tab` goes to the closed sessions, then the Asks, then back to the cards. The arrows move there too, and `enter` or a click resumes a closed session in its own project, goes to an open Ask or opens an earlier one again. For anything older, use the palette, or the prefix then `A` for every Ask. A window too short for a card as well leaves them out.
+Along the bottom are the sessions that closed last, newest first, and your quick questions, three to five of each. `tab` goes to the closed sessions, then the questions, then back to the cards. The arrows move there too, and `enter` or a click resumes a closed session in its own project, goes to an open question or opens an earlier one again. For anything older, use the palette, or the prefix then `A` for every question. A window too short for a card as well leaves them out.
 
 `ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in the sessions list, which changes to All projects' lists.
 
@@ -859,9 +859,9 @@ In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting
 
 InOut runs alongside the floatterm, the floating terminal in nvim that InOut replaces. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
 
-## Notes, Claude's record and Asks
+## Notes, Claude's record and quick questions
 
-Each project has notes, each tab has a note of its own and a record of what its Claude has been doing, and an Ask is a question you put to a Claude of its own without leaving what you're doing.
+Each project has notes, each tab has a note of its own and a record of what its Claude has been doing, and a quick question goes to a Claude of its own without leaving what you're doing.
 
 ### Project notes
 
@@ -893,26 +893,26 @@ A note that's still open in the old nvim editor, from an InOut before notes were
 
 ### Claude's record
 
-`ctrl+shift+o` (or the prefix then `R`) opens everything a session says about itself over the terminal, for any Claude session. It draws on the session's own record and on the summary InOut writes after each turn, taking each part from the agent's record first. It shows what the session is for (or an Ask's question and answer), what it's doing now, the notes the agent has left, each step of its plan with what it's doing or what blocks it, open decisions, links, what was decided and the details. `tab` picks a link, Enter opens it, `d` opens the decisions, `y` copies the record as text (each link with its URL) and `esc` closes it. While InOut's token use is low, `r` writes one summary. A session with nothing written yet says so. Agents add notes to the Session block with the `session_notes` tool, up to 5 notes of 160 characters each, and the prefix then `X` clears them.
+`ctrl+shift+o` (or the prefix then `R`) opens everything a session says about itself over the terminal, for any Claude session. It draws on the session's own record and on the summary InOut writes after each turn, taking each part from the agent's record first. It shows what the session is for (or a quick question and its answer), what it's doing now, the notes the agent has left, each step of its plan with what it's doing or what blocks it, open decisions, links, what was decided and the details. `tab` picks a link, Enter opens it, `d` opens the decisions, `y` copies the record as text (each link with its URL) and `esc` closes it. While InOut's token use is low, `r` writes one summary. A session with nothing written yet says so. Agents add notes to the Session block with the `session_notes` tool, up to 5 notes of 160 characters each, and the prefix then `X` clears them.
 
 InOut's summary comes from a small Claude, which reads each turn of the tab's own Claude (not one in a float's shell) and updates the record. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are.
 
 After a turn the record also gives the session a label (`done`, `review`, `blocked` or `parked`), which the Session block shows after its state, and lights the tab purple with a line for you when Claude needed you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was, and only a run you asked for says so, in the bottom bar. The small Claude's run never appears as a tab, a session to resume or a toast.
 
-### Asks
+### Quick questions
 
 The prefix then `a` opens a box to ask a question (the prefix then `a` again closes it). Or type the question straight into the palette: once something is typed, its last row is "✳ Ask Claude: “what you typed”", and Enter on it or `ctrl+s` anywhere in the palette asks it without the box.
 
-- **Where it runs:** Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Asks", and takes you to it. (Switching project still lands on the main agent, not on an Ask.)
+- **Where it runs:** Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Quick questions", and takes you to it. (Switching project still lands on the main agent, not on a question.)
 - **What it knows:** it's told which tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab.
-- **The answer:** its record (`ctrl+shift+o`) has your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ...") and, under ASK NEXT, up to two follow-ups. The bottom bar shows the answer too. An Ask that has answered since you last looked has `●` on its row until you go to it.
-- **Asking a follow-up:** a click on one, or `tab` to it and Enter, asks in the Ask's tab whether to type it in as your next question, once it has finished answering. `y` types it, and No is highlighted first. Anything else that wants to type into a tab on its own asks the same way.
+- **The answer:** its record (`ctrl+shift+o`) has your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ...") and, under ASK NEXT, up to two follow-ups. The bottom bar shows the answer too. A question answered since you last looked has `●` on its row until you go to it.
+- **Asking a follow-up:** a click on one, or `tab` to it and Enter, asks in the question's tab whether to type it in as your next question, once it has finished answering. `y` types it, and No is highlighted first. Anything else that wants to type into a tab on its own asks the same way.
 
-An Ask closes itself 4 hours after its last answer, unless its Claude is working or needs you, you're on it, or you kept it, with `p` in the Asks list.
+A quick question closes itself 4 hours after its last answer, unless its Claude is working or needs you, you're on it, or you kept it, with `p` in the list.
 
-The prefix then `A` lists your Asks in a pop-up at the top of the terminal: open ones first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
+The prefix then `A` lists your quick questions in a pop-up at the top of the terminal: open ones first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open one, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier questions (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The list of notes and the list of Asks move, click and close like the Closed tabs list. These keys show in help and can be changed in Settings, under Keys, like any other. Four settings are in Settings, under Plugins, and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default), "Program that writes the record" (leave it empty unless you have more than one `claude`) and "Hours before a quick question closes" (1 to 48, 4 by default).
+The list of notes and the list of quick questions move, click and close like the Closed tabs list. These keys show in help and can be changed in Settings, under Keys, like any other. Four settings are in Settings, under Plugins, and apply straight away: "Keep a record of each session" (on by default; quick questions still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default), "Program that writes the record" (leave it empty unless you have more than one `claude`) and "Hours before a quick question closes" (1 to 48, 4 by default).
 
 ## Projects
 
@@ -1310,7 +1310,7 @@ What each setting does, by its name in `settings.json`:
 - **`reopenTabs`**: whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts. Tabs whose programs still run always come back. With it off, those tabs go to Closed tabs instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped.
 - **`scrollback`**: how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts.
 - **`tokenUse`**: `low` stops what InOut spends of your plan by itself, for when you're near a limit. It's off straight away, and `high` turns it all on again without making up for what was missed. What your own sessions use doesn't change, and that's usually far more. Settings says about how much InOut's own calls come to in a day, once it has counted a full one. On `low`:
-  - No session's summary is written, and no Ask's answer card. The last one stays, with the time it was written. "Summary off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
+  - No session's summary is written, and no quick question's answer card. The last one stays, with the time it was written. "Summary off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
   - No session is asked its [closing questions](#closing-questions) by itself, even with `askClosingQuestions` on. You can still ask one by hand.
   - A session that asks you something in its reply is flagged only when the reply's last line ends in a question mark, so you can miss one that's put another way.
   - No session is asked to answer your message point by point.

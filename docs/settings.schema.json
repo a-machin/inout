@@ -394,7 +394,7 @@
     },
     "tokenUse": {
       "default": "high",
-      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
+      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
       "enum": [
         "low",
         "high"

@@ -81,7 +81,7 @@ func TestManifestParses(t *testing.T) {
 		!slices.Equal(picker.Keys, []pluginapi.ListKey{{Key: "d", Label: "delete", Stay: true}}) {
 		t.Errorf("picker %+v", picker)
 	}
-	if asks.ID != "notes.asks" || asks.Title != "Asks" || asks.Empty != "No Asks yet. Find 'ask a quick question' in the palette." ||
+	if asks.ID != "notes.asks" || asks.Title != "Quick questions" || asks.Empty != "No quick questions yet. Find 'ask a quick question' in the palette." ||
 		!slices.Equal(asks.Keys, []pluginapi.ListKey{{Key: "p", Label: "keep", Stay: true}, {Key: "x", Label: "close", Stay: true}}) {
 		t.Errorf("asks %+v", asks)
 	}
@@ -141,7 +141,7 @@ func TestManifestParses(t *testing.T) {
 		{Key: "record", Title: "Keep a record of each session", About: "After each reply, a small extra Claude reads the session and writes a summary of it, with its plan and its links. To see it, search InOut for Claude's record. Nothing is written by itself while InOut's token use is low.", Type: "bool", Default: true},
 		{Key: "model", Title: "Model that writes the record", About: "The Claude model that writes the record of each session, and writes up the answers to your quick questions. Sonnet is the bigger model and uses more of your Claude plan.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
 		{Key: "claude", Title: "Program that writes the record", About: "Which claude command InOut runs to write the record of each session and to improve a prompt. Leave it empty unless you have more than one. Give only the program, with no options after it.", Type: "text", Runs: true},
-		{Key: "askHours", Title: "Hours before a quick question closes", About: "A quick question (an Ask) goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
+		{Key: "askHours", Title: "Hours before a quick question closes", About: "A quick question goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
 	}
 	if len(m.Settings) != len(want) {
 		t.Fatalf("settings %+v", m.Settings)

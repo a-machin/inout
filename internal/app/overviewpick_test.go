@@ -26,7 +26,7 @@ func pickWindow(t *testing.T, w, h, n int) *harness {
 	t.Helper()
 	hs := col1Window(t, overviewProjects, overviewTabs(n), "s0")
 	hs.srv.finds = true
-	hs.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
+	hs.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Quick questions"}}}})
 	hs.server(protocol.Message{Type: protocol.TypeListRows, List: asksList, ListRows: someAsks})
 	hs.update(windowSize(w, h))
 	hs.srv.take()
@@ -39,7 +39,7 @@ func pickWindow(t *testing.T, w, h, n int) *harness {
 
 func TestOverviewListsWhatToPickUp(t *testing.T) {
 	h := pickWindow(t, 160, 50, 6)
-	for _, want := range []string{"Closed tabs", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "9 Nov", "closed, Asks"} {
+	for _, want := range []string{"Closed tabs", "Certs for the docs site · Plugins", "Price list · Top level", "Quick questions", "How do I undo a merge?", "Which port", "9 Nov", "lists below"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("no %q:\n%s", want, h.plain())
 		}
@@ -57,7 +57,7 @@ func TestOverviewListsWhatToPickUp(t *testing.T) {
 	}
 	// With no room for a card as well, the cards have the page.
 	h = pickWindow(t, 100, 17, 6)
-	if strings.Contains(h.plain(), "Closed tabs") || !strings.Contains(h.plain(), "session 0") || strings.Contains(h.plain(), "closed, Asks") {
+	if strings.Contains(h.plain(), "Closed tabs") || !strings.Contains(h.plain(), "session 0") || strings.Contains(h.plain(), "lists below") {
 		t.Errorf("too small:\n%s", h.plain())
 	}
 }
@@ -116,7 +116,7 @@ func TestOverviewPickKeys(t *testing.T) {
 	h.finds()
 	h.press("tab")
 	on(pickNone, 0)
-	if !strings.Contains(h.plain(), "Nothing closed yet") || !strings.Contains(h.plain(), "No Asks yet") {
+	if !strings.Contains(h.plain(), "Nothing closed yet") || !strings.Contains(h.plain(), "None yet. ") {
 		t.Errorf("empty:\n%s", h.plain())
 	}
 }
@@ -176,9 +176,9 @@ func TestOverviewPickUnderAnotherFloat(t *testing.T) {
 // A server too old to say what closed: the page doesn't claim nothing has.
 func TestOverviewPickOlderServer(t *testing.T) {
 	h := col1Window(t, overviewProjects, overviewTabs(3), "s0")
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Quick questions"}}}})
 	h.press("ctrl+b", "w")
-	if s := h.plain(); strings.Contains(s, "Closed tabs") || strings.Contains(s, "Nothing closed") || !strings.Contains(s, "No Asks yet") {
+	if s := h.plain(); strings.Contains(s, "Closed tabs") || strings.Contains(s, "Nothing closed") || !strings.Contains(s, "None yet. ") {
 		t.Errorf("it says:\n%s", s)
 	}
 }
@@ -236,11 +236,11 @@ func TestOverviewPickHints(t *testing.T) {
 		}
 		return strings.Join(out, " · ")
 	}
-	if got := says(); got != "⏎ open · space peek · f/F next, previous filter · ⇥ closed, Asks · hjkl move · esc close" {
+	if got := says(); got != "⏎ open · space peek · f/F next, previous filter · ⇥ lists below · hjkl move · esc close" {
 		t.Errorf("on the cards: %s", got)
 	}
 	h.press("tab")
-	if got := says(); got != "⏎ resume · ⇥ Asks · esc close" {
+	if got := says(); got != "⏎ resume · ⇥ quick questions · esc close" {
 		t.Errorf("on a closed session: %s", got)
 	}
 	h.press("tab")

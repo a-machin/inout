@@ -2,7 +2,7 @@ schema = 1
 id = "notes"
 name = "Notes"
 version = "0.1.0"
-description = "Your notes on each tab, the record Claude keeps of each session, and quick questions to Claude (Asks)"
+description = "Your notes on each tab, the record Claude keeps of each session, and quick questions to Claude"
 api = 1
 
 activation = ["startup"]
@@ -44,8 +44,8 @@ keys = [{ key = "d", label = "delete", stay = true }]
 
 [[lists]]
 id = "notes.asks"
-title = "Asks"
-empty = "No Asks yet. Find 'ask a quick question' in the palette."
+title = "Quick questions"
+empty = "No quick questions yet. Find 'ask a quick question' in the palette."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
 # A key's label is what the prefix menu calls it. Help has the command's title.
@@ -139,7 +139,7 @@ runs = true
 [[settings]]
 key = "askHours"
 title = "Hours before a quick question closes"
-about = "A quick question (an Ask) goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."
+about = "A quick question goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."
 type = "number"
 min = 1
 max = 48
