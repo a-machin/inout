@@ -344,7 +344,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette, which has every action"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
-		"PLUGIN KEYS": {{Keys: "ctrl+b q", What: "reset"}},
+		"PLUGIN KEYS": {{Keys: "ctrl+b 0", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
 			{Keys: "S", What: "project harness"},
 			{Keys: "e", What: "notes"},
