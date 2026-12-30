@@ -54,6 +54,7 @@ var errNoShare = errors.New(toolrelay.NoShare)
 
 type sharedTools struct {
 	stop chan struct{} // closed as the server stops
+	on   func() bool   // whether the user has tools shared (shareTools)
 
 	mu    sync.Mutex
 	now   *sharedProgram // nil while there's none
@@ -65,13 +66,16 @@ type sharedTools struct {
 type sharedProgram struct {
 	ready chan struct{} // closed once it takes sessions, or won't
 	gone  chan struct{} // closed once it has ended, and another can be started
+	stop  chan struct{} // closed to end it; under sharedTools.mu
 	err   error         // why it won't, set before ready is closed
 
 	giving  sync.Mutex
 	control *net.UnixConn
 }
 
-func newSharedTools() *sharedTools { return &sharedTools{stop: make(chan struct{})} }
+func newSharedTools(on func() bool) *sharedTools {
+	return &sharedTools{stop: make(chan struct{}), on: on}
+}
 
 // take gives the program a session, whose small program is on the other end of
 // small, and is the line its calls come down. It starts the program if there's none.
@@ -107,13 +111,13 @@ func (t *sharedTools) program(late time.Time) (*sharedProgram, error) {
 		return nil, errStopping
 	default:
 	}
-	if t.off {
+	if t.off || !t.on() {
 		t.mu.Unlock()
 		return nil, errNoShare
 	}
 	p := t.now
 	if p == nil {
-		p = &sharedProgram{ready: make(chan struct{}), gone: make(chan struct{})}
+		p = &sharedProgram{ready: make(chan struct{}), gone: make(chan struct{}), stop: make(chan struct{})}
 		t.now = p
 		go t.run(p)
 	}
@@ -131,7 +135,7 @@ func (t *sharedTools) program(late time.Time) (*sharedProgram, error) {
 // run starts p and stays until it has ended, before which no other is started.
 func (t *sharedTools) run(p *sharedProgram) {
 	defer close(p.gone)
-	running, err := p.start(t.stop)
+	running, err := p.start(p.stop)
 	if err != nil {
 		p.err = errNoShare
 	} else {
@@ -144,7 +148,7 @@ func (t *sharedTools) run(p *sharedProgram) {
 	}
 	close(p.ready)
 	if err == nil {
-		if p.watch(running, t.stop) {
+		if p.watch(running, p.stop) {
 			syscall.Kill(running.Pid, syscall.SIGKILL)
 			<-running.Exited
 		}
@@ -154,7 +158,7 @@ func (t *sharedTools) run(p *sharedProgram) {
 	defer t.mu.Unlock()
 	t.now = nil
 	select {
-	case <-t.stop:
+	case <-p.stop:
 		return
 	default:
 	}
@@ -225,6 +229,30 @@ func (p *sharedProgram) watch(running *starting.Running, stop <-chan struct{}) (
 	}
 }
 
+// endNow has the program end, if there is one. t.mu must be held.
+func (t *sharedTools) endNow() {
+	if t.now == nil {
+		return
+	}
+	select {
+	case <-t.now.stop:
+	default:
+		close(t.now.stop)
+	}
+}
+
+// changed is the user having turned shareTools on or off. Off, the program ends, and
+// on, one that was given up on is tried again.
+func (t *sharedTools) changed(on bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if on {
+		t.ended, t.off = nil, false
+	} else {
+		t.endNow()
+	}
+}
+
 // end ends the program with the server.
 func (t *sharedTools) end() {
 	t.mu.Lock()
@@ -234,6 +262,7 @@ func (t *sharedTools) end() {
 		close(t.stop)
 	}
 	p := t.now
+	t.endNow()
 	t.mu.Unlock()
 	if p != nil {
 		select {

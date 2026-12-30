@@ -73,7 +73,8 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 		d := defaults()
 		// What acts by itself waits until it's known to be wanted.
 		d.Improvements.Enabled, d.AutoUpdate, d.ArchiveAfterHours = false, false, 0
-		d.TokenUse = "low" // someone set it, and what is spent by mistake is gone
+		d.ShareTools = false // it may be off as it went wrong, and off only takes memory
+		d.TokenUse = "low"   // someone set it, and what is spent by mistake is gone
 		was = &d
 	}
 	if err != nil {

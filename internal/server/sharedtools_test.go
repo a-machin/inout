@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -344,5 +345,82 @@ func TestSessionsArentWindows(t *testing.T) {
 	}
 	if says, bad := useTool(t, cs, "whoami", nil); bad {
 		t.Error(says)
+	}
+}
+
+// Turning shareTools off ends the shared program, even one that has hung, and hangs up
+// each session, whose small program then has its own. None is shared until it's on again.
+func TestTurningSharedToolsOff(t *testing.T) {
+	for name, hangs := range map[string]bool{"working": false, "hung": true} {
+		t.Run(name, func(t *testing.T) {
+			said := keepLog(t)
+			runs := sharedBy(t, becomes)
+			srv, ts, ids, dial, _ := askServer(t)
+			callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+			share := func(on bool) {
+				set := srv.tabs.cfg()
+				set.ShareTools = on
+				srv.settingsMu.Lock()
+				defer srv.settingsMu.Unlock()
+				srv.useSettings(set, nil, false)
+			}
+			var open []net.Conn
+			for range 2 {
+				nc, no := askTools(t, dial, ids["agent"], "/")
+				if no != "" {
+					t.Fatal(no)
+				}
+				open = append(open, nc)
+			}
+			was := runs()[0]
+			if hangs {
+				must(t, syscall.Kill(was, syscall.SIGSTOP))
+			}
+			share(false)
+			for _, nc := range open {
+				nc.SetReadDeadline(time.Now().Add(busy))
+				if _, err := io.Copy(io.Discard, nc); err != nil {
+					t.Errorf("a session wasn't hung up: %v", err)
+				}
+			}
+			eventually(t, busy, "it to go", func() bool { return !alive(was) })
+			for range sharedEnds + 1 {
+				if no := askShared(dial(), ids["agent"]); no != toolrelay.NoShare {
+					t.Errorf("told %q", no)
+				}
+			}
+			if n := len(runs()); n != 1 {
+				t.Errorf("%d were started", n)
+			}
+			if strings.Contains(said.String(), "ended by itself") {
+				t.Errorf("it's logged as a fault:\n%s", said)
+			}
+			share(true)
+			if no := askShared(dial(), ids["agent"]); no != "" {
+				t.Errorf("on again: %q", no)
+			}
+		})
+	}
+}
+
+// One given up on, as it kept ending, is tried again once the setting is turned off and
+// on.
+func TestTurningSharedToolsOnTriesAgain(t *testing.T) {
+	runs := sharedBy(t, "exit 3")
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	for range sharedEnds + 1 {
+		askShared(dial(), ids["agent"])
+	}
+	for _, on := range []bool{false, true} {
+		set := srv.tabs.cfg()
+		set.ShareTools = on
+		srv.settingsMu.Lock()
+		srv.useSettings(set, nil, false)
+		srv.settingsMu.Unlock()
+	}
+	askShared(dial(), ids["agent"])
+	if n := len(runs()); n != sharedEnds+1 {
+		t.Errorf("%d were started", n)
 	}
 }

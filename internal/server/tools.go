@@ -94,13 +94,26 @@ func (s *Server) isSession(c *client) {
 // go of its tabs.
 func (s *Server) stopTools() {
 	s.toolsStopped.Store(true)
+	s.hangUpSessions()
+	s.shared.end()
+}
+
+// shareToolsChanged is the user having turned shareTools on or off. Off, each session
+// is hung up as well, and its small program is told to have its own when it's back.
+func (s *Server) shareToolsChanged(on bool) {
+	s.shared.changed(on)
+	if !on {
+		s.hangUpSessions()
+	}
+}
+
+func (s *Server) hangUpSessions() {
 	s.mu.Lock()
 	sessions := slices.Collect(maps.Keys(s.sessions))
 	s.mu.Unlock()
 	for _, c := range sessions {
 		hangUp(c.conn)
 	}
-	s.shared.end()
 }
 
 // hangUp ends a connection that another program may have a copy of.

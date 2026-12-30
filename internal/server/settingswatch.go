@@ -95,7 +95,11 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 		from = nil // it doesn't know which side of the pair it's on
 	}
 	s.notTold, s.notToldAt = from, time.Now()
+	shared := s.tabs.cfg().ShareTools
 	s.tabs.setSettings(set)
+	if set.ShareTools != shared {
+		s.shareToolsChanged(set.ShareTools)
+	}
 	s.tabs.giveEmoji()
 	s.spend.Set(spend.Level(set.TokenUse))
 	s.host.SetSettings(set)

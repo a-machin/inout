@@ -725,7 +725,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.programs.noteServer()
 	s := &Server{
 		thisRun:        strconv.FormatInt(time.Now().UnixNano(), 36),
-		shared:         newSharedTools(),
+		shared:         newSharedTools(func() bool { return tabs.cfg().ShareTools }),
 		sessions:       map[*client]bool{},
 		tabs:           tabs,
 		build:          build,
