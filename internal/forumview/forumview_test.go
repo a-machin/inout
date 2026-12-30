@@ -30,6 +30,7 @@ type fakeServer struct {
 	fail   error
 
 	newFrom string
+	told    map[string]work.Told
 	said    string // after the id of a post
 
 	opened   [][3]string // plugin, space, arg of each OpenSpace
@@ -70,7 +71,7 @@ func (f *fakeServer) Read(since string) (work.ForumView, error) {
 	if i := slices.IndexFunc(f.posts, func(p work.Post) bool { return p.ID == since }); i >= 0 {
 		out = f.posts[i+1:]
 	}
-	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom}, nil
+	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom, Told: f.told}, nil
 }
 
 func (f *fakeServer) Post(kind, text string, affects []string, replyTo string) (string, error) {

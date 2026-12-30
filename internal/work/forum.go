@@ -72,6 +72,13 @@ type Post struct {
 	Summary string `json:"summary,omitempty"`
 	// NeedsUser is whether the user has to do or decide something.
 	NeedsUser bool `json:"needsUser,omitempty"`
+	// Corrects is the id of the author's own earlier post that this one puts
+	// right, and Wrong the words in it that were wrong: "" takes back all of it.
+	// See corrections.go.
+	Corrects string `json:"corrects,omitempty"`
+	Wrong    string `json:"wrong,omitempty"`
+	// UserSaw is whether the user had seen the post when it was corrected.
+	UserSaw bool `json:"userSaw,omitempty"`
 }
 
 var postKinds = map[string]bool{

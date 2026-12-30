@@ -88,6 +88,9 @@ type tabMarks struct {
 	Delivered []string `json:"delivered,omitempty"`
 	Woken     []string `json:"woken,omitempty"`
 	Held      []string `json:"held,omitempty"`
+	// Read is the posts forum_read showed it, or that it was told corrected one,
+	// that it wasn't given. They count only for corrections (see corrected.go).
+	Read []string `json:"read,omitempty"`
 	// Was is the ids the tab had before it was closed and reopened, which posts
 	// made until then name it by when it has no key.
 	Was []string `json:"was,omitempty"`

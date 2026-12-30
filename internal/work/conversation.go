@@ -40,4 +40,13 @@ func Conversation(posts []Post, id string) []Post {
 type ForumView struct {
 	Posts   []Post `json:"posts"`
 	NewFrom string `json:"newFrom"`
+	// Told is who read what each correction puts right, by the correction's id.
+	Told map[string]Told `json:"told,omitempty"`
+}
+
+// Told is the open sessions that read a post before it was corrected: those
+// told of the correction, and those that haven't been yet.
+type Told struct {
+	Told    []string `json:"told,omitempty"`
+	Waiting []string `json:"waiting,omitempty"`
 }

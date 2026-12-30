@@ -263,6 +263,7 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 // that needs Ash and has no answer with its questions.
 func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post) {
 	asks := in.unanswered(project, posts)
+	fixes := work.FixesOf(posts)
 	for i, post := range posts {
 		item := protocol.AwayItem{Kind: Posted, Text: post.Headline(), At: post.At, Post: post.ID,
 			Source: "Forum post " + post.ID + ", a " + post.Kind + " by " + post.From.Name() + ", " + when(post.At) + "\n" + post.Text}
@@ -271,7 +272,7 @@ func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post
 			p.Questions = append(p.Questions, item)
 			continue
 		}
-		if in.during(post.At) && !post.Woke() && (post.Kind == "status" || post.Kind == "decision" || post.NeedsUser) {
+		if in.during(post.At) && !post.Woke() && !fixes.TakenBack(post.ID) && (post.Kind == "status" || post.Kind == "decision" || post.NeedsUser) {
 			p.Facts = append(p.Facts, item)
 		}
 	}

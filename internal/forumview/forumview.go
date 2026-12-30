@@ -114,10 +114,14 @@ type Model struct {
 	posts   []work.Post // for reading: the notes of who was woken are left out
 	heads   []string    // their headlines, as far as they've been asked for
 	at      map[string]int
-	newest  string // the newest post read, left out or not
-	newFrom string // the first post that is new to A
-	loaded  bool   // the first read has answered
-	status  string // why the forum can't be read or a post didn't go
+	newest  string     // the newest post read, left out or not
+	newFrom string     // the first post that is new to A
+	fixes   work.Fixes // the corrections among them, as of fixesOf posts
+	fixesOf int
+	also    map[string][]int     // which show in the row of a post, by its id
+	told    map[string]work.Told // who has been told of each, by its id
+	loaded  bool                 // the first read has answered
+	status  string               // why the forum can't be read or a post didn't go
 
 	list     *list
 	folds    int             // goes up when a conversation is folded or unfolded
@@ -312,6 +316,7 @@ func (m *Model) took(msg readMsg) {
 	if strings.HasPrefix(m.status, "Can't read") {
 		m.status = ""
 	}
+	m.told = msg.Told
 	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom && m.resuming == nil {
 		return
 	}
@@ -327,6 +332,7 @@ func (m *Model) took(msg readMsg) {
 		}
 		m.at[p.ID] = len(m.posts)
 		m.posts = append(m.posts, p)
+		m.unread(p)
 	}
 	if m.resuming != nil {
 		above = m.goOn()
