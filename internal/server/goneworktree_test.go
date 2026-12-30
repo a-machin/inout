@@ -266,6 +266,23 @@ func TestLeavingItAsleep(t *testing.T) {
 	}
 }
 
+// Being taken to it asks too: inout goto, "go to next" and a click on a
+// notification all move the window from the server.
+func TestBeingTakenToOneAsleepAsks(t *testing.T) {
+	srv, ts, id, repo, _ := sleeperIn(t, drawBox+"; WOKEN")
+	other := mustNew(t, ts, "shell", repo, "")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.pick(other, 80, 24, other)
+	if got, fail := opCall(t, srv, "goto", other, map[string]string{"id": id}); got != "ok" {
+		t.Fatalf("goto answered %q, %q", got, fail)
+	}
+	c.next("the window going there", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == id })
+	goTo(t, c, id)
+	c.show(id, 90, 30, id)
+	c.none("a question for a resize", 2*glance, func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone })
+}
+
 // Without its branch, or with that checked out somewhere else, the worktree
 // can't be made again, and the question says why.
 func TestAWorktreeThatCantBeMadeAgain(t *testing.T) {

@@ -186,6 +186,7 @@ type view struct {
 	focus      bool // the next screen says the client's focus moved to it
 	asked      int  // with focus, the Asked it says so with: as it was when the focus moved
 	claim      bool // before the next screen, use the tab: it was moved to without a show
+	fresh      bool // no show has had it yet: the window was moved to it, or it's from this one
 }
 
 type queuedScreen struct {
@@ -874,13 +875,14 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	changed := map[string]*view{}
-	came := map[string]bool{} // those it wasn't showing
+	came := map[string]bool{} // those no show has had since the window came to them
 	for id, st := range want {
 		v := c.views[id]
 		if v == nil {
 			v = c.startView(id)
-			came[id] = true
-		} else if v.cols == st.Cols && v.rows == st.Rows {
+		}
+		came[id], v.fresh = v.fresh, false
+		if v.cols == st.Cols && v.rows == st.Rows {
 			continue
 		}
 		v.cols, v.rows, v.full = st.Cols, st.Rows, true
@@ -1097,7 +1099,7 @@ func (c *client) showLate(m *protocol.Message) {
 
 // startView starts showing tab id. c.mu must be held.
 func (c *client) startView(id string) *view {
-	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{})}
+	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{}), fresh: true}
 	c.views[id] = v
 	go c.runView(v)
 	return v
