@@ -634,7 +634,7 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 
 Nothing you press goes to the program meanwhile, and it carries on. A screen that was there for less than a twentieth of a second may not be kept.
 
-Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log, and agents can't read them. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when the tab closes, when its program ends, when you reload the tab and when InOut restarts.
+Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when the tab closes, when its program ends, when you reload the tab and when InOut restarts.
 
 ## Claude in a tab
 

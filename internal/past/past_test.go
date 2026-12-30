@@ -199,6 +199,71 @@ func TestAScreenThatStoodForLongIsKeptFromWhenItWent(t *testing.T) {
 	}
 }
 
+// However long a screen stays, and whatever is said of it meanwhile, those
+// before it go ten minutes after they did, and the numbers stay as they were.
+func TestThoseBeforeAScreenThatStaysGoOnTime(t *testing.T) {
+	s := New(Usual)
+	tab := s.Tab()
+	tab.keepNow(at(0), 10, rows("a password"))
+	tab.keepNow(at(5*time.Second), 10, rows("wiped"))
+	stays := rows("stays")
+	for now := 10 * time.Second; now < time.Hour; now += 2 * time.Second {
+		tab.Keep(at(10*time.Second), at(now), 10, stays)
+		tab.Forget(at(now))
+		last, ok := tab.Move(0, 0, 0)
+		if !ok || last.Rows[0] != "stays" || last.Step != 3 || !last.At.Equal(at(10*time.Second)) {
+			t.Fatalf("after %v it shows %+v", now, last)
+		}
+		first, _ := tab.Move(1, 0, 0)
+		if held := first.Rows[0] == "a password"; held != (now <= 575*time.Second) {
+			t.Fatalf("after %v the password is held: %v", now, held)
+		}
+		size := 0
+		for _, c := range tab.chunks {
+			size += c.counted
+		}
+		if size != s.Size() {
+			t.Fatalf("after %v it counts %d bytes and has %d", now, s.Size(), size)
+		}
+	}
+	tab.keepNow(at(time.Hour), 10, rows("next"))
+	if one, _ := tab.Move(0, -1, 0); one.Rows[0] != "stays" || one.Step != 3 {
+		t.Errorf("one back: %+v", one)
+	}
+}
+
+// None is there ten minutes after it went, however the ones after it fell.
+func TestNoneOutlastsTenMinutes(t *testing.T) {
+	for _, next := range []time.Duration{2, 15, 29, 31, 45, 58, 61, 90, 300, 900} {
+		for _, then := range []time.Duration{1, 28, 29, 35, 700} {
+			tab := New(Usual).Tab()
+			tab.Keep(at(0), at(time.Second), 10, rows("a password"))
+			shown := func(now time.Duration) string {
+				switch {
+				case now < next*time.Second:
+					return "b"
+				case now < (next+then)*time.Second:
+					return "c"
+				}
+				return "d"
+			}
+			drawn, last := time.Second, "b"
+			for now := time.Second; now <= 601*time.Second; now += time.Second {
+				if s := shown(now); s != last {
+					drawn, last = now, s
+				}
+				tab.Keep(at(drawn), at(now), 10, rows(last))
+				if now%(2*time.Second) == 0 {
+					tab.Forget(at(now))
+				}
+			}
+			if s, ok := tab.Move(1, 0, 0); ok && s.Rows[0] == "a password" {
+				t.Errorf("still there with changes after %d and %d s more", next, then)
+			}
+		}
+	}
+}
+
 func TestAClockPutBackLetsGo(t *testing.T) {
 	s := New(Usual)
 	tab := s.Tab()

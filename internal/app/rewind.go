@@ -73,6 +73,8 @@ func (m *Model) rewindBy(by int, d time.Duration) {
 			p.next = []move{{by: by}} // wherever the others would have come to
 		case last >= 0 && d == 0 && p.next[last].d == 0 && max(p.next[last].by, -p.next[last].by) != rewindToEnd:
 			p.next[last].by += by
+		case last >= 0 && by == 0 && (d < 0) == (p.next[last].d < 0) && p.next[last].d != 0:
+			p.next[last].d += d
 		default:
 			p.next = append(p.next, move{by, d})
 		}

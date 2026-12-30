@@ -26,13 +26,13 @@ The server has an emulator for each tab. Just before new output changes the scre
 
 A window that shows the tab has usually read the screen by then, and that reading is used again, so a tab on screen has nothing more to work out.
 
-`internal/past` keeps them. Each different row is stored once in a chunk of up to 64 KB or 30 seconds, and a screen is the list of rows that changed since the one before. Chunks go whole, the oldest first.
+`internal/past` keeps them. Each different row is stored once in a chunk of about 64 KB or 30 seconds, and a screen is the list of rows that changed since the one before. Chunks go whole, the oldest first. A screen that is a lot by itself, with a colour for each cell, gets a bigger chunk, of up to 1 MB. A screen that stays for 30 seconds gets one of its own, so those before it go on time however long it stays.
 
-The window is copy mode's frozen view with a past screen in its place. All that keeps keys, pastes and the mouse from the program in copy mode holds here too. It asks the server for one screen at a time, and keys pressed while an answer is on its way are added up into the next ask.
+The window is copy mode's frozen view with a past screen in its place. All that keeps keys, pastes and the mouse from the program in copy mode holds here too. It asks the server for one screen at a time, and keys held down while an answer is on its way are one ask when it comes.
 
 ## Never on disk
 
-A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. They go after ten minutes, when the program ends or the tab closes, and when InOut restarts. Reloading a tab onto a new build starts its history again.
+A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the program ends or the tab closes, and when InOut restarts. Reloading a tab onto a new build starts its history again.
 
 Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
 

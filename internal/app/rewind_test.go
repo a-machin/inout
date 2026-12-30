@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/past"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -212,7 +213,7 @@ func TestRewindIsntForWhatIsBehindAFloat(t *testing.T) {
 	if r.m.shell.float == nil {
 		t.Fatal("no float opened")
 	}
-	r.keys("ctrl+b", "]")
+	r.m.do(keys.Rewind) // from the palette, or its key
 	if r.m.copy != nil {
 		t.Error("it rewound the session behind the float")
 	}

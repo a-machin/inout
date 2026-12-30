@@ -24,6 +24,7 @@ var Usual = Limits{Tab: 4 << 20, All: 100 << 20, For: 10 * time.Minute}
 const (
 	chunkBytes = 64 << 10
 	chunkFor   = 30 * time.Second
+	lookEvery  = 5 * time.Second // more than there is between two calls of Forget
 )
 
 // Store is the past screens of every tab.
@@ -96,21 +97,26 @@ func (t *Tab) Keep(at, now time.Time, cols int, rows []string) {
 		return
 	}
 	c := t.open(now, cols, len(rows))
+	t.newest++
+	t.add(c, at.UnixMilli(), rows)
+	t.s.trim(t, now)
+}
+
+// add puts a screen at the end of c, the chunk being added to.
+func (t *Tab) add(c *chunk, at int64, rows []string) {
 	for y, row := range rows {
 		if id := t.textOf(c, row); id != t.now[y] {
 			c.changes = append(c.changes, change{uint16(y), id})
 			t.now[y] = id
 		}
 	}
-	c.steps = append(c.steps, step{at.UnixMilli(), uint32(len(c.changes))})
-	t.newest++
+	c.steps = append(c.steps, step{at, uint32(len(c.changes))})
 	size := c.size() + len(t.known)*knownBytes
 	if len(c.steps) == 1 {
 		// Room for a few of what may be a screen of colours.
 		c.room = max(chunkBytes, min(8*size, t.s.limits.Tab/4))
 	}
 	t.count(c, size)
-	t.s.trim(t, now)
 }
 
 // same reports whether the last screen kept was rows, cols wide.
@@ -139,25 +145,55 @@ func (t *Tab) Showed(now time.Time) bool {
 	return len(t.chunks) > 0 || t.closed
 }
 
-// open is the chunk to add a screen to at now. None goes on for longer than
-// chunkFor, however long its last screen then shows.
+// open is the chunk to add a screen to at now.
 func (t *Tab) open(now time.Time, cols, rows int) *chunk {
 	if n := len(t.chunks); n > 0 {
 		c := t.chunks[n-1]
+		took := now.UnixMilli() - c.steps[0].at
 		if c.rows == rows && c.cols == cols && c.size() < c.room && len(c.ends)+rows < 1<<16 &&
-			now.UnixMilli()-c.steps[0].at < chunkFor.Milliseconds() {
+			took >= 0 && took < chunkFor.Milliseconds() {
 			return c
 		}
+	}
+	return t.begin(t.newest+1, cols, rows)
+}
+
+// begin starts a chunk whose first screen is number first.
+func (t *Tab) begin(first, cols, rows int) *chunk {
+	if n := len(t.chunks); n > 0 {
+		c := t.chunks[n-1]
 		// Without the room they had to grow. What a clone has over is counted.
 		c.text, c.ends = slices.Clone(c.text), slices.Clone(c.ends)
 		c.changes, c.steps = slices.Clone(c.changes), slices.Clone(c.steps)
 		t.count(c, c.size())
 	}
-	c := &chunk{first: t.newest + 1, rows: rows, cols: cols, ends: []uint32{0}}
+	c := &chunk{first: first, rows: rows, cols: cols, ends: []uint32{0}}
 	t.chunks = append(t.chunks, c)
 	t.s.tabs[t] = true
 	t.known, t.now = map[uint64]uint16{}, make([]uint16, rows)
 	return c
+}
+
+// setApart moves the newest screen to a chunk of its own once the one it's in
+// is chunkFor old, so that those before it go when they should however long it
+// stays.
+func (t *Tab) setApart(now time.Time) {
+	if len(t.chunks) == 0 {
+		return
+	}
+	c := t.chunks[len(t.chunks)-1]
+	last := len(c.steps) - 1
+	took := now.UnixMilli() - c.steps[0].at
+	if last == 0 || took >= 0 && took < chunkFor.Milliseconds() {
+		return
+	}
+	at, rows := c.steps[last].at, make([]string, c.rows)
+	for y, id := range t.now {
+		rows[y] = string(c.row(id))
+	}
+	c.steps = c.steps[:last]
+	c.changes = c.changes[:c.steps[last-1].end]
+	t.add(t.begin(t.newest, c.cols, c.rows), at, rows)
 }
 
 // textOf is row's number in c, which it's added to if it isn't there.
@@ -199,7 +235,7 @@ func (t *Tab) count(c *chunk, size int) {
 	c.counted = size
 }
 
-// trim lets go of what is over the limits, after t was added to at now.
+// trim lets go of what is over the limits at now, when t may have more.
 func (s *Store) trim(t *Tab, now time.Time) {
 	t.forget(now)
 	for t.size > s.limits.Tab {
@@ -239,7 +275,8 @@ func (t *Tab) ended() int64 {
 // first in a chunk went up to chunkFor before its last. A clock put back by as
 // much makes them too old as well.
 func (t *Tab) forget(now time.Time) {
-	most := (t.s.limits.For - chunkFor).Milliseconds()
+	t.setApart(now)
+	most := (t.s.limits.For - chunkFor - lookEvery).Milliseconds()
 	for len(t.chunks) > 0 {
 		if ago := now.UnixMilli() - t.ended(); ago <= most && ago >= -most {
 			return
@@ -252,7 +289,7 @@ func (t *Tab) forget(now time.Time) {
 func (t *Tab) Forget(now time.Time) {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	t.forget(now)
+	t.s.trim(t, now)
 }
 
 // Close lets go of everything, and keeps nothing from then on.
