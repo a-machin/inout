@@ -223,21 +223,28 @@ func serve() error {
 // tool calls on to InOut's server, and otherwise returns: outside a tab, or in a
 // build without one. That program becomes this one again when it can't do it.
 func becomeSmallTools() {
-	whole := os.Getenv(toolrelay.WholeEnv) != ""
+	small := smallToolsDo()
 	os.Unsetenv(toolrelay.WholeEnv)
-	if whole || os.Getenv("INOUT_TAB_ID") == "" || os.Getenv("FLOATTERM_TAB_ID") != "" {
+	if !small {
 		return
 	}
-	small, inout := holderbin.Usable(), ""
-	if small != "" {
+	program, inout := holderbin.Usable(), ""
+	if program != "" {
 		inout, _ = os.Executable()
 	}
 	if inout == "" {
 		return
 	}
 	os.Setenv(toolrelay.FromEnv, inout)
-	syscall.Exec(small, []string{small, "tools"}, os.Environ())
+	syscall.Exec(program, []string{program, "tools"}, os.Environ())
 	os.Unsetenv(toolrelay.FromEnv)
+}
+
+// smallToolsDo is whether the small program can have this session's tools: it's in a
+// tab, it wasn't what started this one, and it isn't set up for another InOut, which
+// the small one doesn't look at and the whole one refuses.
+func smallToolsDo() bool {
+	return os.Getenv(toolrelay.WholeEnv) == "" && os.Getenv("INOUT_TAB_ID") != "" && os.Getenv("FLOATTERM_TAB_ID") == "" && !client.ForAnother()
 }
 
 // serveMCP runs `inout mcp`, the MCP server Claude Code starts for a

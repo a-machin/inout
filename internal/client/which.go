@@ -40,6 +40,10 @@ func OneInOut(ctx context.Context) error {
 	return nil
 }
 
+// ForAnother is whether calls would be refused as ErrTwoInOuts, for a program that
+// makes none itself. It needs no server.
+func ForAnother() bool { return oneInOut() != nil }
+
 // StateNote is the file a server notes its state folder in, beside its socket.
 func StateNote(socket string) string { return socket + ".lock" }
 
