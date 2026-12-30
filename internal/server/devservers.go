@@ -645,6 +645,7 @@ type devAsk struct {
 	key         string           // what the server's run is kept by
 	tree        string           // for a server with one for each worktree: the checkout whose it is
 	away        bool             // the caller isn't in one, so tree is the project's own
+	noTree      bool             // there's none at all, as the project's repo isn't one any more
 }
 
 func (s *Server) registerDev() {
@@ -705,8 +706,9 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 		}
 		if e.PerWorktree || slices.ContainsFunc(s.dev.runsOf(a.project, a.Name), func(r devRun) bool { return r.Entry.PerWorktree && s.devLive(r) }) {
 			known := true
-			if a.tree = a.Root; a.tree == "" {
+			if a.tree = cmp.Or(a.Root, s.devLeftIn(a)); a.tree == "" {
 				a.tree, a.away, known = s.devTree(a)
+				a.noTree = known && a.tree == ""
 			}
 			switch {
 			case !known:
@@ -780,6 +782,22 @@ func (s *Server) devTree(a devAsk) (root string, away, known bool) {
 		return root, false, known
 	}
 	return itsCheckout(s.devRepo(a.project)), true, true
+}
+
+// devLeftIn is where a's server runs when a's caller is in there and it isn't a
+// checkout any more. The one that git finds from there is another's.
+func (s *Server) devLeftIn(a devAsk) string {
+	cwd, err := holder.RealPath(a.Cwd)
+	if err != nil {
+		return ""
+	}
+	for _, r := range s.dev.runsOf(a.project, a.Name) {
+		in, err := filepath.Rel(r.Root, cwd)
+		if err == nil && filepath.IsLocal(in) && r.Entry.PerWorktree && s.devLive(r) && itsCheckout(r.Root) == "" {
+			return r.Root
+		}
+	}
+	return ""
 }
 
 // itsCheckout is repo as checkoutOf has it, "" when it isn't one any more, and
@@ -949,9 +967,10 @@ func (s *Server) listDev(a devAsk) (devReply, error) {
 	s.forgetGoneTrees(a.project)
 	list := s.shownDev(a.project, on)
 	tree, _, known := s.devTree(a)
+	a.noTree = known && tree == ""
 	for _, e := range on { // the caller's own too, when it isn't there
 		own := worktreeKey(e.Name, tree)
-		if e.PerWorktree && known && !slices.ContainsFunc(list, func(d devShown) bool { return d.entry.Name == e.Name && (d.key == own || d.key == e.Name) }) {
+		if e.PerWorktree && tree != "" && !slices.ContainsFunc(list, func(d devShown) bool { return d.entry.Name == e.Name && (d.key == own || d.key == e.Name) }) {
 			list = append(list, devShown{own, e})
 		}
 	}
@@ -995,6 +1014,9 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	short := func(dir string) string { return tildePath(dir, home) }
 	switch state {
 	case devOff:
+		if a.entry.PerWorktree && a.noTree {
+			return a.Name + " isn't running, and the project's repo isn't a checkout any more, so it has nowhere to run."
+		}
 		if a.entry.PerWorktree {
 			return fmt.Sprintf("%s isn't running for your checkout. Each worktree has its own, and \"inout dev start %s\" starts yours: %s", a.Name, a.Name, devservers.Quote(a.entry.Command))
 		}
@@ -1313,6 +1335,9 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 		root = itsCheckout(root)
 	}
 	dir = a.entry.Dir(root)
+	if dir == "" && a.entry.PerWorktree {
+		return "", "", fmt.Errorf("%s has %w: run this from one of the project's checkouts", a.Name, errNoDevFolder)
+	}
 	if dir == "" {
 		return "", "", fmt.Errorf("%s has %w: run this from a checkout, or give it a full path with --folder", a.Name, errNoDevFolder)
 	}

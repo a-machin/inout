@@ -402,3 +402,47 @@ func TestARepoThatHasGoneIsNotTheOneAroundIt(t *testing.T) {
 		t.Errorf("a repo's own checkout is %q", got)
 	}
 }
+
+func TestNoServerRunsInARepoAroundTheProjects(t *testing.T) {
+	w := devWorldWith(t)
+	outer := gitRepo(t, "outer")
+	in := filepath.Join(outer, "recipe")
+	if err := os.MkdirAll(in, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.srv.work.SetRepo(w.project, in); err != nil {
+		t.Fatal(err)
+	}
+	e := quietTree(w)
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
+	_, _, err := w.do("dev-start", w.a, askYes, devArgs{Name: "web", Cwd: t.TempDir()})
+	if err == nil || strings.Contains(err.Error(), "--folder") || w.serverTabs() != 0 {
+		t.Errorf("started with no repo of its own: %v", err)
+	}
+	for _, op := range []string{"dev-get", "dev-list"} {
+		if r := w.must(op, w.a, devArgs{Name: "web", Cwd: t.TempDir()}); !strings.Contains(r.Text, "nowhere to run") {
+			t.Errorf("%s says %q", op, r.Text)
+		}
+	}
+}
+
+// A worktree inside the repo that has been removed, with its folder left.
+func TestStopInAFolderLeftOfAWorktree(t *testing.T) {
+	w := devWorldWith(t)
+	w.addQuiet()
+	in := filepath.Join(sameplace.Real(w.repo), "trees", "tags")
+	git(t, w.repo, "worktree", "add", "-q", "-b", "tags", in)
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: in})
+	git(t, w.repo, "worktree", "remove", "--force", in)
+	if err := os.MkdirAll(filepath.Join(in, "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.do("dev-restart", w.b, askYes, devArgs{Name: "web", Cwd: in}); err == nil || !w.srv.devLive(w.runIn(in)) {
+		t.Errorf("restarted where there's no checkout: %v", err)
+	}
+	w.must("dev-stop", w.b, devArgs{Name: "web", Cwd: filepath.Join(in, "cache")})
+	if w.srv.devLive(w.runIn(in)) || !w.srv.devLive(w.runIn(w.repo)) {
+		t.Error("the main checkout's was stopped, or not the folder's own")
+	}
+}
