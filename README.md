@@ -445,6 +445,33 @@ The Session block says what it's waiting for and until when. Closing a session t
 
 "What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 
+## Dev servers
+
+Each project can have a list of the programs it needs running, such as its site. InOut runs each one once, and the project's sessions share it, so three sessions don't start three copies on three ports.
+
+| Command | What it does |
+| --- | --- |
+| `inout dev` | Lists the project's servers: whether each is up, where, and from which folder and commit |
+| `inout dev start web` | Gives the one that's running. If none is, starts it from the checkout you're in and waits up to a minute for it to answer |
+| `inout dev restart web` | Stops it, and starts it from the checkout you're in |
+| `inout dev stop web` | Stops it |
+| `inout dev add web --port 5173 -- npm run dev` | Puts it on the list, once you've said yes. `--folder site` runs it in a folder of the checkout, and `--url` is for a site that isn't at `http://localhost:<port>` |
+| `inout dev remove web` | Takes it off the list, when it isn't running |
+
+One server runs one checkout's code, and everything says which. A session in another worktree is told the server isn't running its code, and can move it there with `restart`. When others are using it, InOut asks you before it's stopped, restarted or its tab closed by an agent, and says who is. Whoever has asked for it with `start` or `restart` is using it, you too; looking at the list isn't. Archiving a project closes its servers with the rest of it.
+
+InOut only starts a command you've said yes to, exactly as it was then and in that folder. The question shows both in full. A changed command is asked about again, and so is another folder, such as another worktree, the first time the server runs there, also when you start it yourself. Adding one is always asked about, in your own shell too, as a Makefile or a git hook could be what runs it. Letters that could pass for others are shown as codes, and ones that can't be seen are refused.
+
+A yes isn't to what the files in the folder say: `npm run dev` runs whatever that folder's `package.json` has by then, and a session that can edit the folder can change it. Nor is any of this a wall: it guards against mistakes, and an agent that was talked into something, but an agent with a shell runs as you. InOut keeps your yes in `dev-servers.json`, which nothing protects from a program that runs as you: one that edits the file is believed when InOut next restarts.
+
+It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
+
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+
+A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
+
+The list is `servers.json` in the project's folder. What you've agreed to and what's running are in `dev-servers.json` in the state folder.
+
 ## Mouse
 
 Whatever a click would act on lights up under the pointer.
@@ -1091,6 +1118,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
+| `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |

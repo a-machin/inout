@@ -59,7 +59,19 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"closing-questions": askToAskClosing,
 }
 
-// callAsking answers m, one of yesFirst, once the user has said yes when it
+// yesFirstBy is yesFirst for calls where it matters which process makes them,
+// pid, as a tab can hold both the user and an agent.
+var yesFirstBy = map[string]func(s *Server, r store.TabRecord, pid int, raw json.RawMessage) (questionArgs, error){
+	"dev-add":     askAboutDev("dev-add"),
+	"dev-start":   askAboutDev("dev-start"),
+	"dev-restart": askAboutDev("dev-restart"),
+	"dev-stop":    askAboutDev("dev-stop"),
+}
+
+// takesYes is whether the user can say yes to call op.
+func takesYes(op string) bool { return yesFirst[op] != nil || yesFirstBy[op] != nil }
+
+// callAsking answers m, one that takesYes, once the user has said yes when it
 // takes that.
 func (c *client) callAsking(m protocol.Message) {
 	c.answerLater(m, func() (any, error) {
@@ -80,7 +92,7 @@ func (c *client) callAsking(m protocol.Message) {
 var errChangedMeanwhile = errors.New("what it would do changed while the user was being asked, so nothing was done: try again")
 
 func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
-	out, err := s.runFor(m, "", nil)
+	out, err := s.runFor(m, "", nil, nil)
 	var no needsYes
 	if !errors.As(err, &no) {
 		return out, err
@@ -93,6 +105,9 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 		r, err := s.callerRecord(op, m.Caller)
 		if err != nil {
 			return questionArgs{}, err
+		}
+		if by := yesFirstBy[op]; by != nil {
+			return by(s, r, m.PID, args)
 		}
 		return yesFirst[op](s, r, args)
 	}
@@ -111,7 +126,7 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 	if q.now, again.now = "", ""; !reflect.DeepEqual(again, q) {
 		return nil, errChangedMeanwhile
 	}
-	return s.runFor(m, op, args)
+	return s.runFor(m, op, args, q.about)
 }
 
 // saidYes is why answer, the ask call's, isn't a yes.
@@ -129,14 +144,22 @@ func saidYes(answer string, err error) error {
 	return nil
 }
 
+// givenYes is the user's yes to a call: with these args, and to what the
+// question was about (questionArgs.about).
+type givenYes struct {
+	args  json.RawMessage
+	about any
+}
+
 // runFor makes call m, with the user's yes to op with args when op isn't "". A
-// session's calls go one at a time, so none goes through on another's yes.
-func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage) (any, error) {
+// session's calls go one at a time, so none goes through on another's yes. about
+// is the question's.
+func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage, about any) (any, error) {
 	one, _ := s.yesTurns.LoadOrStore(m.Caller, new(sync.Mutex))
 	one.(*sync.Mutex).Lock()
 	defer one.(*sync.Mutex).Unlock()
 	if op != "" {
-		s.yesTo.Store(op+" "+m.Caller, args)
+		s.yesTo.Store(op+" "+m.Caller, givenYes{args, about})
 		defer s.yesTo.Delete(op + " " + m.Caller)
 	}
 	return s.run(m)
@@ -146,6 +169,15 @@ func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage) (an
 func (s *Server) hasYes(op, caller string) bool {
 	_, yes := s.yesTo.Load(op + " " + caller)
 	return yes
+}
+
+// saidYesTo is what the user's yes to the op tab caller is making now was about.
+func (s *Server) saidYesTo(op, caller string) (about any, yes bool) {
+	given, yes := s.yesTo.Load(op + " " + caller)
+	if !yes {
+		return nil, false
+	}
+	return given.(givenYes).about, true
 }
 
 // tabWords is tab r in a question: its name, and where it is. Its number is put
@@ -497,7 +529,7 @@ func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 		Body: strings.Join(does, "\n") + "\n\nIt's " + s.tabWords(r) + "."}, nil
 }
 
-func askToCloseTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+func askToCloseTab(s *Server, from store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
 	var a struct {
 		ID string `json:"id"`
 	}
@@ -511,6 +543,10 @@ func askToCloseTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	r := tab.Record
 	q.Title, q.Yes = fmt.Sprintf("Close %s?", tabTitle(r)), "close it"
 	q.Body = "It's " + s.tabWords(r) + ". What runs in it ends, even if it's in the middle of something."
+	if using := s.devTabUsers(r, from.ID); len(using) > 0 {
+		q.about = using
+		q.Body += "\n" + usingWords(using)
+	}
 	if r.Key == "main" && r.ProjectID != "" {
 		q.Body += "\nIt's the main agent of " + s.projectWords(r.ProjectID) + ", which is left without one."
 	}

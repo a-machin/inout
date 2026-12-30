@@ -596,6 +596,10 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		// again the next time it is shown.
 		return nil, rec, false, false, errGone
 	}
+	if rec.Server != "" {
+		// Nor is a dev server, which starts when somebody asks for it.
+		return nil, rec, false, false, errGone
+	}
 	if ts.closing(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
@@ -1022,11 +1026,17 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 }
 
 func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {
+	if rec.Server != "" && !isRealFolder(rec.Cwd) {
+		return nil, errServerFolder(rec.Cwd)
+	}
 	env := rec.Env
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
 	env = append(slices.Clip(env), shellEnv(rec)...)
+	if rec.Server != "" {
+		env = append(env, holder.RealCwdEnv+"=1") // looked at again as it starts
+	}
 	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn

@@ -103,6 +103,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
 	srv.away.load() // before a window can say hello
+	srv.readDevLists()
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
@@ -577,6 +578,7 @@ type Server struct {
 	wakeState map[string]wakeFacts
 	// waits is what sessions wait for (waits.go).
 	waits waitList
+	dev   devList
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
@@ -801,6 +803,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTests()
 	s.registerWaits()
 	s.waits.load()
+	s.registerDev()
+	s.loadDev()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()
@@ -1574,6 +1578,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	for i := range facts {
 		facts[i].Budget = s.budgetSays(facts[i].ID)
 		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
+		facts[i].Servers = s.serverInfos(facts[i].ID)
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }

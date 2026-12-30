@@ -319,7 +319,7 @@ func (c *client) handle(m protocol.Message) bool {
 				return true
 			}
 		}
-		if yesFirst[m.Op] != nil {
+		if takesYes(m.Op) {
 			c.callAsking(m)
 			return true
 		}
