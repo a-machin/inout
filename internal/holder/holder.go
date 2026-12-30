@@ -67,14 +67,7 @@ func enterReal(dir string) error {
 	if err := os.Chdir(dir); err != nil {
 		return err
 	}
-	in, err := os.Stat(".")
-	if err != nil {
-		return err
-	}
-	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
-		return fmt.Errorf("%s isn't the folder it was", dir)
-	}
-	if at, err := os.Lstat(dir); err != nil || !os.SameFile(in, at) {
+	if in, err := RealPath("."); err != nil || in != dir {
 		return fmt.Errorf("%s isn't the folder it was", dir)
 	}
 	return nil

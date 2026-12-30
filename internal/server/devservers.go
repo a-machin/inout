@@ -26,6 +26,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/devservers"
+	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
@@ -65,6 +66,10 @@ type devRun struct {
 	Users []string `json:"users,omitempty"`
 	// User is that the user has asked for it, in a shell of theirs.
 	User bool `json:"user,omitempty"`
+	// Lost is that InOut found it running with nothing noted of it, so others
+	// may use it. Again is that it was stopped only to be started again.
+	Lost  bool `json:"lost,omitempty"`
+	Again bool `json:"again,omitempty"`
 	// Up is that its port answered when last tried.
 	Up bool `json:"up,omitempty"`
 	// Ended is that its program has gone: Stopped when it was closed, else How
@@ -292,7 +297,7 @@ func (s *Server) adoptDev(project string, list []devservers.Entry) {
 			e = devservers.Entry{Name: name, Command: []string{"(not known)"}}
 		}
 		root := checkoutOf(r.Cwd)
-		run := devRun{Tab: r.ID, Entry: e, Root: root, Dir: r.Cwd, Branch: branchOf(root), By: "a session before InOut restarted", At: r.Created}
+		run := devRun{Tab: r.ID, Entry: e, Root: root, Dir: r.Cwd, Branch: branchOf(root), By: "a session before InOut restarted", At: r.Created, Lost: true}
 		s.dev.mu.Lock()
 		if s.dev.knowsLocked(r.ID) { // it was being started just now
 			s.dev.mu.Unlock()
@@ -648,8 +653,12 @@ func (s *Server) devMayRun(a devAsk, seen devSeen) error {
 	return nil
 }
 
-// theUser is them among the names of those using a server.
-const theUser = "the user"
+// theUser is them among the names of those using a server, and lostUsers is for
+// one that others may use.
+const (
+	theUser   = "the user"
+	lostUsers = "maybe others, as InOut lost track of who does"
+)
 
 // devOthers is the names of those using r besides the session in tab but, or
 // the user when user.
@@ -657,6 +666,9 @@ func (s *Server) devOthers(r devRun, but string, user bool) []string {
 	var out []string
 	if r.User && !user {
 		out = append(out, theUser)
+	}
+	if r.Lost {
+		out = append(out, lostUsers)
 	}
 	seen := map[string]bool{but: true}
 	for _, id := range r.Users {
@@ -691,10 +703,14 @@ func (s *Server) devTabUsers(r store.TabRecord, but string) []string {
 	if !ok {
 		return nil
 	}
+	if !s.dev.knows(r.ID) {
+		list, _ := s.devServers(project)
+		s.adoptDev(project, list)
+	}
 	if run, ok := s.dev.run(project, name); ok && run.Tab == r.ID {
 		return s.devOthers(run, but, false)
 	}
-	return nil
+	return []string{lostUsers}
 }
 
 func (s *Server) listDev(a devAsk) (devReply, error) {
@@ -881,9 +897,9 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 }
 
 // stillUsed is r for its users, who still use a server that ended by itself,
-// and don't one that was stopped.
+// or that a restart stopped and couldn't start, and don't one that was stopped.
 func stillUsed(r devRun) devRun {
-	if r.Stopped {
+	if r.Stopped && !r.Again {
 		return devRun{}
 	}
 	return r
@@ -907,7 +923,7 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 	if !live {
 		return s.launchDev(a, seen, root, stillUsed(r))
 	}
-	if err := s.endDev(a, r); err != nil {
+	if err := s.endDev(a, r, true); err != nil {
 		return devReply{}, err
 	}
 	return s.launchDev(a, seen, root, r) // they still use it, wherever it runs from
@@ -935,18 +951,24 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 	if err := s.devMayClose(a, seen); err != nil {
 		return devReply{}, err
 	}
-	if err := s.endDev(a, r); err != nil {
+	if err := s.endDev(a, r, false); err != nil {
 		return devReply{}, err
 	}
 	return devReply{State: devOff, Text: a.Name + " has stopped."}, nil
 }
 
 // endDev closes r's tab and waits for its program to end. The tab must say
-// itself that it runs a's server, as what's kept of runs is a file.
-func (s *Server) endDev(a devAsk, r devRun) error {
+// itself that it runs a's server, as what's kept of runs is a file. again is
+// that it's to be started again.
+func (s *Server) endDev(a devAsk, r devRun, again bool) error {
 	if tab, ok := s.tabs.listedRecord(r.Tab); !ok || tab.Server != devKey(a.project, a.Name) {
 		return fmt.Errorf("the tab noted for %s isn't its own, so nothing was closed", a.Name)
 	}
+	s.dev.change(func(d *devSaved) {
+		if now := d.Runs[a.project][a.Name]; now != nil && now.Tab == r.Tab {
+			now.Again = again
+		}
+	})
 	s.tabs.CloseFor(r.Tab, "inout "+strings.Replace(a.op, "-", " ", 1)+", by "+a.by)
 	return s.waitDevGone(a.Name, r.Tab)
 }
@@ -993,12 +1015,8 @@ func errServerFolder(dir string) error {
 // isRealFolder is whether dir is a folder, and the one its path says: no part
 // of it is a link.
 func isRealFolder(dir string) bool {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || real != dir {
-		return false
-	}
-	info, err := os.Stat(dir)
-	return err == nil && info.IsDir()
+	real, err := holder.RealPath(dir)
+	return err == nil && real == dir
 }
 
 // devPlace is the checkout a's server runs from, and its real folder: the
@@ -1013,8 +1031,8 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 	if dir == "" {
 		return "", "", fmt.Errorf("%s has %w: run this from a checkout, or give it a full path with --folder", a.Name, errNoDevFolder)
 	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || !isRealFolder(real) {
+	real, err := holder.RealPath(dir)
+	if err != nil {
 		return "", "", fmt.Errorf("%s has %w: there's no folder %s", a.Name, errNoDevFolder, devservers.Quote([]string{dir}))
 	}
 	if filepath.IsAbs(a.entry.Folder) {
@@ -1033,7 +1051,7 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (dev
 		return devReply{}, fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
 			port, portHolder(port), a.Name)
 	}
-	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(was.Users), User: was.User}
+	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(was.Users), User: was.User, Lost: was.Lost}
 	run.usedBy(a)
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.Name), Cwd: seen.dir,
 		Name: a.Name, Argv: devArgv(s.tabs.cfg().Shell, seen.entry.Command)})

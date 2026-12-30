@@ -320,3 +320,75 @@ func TestUsersAreKept(t *testing.T) {
 		t.Errorf("others are %q", got)
 	}
 }
+
+// A server's tab stays with its project, or archiving another would close it.
+func TestAServersTabStaysInItsProject(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	p, err := w.srv.work.Create("Menu app", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _ := w.srv.dev.run(w.project, "web")
+	for _, to := range []string{p.ID, ""} {
+		if _, err := w.srv.moveTab(run.Tab, to); err == nil {
+			t.Errorf("it was moved to %q", to)
+		}
+	}
+}
+
+// A restart that can't start it again leaves those who used it as its users.
+func TestAFailedRestartKeepsTheUsers(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	w.isUp(w.b)
+	taken := make(chan net.Listener, 1)
+	go func() { // something else takes the port as it's let go of
+		for late := time.Now().Add(busy); time.Now().Before(late); time.Sleep(time.Millisecond) {
+			if ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port)); err == nil {
+				taken <- ln
+				return
+			}
+		}
+		close(taken)
+	}()
+	if _, _, err := w.do("dev-restart", w.a, askYes, devArgs{Name: "web"}); err == nil {
+		t.Skip("the server had the port back first")
+	}
+	if ln := <-taken; ln != nil {
+		ln.Close()
+	}
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if _, q, err := w.do("dev-stop", w.a, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "Photo upload") {
+		t.Errorf("asked %+v, %v", q, err)
+	}
+	// One that was stopped for good starts with nobody.
+	w.must("dev-stop", w.a, devArgs{Name: "web"})
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if _, q, err := w.do("dev-stop", w.a, askNo, devArgs{Name: "web"}); err != nil || q != nil {
+		t.Errorf("after a stop: asked %+v, %v", q, err)
+	}
+}
+
+// Who uses one InOut lost track of isn't known, so it's asked about.
+func TestOneWithNothingNotedIsAskedAbout(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	run, _ := w.srv.dev.run(w.project, "web")
+	forget := func() { w.srv.dev.change(func(d *devSaved) { delete(d.Runs, w.project) }) }
+	forget()
+	main := w.session("Harness")
+	w.ts.update(main, func(r *store.TabRecord) bool { r.Role = roles.Harness; return true })
+	raw, _ := json.Marshal(map[string]string{"id": run.Tab})
+	var asked *questionArgs
+	if _, err := w.srv.callOrAsk(protocol.Message{Op: "close-tab", Caller: main, Args: raw}, func(q questionArgs) (string, error) { asked = &q; return askNo, nil }); err == nil || asked == nil {
+		t.Errorf("closing it: asked %+v, %v", asked, err)
+	}
+	forget()
+	if _, q, err := w.do("dev-stop", w.a, askNo, devArgs{Name: "web"}); err == nil || q == nil {
+		t.Errorf("stopping it: asked %+v, %v", q, err)
+	}
+}
