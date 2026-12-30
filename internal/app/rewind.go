@@ -46,12 +46,18 @@ const (
 // stepping reports whether keys step through past screens.
 func (m *Model) stepping() bool { return m.copy != nil && m.copy.past != nil && !m.copy.past.reading }
 
+const cantRewind = "This session's screen can't be rewound now"
+
 // startRewind freezes the open session's screen, to step back from.
 func (m *Model) startRewind() {
 	if m.copy != nil {
 		m.leaveCopy()
 	}
-	if m.screens[m.termID()] == nil || m.link != linkUp || m.nothingOpenTerm() {
+	if m.nothingOpenTerm() {
+		return
+	}
+	if m.screens[m.termID()] == nil || m.link != linkUp {
+		m.stopForPast(cantRewind) // or the arrows would be the program's
 		return
 	}
 	m.toLive()
@@ -136,7 +142,7 @@ func (m *Model) rewindRefused(id string) bool {
 		return false
 	}
 	m.leaveCopy()
-	m.notice = "This session's screen can't be rewound now"
+	m.notice = cantRewind
 	return true
 }
 
@@ -243,21 +249,74 @@ func agoText(d time.Duration) string {
 // stops, and none of it is held for the program: up and enter were for the past
 // screens, and in a shell they would run the last command again.
 func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
-	switch msg.(type) {
-	case tea.KeyPressMsg, tea.MouseClickMsg:
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		m.leftPast = leftPast{msg.String(), m.now()}
+		return
+	case tea.MouseMsg:
 		return
 	}
+	why := "Rewinding stopped: the session has redrawn"
+	if _, sized := msg.(tea.WindowSizeMsg); sized {
+		why = "Rewinding stopped: the window changed size"
+	}
+	if m.notice != "" && m.notice != was.notice {
+		why = m.notice
+	}
+	m.stopForPast(why)
+}
+
+// stopForPast stops Ash's typing, saying why, with nothing held for a program:
+// what they press next is for a past screen.
+func (m *Model) stopForPast(why string) {
 	if m.stoppedAt.IsZero() {
-		why := "Rewinding stopped: the session has redrawn"
-		if _, sized := msg.(tea.WindowSizeMsg); sized {
-			why = "Rewinding stopped: the window changed size"
-		}
-		if m.notice != "" && m.notice != was.notice {
-			why = m.notice
-		}
 		m.stopTyping(why)
 	}
-	m.stopped.tab = ""
+	m.stopped.tab, m.stopped.past = "", true
+}
+
+// leftPast is the key Ash left rewinding with, and when they last pressed it.
+type leftPast struct {
+	key string
+	at  time.Time
+}
+
+// leftAgain is how soon after the key that left rewinding the same one is it
+// held down, or pressed twice, and not one for the program. A key held down
+// first repeats after up to half a second.
+const leftAgain = 600 * time.Millisecond
+
+// forPast reports whether msg, which has just come, was still for the past
+// screens Ash has left, so it goes nowhere: the key they left with again, or
+// the wheel or a click over the sessions just after rewinding ended by itself.
+func (m *Model) forPast(msg tea.Msg) bool {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		left := m.leftPast
+		if left.key == "" {
+			return false
+		}
+		m.leftPast = leftPast{}
+		key := k.String()
+		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) > leftAgain {
+			return false
+		}
+		m.leftPast = leftPast{key, m.now()}
+		return true
+	}
+	if m.stoppedAt.IsZero() || !m.stopped.past {
+		return false
+	}
+	switch msg.(type) {
+	case tea.MouseWheelMsg, tea.MouseClickMsg:
+	default:
+		return false
+	}
+	e, f := msg.(tea.MouseMsg).Mouse(), m.shell.float
+	if !within(m.shellLayout().Term, e.X, e.Y) && (f == nil || !within(m.slotRect(f), e.X, e.Y)) {
+		return false
+	}
+	m.stoppedAt = m.now()
+	return true
 }
 
 func (m *Model) rewindHints() []Hint {

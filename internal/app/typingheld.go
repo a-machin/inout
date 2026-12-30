@@ -16,6 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -25,8 +26,9 @@ import (
 type stoppedKeys struct {
 	tab   string
 	msgs  []tea.Msg
-	n     int // bytes, up to heldMax
-	chars int // what's been typed, less what's been rubbed out
+	n     int  // bytes, up to heldMax
+	chars int  // what's been typed, less what's been rubbed out
+	past  bool // they were rewinding, so the wheel and clicks stop too (forPast)
 }
 
 // add holds msg, a key or a paste.
@@ -182,6 +184,9 @@ func (m *Model) typedOffline(msg tea.Msg) {
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		if m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
+			if a, _ := m.keymap.AfterPrefix(k.String()); a == keys.Rewind {
+				m.stopForPast(cantRewind)
+			}
 			return
 		}
 		if m.mode == modeArrange {

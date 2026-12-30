@@ -392,6 +392,11 @@ func TestNoKeyForAPastScreenReachesTheProgram(t *testing.T) {
 				if r.m.stoppedAt.IsZero() || r.m.stopped.tab != "" {
 					t.Errorf("a key would go to %q", r.m.stopped.tab)
 				}
+				r.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 40, Full: true, WantsWheel: true, WantsMouse: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+				x, y := r.m.termOrigin()
+				r.update(tea.MouseWheelMsg{X: x + 2, Y: y + 2, Button: tea.MouseWheelUp})
+				r.update(tea.MouseClickMsg{X: x + 2, Y: y + 2, Button: tea.MouseLeft})
+				r.update(tea.MouseReleaseMsg{X: x + 2, Y: y + 2, Button: tea.MouseLeft})
 				for _, k := range []string{"up", "enter", "esc"} {
 					r.update(key(k))
 				}
@@ -426,6 +431,107 @@ func TestRewindWithTheServerAway(t *testing.T) {
 		t.Error("esc doesn't leave")
 	}
 	r.answer()
+}
+
+// sent is how many keys, pastes, clicks and turns of the wheel the program got.
+func (r *rewinder) sent() int {
+	n := 0
+	for _, q := range r.srv.take() {
+		switch q.Type {
+		case protocol.TypeKey, protocol.TypePaste, protocol.TypeMouse, protocol.TypeWheel:
+			n++
+		}
+	}
+	return n
+}
+
+// The key that leaves is often pressed twice or held down. The program gets it
+// only once Ash has let go for a moment, and gets any other at once.
+func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
+	for name, keys := range map[string][]string{
+		"esc": {"esc"}, "q": {"q"}, "esc from the cursor": {"enter", "esc"}, "enter after copying": {"enter", "v", "enter"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := eleven(t)
+			now := r.now
+			r.m.now = func() time.Time { return now }
+			r.keys("ctrl+b", "]", "left")
+			r.keys(keys...)
+			if r.m.copy != nil {
+				t.Fatal("still rewound")
+			}
+			last := keys[len(keys)-1]
+			for range 20 {
+				now = now.Add(500 * time.Millisecond)
+				r.update(key(last))
+			}
+			if n := r.sent(); n != 0 {
+				t.Errorf("the program got %d", n)
+			}
+			now = now.Add(time.Second)
+			r.update(key(last))
+			if n := r.sent(); n != 1 {
+				t.Errorf("a new press: the program got %d", n)
+			}
+
+			r.keys("ctrl+b", "]", "left", "esc")
+			r.update(key("x"))
+			r.update(key("esc"))
+			if n := r.sent(); n != 2 {
+				t.Errorf("x and esc: the program got %d", n)
+			}
+		})
+	}
+}
+
+func TestTheKeyThatLeavesWithTheServerAway(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left")
+	r.m.link = linkReconnecting
+	r.update(key("esc"))
+	r.update(key("esc"))
+	if len(r.m.stopped.msgs) != 0 || r.sent() != 0 || strings.Contains(r.m.notice, "held") {
+		t.Errorf("the second is kept for the program: %q", r.m.notice)
+	}
+}
+
+// Rewind that can't start says so, and the arrows after it aren't the program's.
+func TestRewindThatCannotStartStopsTyping(t *testing.T) {
+	for name, do := range map[string]func(*rewinder){
+		"no screen yet":      func(r *rewinder) { delete(r.m.screens, "a") },
+		"the server is away": func(r *rewinder) { r.m.link = linkReconnecting },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := eleven(t)
+			do(r)
+			for _, k := range []string{"ctrl+b", "]", "up", "enter"} {
+				r.update(key(k))
+			}
+			if !strings.Contains(r.m.notice, cantRewind) || r.m.stopped.tab != "" || !r.m.stopped.past {
+				t.Errorf("%q, held for %q", r.m.notice, r.m.stopped.tab)
+			}
+			if n := r.sent(); n != 0 {
+				t.Errorf("the program got %d", n)
+			}
+		})
+	}
+}
+
+// A copy dragged out of a past screen is Ash's own doing: typing goes on.
+func TestDraggingACopyFromAPastScreenStopsNothing(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left")
+	x, y := r.m.termOrigin()
+	x += r.m.gutter
+	r.update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	r.update(tea.MouseMotionMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
+	r.update(tea.MouseReleaseMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
+	if r.m.copy != nil {
+		t.Fatal("still rewound")
+	}
+	if !r.m.stoppedAt.IsZero() || strings.Contains(r.m.notice, "stopped") {
+		t.Errorf("typing stopped: %q", r.m.notice)
+	}
 }
 
 func TestRewindLook(t *testing.T) {

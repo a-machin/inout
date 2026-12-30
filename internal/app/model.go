@@ -345,6 +345,7 @@ type Model struct {
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
+	leftPast      leftPast            // the key that left rewinding (rewind.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
@@ -517,6 +518,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
+	if m.forPast(msg) {
+		return m, nil
+	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
@@ -563,7 +567,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if grabbed {
 		m.grabGone(msg)
 	}
-	if was.past && (m.copy == nil || m.copy.past == nil) {
+	pastGone := func() bool { return was.past && (m.copy == nil || m.copy.past == nil) }
+	ended := pastGone()
+	if ended {
 		m.rewindGone(was, msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
@@ -574,6 +580,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginFloat()
 	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
+	if !ended && pastGone() {
+		m.rewindGone(was, msg) // a side view that closed did it
+		typed = tea.Batch(typed, m.stopTick())
+	}
 	format := m.formatSide()
 	m.sideGone(was)
 	m.columnMoved()
