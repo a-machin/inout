@@ -219,7 +219,7 @@ func TestAskKeepsTheWholeTextToTheWindow(t *testing.T) {
 	go func() {
 		_, err := srv.settingsCall(ids["agent"], raw, func(q questionArgs) (string, error) {
 			args, _ := json.Marshal(q)
-			return srv.ask(protocol.Message{Args: args}, 0, nil)
+			return srv.ask(protocol.Message{Args: args}, os.Getpid(), nil)
 		})
 		done <- err
 	}()
