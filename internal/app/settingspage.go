@@ -313,7 +313,7 @@ func pluginRow(ps protocol.PluginSetting) settingRow {
 			r.def = d
 		}
 		if r.key == "plugins.notes.claude" {
-			r.empty = "the claude you have"
+			r.empty = "your usual claude"
 		}
 	}
 	return r

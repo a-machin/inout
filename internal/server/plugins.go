@@ -816,7 +816,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 	info := &protocol.PluginsInfo{}
 	for _, p := range s.host.Catalogue().Plugins {
 		id, name := p.Manifest.ID, manifestName(p.Manifest)
-		info.Installed = append(info.Installed, protocol.PluginName{ID: id, Name: pluginText(name)})
+		info.Installed = append(info.Installed, protocol.PluginName{ID: id, Name: pluginText(name), About: pluginText(p.Manifest.Description)})
 		st, _ := s.host.State(id)
 		when := map[string][]string{}
 		for _, c := range p.Commands {

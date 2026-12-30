@@ -249,9 +249,9 @@ func TestReloadAllSaysHowManyAreOlder(t *testing.T) {
 		tabs []protocol.TabInfo
 		want string
 	}{
-		{staleTabs[:1], "Reload all tabs"},
-		{staleTabs, "Reload all tabs · 2 on an older build"},
-		{append(slices.Clone(staleTabs), float), "Reload all tabs · 3 on an older build"}, // it reloads floats too
+		{staleTabs[:1], "Update all tabs to the newest InOut"},
+		{staleTabs, "Update all tabs to the newest InOut · 2 on an older build"},
+		{append(slices.Clone(staleTabs), float), "Update all tabs to the newest InOut · 3 on an older build"}, // it reloads floats too
 	} {
 		if got := label(c.tabs); got != c.want {
 			t.Errorf("%d tabs: %q, want %q", len(c.tabs), got, c.want)

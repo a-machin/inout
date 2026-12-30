@@ -53,7 +53,7 @@ func TestEveryPaneHasAButtonThatTakesItOut(t *testing.T) {
 			if want := map[string]string{"a": "b", "b": "a"}[tab]; h.m.focused != want {
 				t.Errorf("%s: %s taken out, and the keys are with %s", frames, tab, h.m.focused)
 			}
-			if !strings.HasSuffix(h.m.notice, "is out of the split, and still open in column 2") {
+			if !strings.HasSuffix(h.m.notice, "is out of the split, and still open in the sessions list") {
 				t.Errorf("%s: the notice is %q", frames, h.m.notice)
 			}
 			if v := h.plain(); strings.Contains(v, "▯") {

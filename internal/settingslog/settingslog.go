@@ -302,6 +302,20 @@ func table(name string) bool {
 	return ok && set.Kind == settings.Table
 }
 
+// orDefault is raw, a value of the main setting called name, or its default for
+// one that isn't in the file. declared has the plugins' own.
+func orDefault(name string, raw json.RawMessage, declared settings.PluginSettings) json.RawMessage {
+	usual := declared[name].Default
+	if set, ok := settings.Named(name); ok {
+		usual = set.Default()
+	}
+	if raw != nil || usual == nil {
+		return raw
+	}
+	raw, _ = settings.Raw(usual)
+	return raw
+}
+
 // joined is c as one change with the last in the list, when it's the person's
 // next step from there: the earlier one's ID, from what that was from to what c
 // is to. One that comes back to where it started is a change by itself, so
@@ -331,7 +345,7 @@ func joined(log string, c Change) (Change, bool) {
 		}
 		is[i].From = was[i].From
 	}
-	if settings.SameValue(is[0].From, is[0].To) {
+	if settings.SameValue(is[0].From, is[0].To) || c.Project == "" && settings.SameValue(orDefault(is[0].Name, is[0].From, c.Declared), orDefault(is[0].Name, is[0].To, c.Declared)) {
 		return c, false
 	}
 	c.ID = last.ID
@@ -439,18 +453,19 @@ func Undo(file, log string, ask Change) (undo Change, err error) {
 }
 
 // UndoSeen is the person's Undo of c as they saw it: when a step has been
-// joined to it since, which they didn't see, it's ErrStepped.
-func UndoSeen(file, log string, c Change) (undo Change, err error) {
+// joined to it since, which they didn't see, it's ErrStepped. The settings in
+// leave stay as they are, and aren't in the undo.
+func UndoSeen(file, log string, c Change, leave ...string) (undo Change, err error) {
 	err = locked(log, func() error {
-		undo, err = undone(file, log, Change{ID: c.ID, At: c.At, Declared: c.Declared})
+		undo, err = undone(file, log, Change{ID: c.ID, At: c.At, Declared: c.Declared}, leave...)
 		return err
 	})
 	return undo, err
 }
 
 // undone is Undo with the list locked: of the change with ask's ID, as it was
-// at ask's time unless that's zero, for ask's By and Tab.
-func undone(file, log string, ask Change) (Change, error) {
+// at ask's time unless that's zero, for ask's By and Tab, but for the settings in leave.
+func undone(file, log string, ask Change, leave ...string) (Change, error) {
 	id, seen := ask.ID, ask.At
 	changes, err := Changes(log, 0)
 	if err != nil {
@@ -476,7 +491,10 @@ func undone(file, log string, ask Change) (Change, error) {
 			return Change{}, errors.New("its project has gone")
 		}
 	}
-	back := backwards(c.moves())
+	back := slices.DeleteFunc(backwards(c.moves()), func(m settings.Move) bool { return slices.Contains(leave, m.Name) })
+	if len(back) == 0 {
+		return Change{}, errors.New("none of it can be put back")
+	}
 	if err := settings.Swap(file, back); err != nil {
 		var moved *settings.MovedOn
 		if errors.As(err, &moved) {

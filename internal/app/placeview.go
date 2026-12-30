@@ -270,6 +270,13 @@ func (m *Model) placeGroupRow(g placeGroupLine, w int) string {
 func (m *Model) placeListLine(line placeLine, w int) string {
 	p, t := m.settingsPage, m.theme
 	base := lipgloss.NewStyle()
+	if line.note != "" {
+		say := " " + line.note
+		if first, _, more := strings.Cut(say, ". "); more && ansi.StringWidth(say) > w {
+			say = first
+		}
+		return fitStyled(base.Foreground(t.Muted).Render(ansi.Truncate(say, w, "…")), w, base)
+	}
 	if line.row < 0 {
 		heading := line.heading
 		if heading == groupProject {

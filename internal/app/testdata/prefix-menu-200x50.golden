@@ -24,26 +24,26 @@
 │                              ││                                   ││                                                                                                                                 │
 ╭───────────────────────────────────────────────────────────────────────────────────────────────────╮                                                                                                  │
 │ GLOBAL                    PROJECT                SESSION                 VIEW                     │                                                                                                  │
-│ space   main harness      S    project harness   n p  next, previous     b       column 2         │                                                                                                  │
-│ |       global float      e    notes             tab  previous session   arrows  focus a block    │                                                                                                  │
-│ N       notifications     f    forum             1-9  go to session      [ h     copy mode, grab  │                                                                                                  │
-│ w       overview          B V  board, changes    t    new shell          z       hide columns     │                                                                                                  │
+│ space   main harness      S    project harness   n p  next, previous     b       sessions list    │                                                                                                  │
+│ |       global float      e    notes             tab  back to last one   arrows  go to an area    │                                                                                                  │
+│ N       notifications     f    forum             1-9  go to session      [ h     copy, by letter  │                                                                                                  │
+│ w       overview          B V  board, changes    t    new shell          z       hide the lists   │                                                                                                  │
 │ y       catch me up       .    its settings      c    new Claude         v       side view        │                                                                                                  │
 │ g G     needs you, back   \    project float     C    new, pick agent                             │                                                                                                  │
 │ : /     palette           O    all notes         x r  close, rename      SPLIT                    │                                                                                                  │
 │ J K     step projects                            X    clear its notes    s       split with a tab │                                                                                                  │
-│ o ⇧tab  projects, last                           m    move to project    - M     split last, main │                                                                                                  │
+│ o ⇧tab  projects, back                           m    move to project    - M     last or harness  │                                                                                                  │
 │ ? ,     help, settings                           < >  move up, down      % "     new shell beside │                                                                                                  │
-│ d Q     leave, stop all                          L    reload tab         +       Claude beside    │                                                                                                  │
-│ I       improvements                             H u  closed, reopen     F ! =   fill, out, even  │                                                                                                  │
-│                                                  R Y  record, timeline   ; { }   last pane, swap  │                                                                                                  │
+│ d Q     leave, stop all                          L    update tab         +       Claude beside    │                                                                                                  │
+│ I       suggestions                              H u  closed, reopen     F ! =   only, out, even  │                                                                                                  │
+│                                                  R Y  record, timeline   ; { }   back, swap panes │                                                                                                  │
 │                                                  i    its decisions      Z       arrange panes    │                                                                                                  │
 │                                                  W    improve prompt                              │                                                                                                  │
 │                                                  P    pins                                        │                                                                                                  │
 │                                                  l    links                                       │                                                                                                  │
 │                                                  E    add a note                                  │                                                                                                  │
-│                                                  a    ask a question                              │                                                                                                  │
-│                                                  A    asks                                        │                                                                                                  │
+│                                                  a    quick question                              │                                                                                                  │
+│                                                  A    your questions                              │                                                                                                  │
 │                                                                                                   │                                                                                                  │
 │ ctrl+b again sends ctrl+b to the program                                                          │                                                                                                  │
 ╰───────────────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────────────────────────────────────────────────────────────────────────────╯

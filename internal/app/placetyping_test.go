@@ -369,7 +369,7 @@ func TestEnterOnNothingKeepsAWrongValue(t *testing.T) {
 
 // The way back for one that's typed, by keyboard: nothing in its box.
 func TestAnEmptiedBoxPutsItBack(t *testing.T) {
-	for label, key := range map[string]string{"Wait before the shortcut list": "keyPopup.delayMs", "Open files to edit with": "edit"} {
+	for label, key := range map[string]string{"Wait before the shortcut list": "keyPopup.delayMs", "Program for editing files": "edit"} {
 		h, path := settingsPageHarness(t, `{"keyPopup": {"delayMs": 500}, "edit": ["code", "-w"]}`)
 		goToRow(t, h, label)
 		h.press("enter", "ctrl+u")

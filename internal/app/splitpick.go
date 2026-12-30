@@ -48,7 +48,7 @@ func (m *Model) TakeOutPane(tab string) {
 	m.notice = sessionName(m.projects, t) + " is out of the split, and still open"
 	if m.shell.scope == ScopeProject && m.viewed() == t.ProjectID && m.projectOf(m.focused) == m.project &&
 		tab != m.topHarnessID() && m.shellLayout().Col2.W > 0 {
-		m.notice += " in column 2" // it lists the tab, and isn't about to change
+		m.notice += " in the sessions list" // it lists the tab, and isn't about to change
 	}
 }
 

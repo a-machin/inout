@@ -632,7 +632,7 @@ func (e *keyEditor) choices(m *Model) []keyChoice {
 				p := shortKey(e.km.Prefix())
 				has, when, how = r.After, "After "+p, p+", let go, then "+shortKey(oneKey(r.After))
 			}
-			c := keyChoice{label: when, keys: &[2]string{"none", ""}, do: func(*Model) { e.wait(kind) }}
+			c := keyChoice{label: when, keys: &[2]string{"no key", ""}, do: func(*Model) { e.wait(kind) }}
 			if len(has) > 0 {
 				c.keys = &[2]string{keyList(has), how}
 			}
@@ -750,10 +750,10 @@ func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item st
 		}
 		var out []string
 		if own.HasDirect {
-			out = append(out, cmp.Or(shortKey(own.Direct), "none")+" any time")
+			out = append(out, cmp.Or(shortKey(own.Direct), "no key")+" any time")
 		}
 		if own.HasAfter {
-			out = append(out, cmp.Or(shortKey(own.After), "none")+" after "+shortKey(e.km.Prefix()))
+			out = append(out, cmp.Or(shortKey(own.After), "no key")+" after "+shortKey(e.km.Prefix()))
 		}
 		return strings.Join(out, ", ")
 	}

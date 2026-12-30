@@ -97,7 +97,7 @@ func TestSaveThenLoadASetup(t *testing.T) {
 	other.palettePick("load a setup")
 	other.update(tea.PasteMsg{Content: `'` + filepath.Join(otherHome, "from mac.json") + `'`})
 	other.press("enter")
-	if room := strings.Join(strings.Fields(other.setupRoom()), " "); !strings.Contains(room, "Nothing has yet") || !strings.Contains(room, "→ nord") {
+	if room := strings.Join(strings.Fields(other.setupRoom()), " "); !strings.Contains(room, "Nothing has yet") || !strings.Contains(room, "→ Nord") {
 		t.Fatalf("\n%s", room)
 	}
 	if fileValue(t, otherPath, "theme") != "" {

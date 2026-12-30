@@ -417,6 +417,7 @@ type confirmation struct {
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
+	whole             bool      // v has
 	opened            time.Time // when a command's opened, whatever has been typed at it since
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys

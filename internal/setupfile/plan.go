@@ -102,6 +102,9 @@ func (c Computer) Plan(f File) (Plan, error) {
 		}
 		use = append(use, p)
 		change := changed(p, showHere(p, now, declared), show(p, p.Value(), declared))
+		if p.Setting.Name == "theme" && !change.unsaid() {
+			change = themeChange(p, now, p.Value(), nameIn(c.ConfigDir), nameIn(staged))
+		}
 		plan.Settings = append(plan.Settings, change)
 		plan.Runs = addRuns(plan.Runs, p, change, declared, false)
 	}
@@ -116,7 +119,11 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		if !reflect.DeepEqual(h.Value(), h.Default()) {
-			plan.Kept = append(plan.Kept, Change{What: label(h), Now: showHere(h, h.Value(), declared)})
+			kept := Change{What: label(h), Now: showHere(h, h.Value(), declared)}
+			if h.Setting.Name == "theme" && !kept.unsaid() {
+				kept.Now = themeWords(h.Value(), nameIn(c.ConfigDir))
+			}
+			plan.Kept = append(plan.Kept, kept)
 		}
 	}
 	if len(use) > 0 {
@@ -130,9 +137,48 @@ func (c Computer) Plan(f File) (Plan, error) {
 	return plan, nil
 }
 
+// nameIn is what the theme with an id is called, going by the files in dir, a
+// config folder. One that can't be read has only its id.
+func nameIn(dir string) func(id string) string {
+	return func(id string) string {
+		if r, err := theme.Load(dir, id); err == nil {
+			return clean(Said(theme.CleanName(r.Name))) // an agent reads this too
+		}
+		return clean(id)
+	}
+}
+
+// themeWords is the theme setting's value v with the themes' own names.
+func themeWords(v any, name func(id string) string) string {
+	c, _ := v.(settings.ThemeChoice)
+	if c.Pair() {
+		return name(c.For(true)) + " when it's light, " + name(c.For(false)) + " when it's dark"
+	}
+	return name(c.For(false))
+}
+
+// unsaid reports whether a value of c's isn't shown, as it could be a password.
+func (c Change) unsaid() bool { return c.Was == NotSaid || c.Now == NotSaid || c.Now == anotherValue }
+
+// themeChange is changed for the theme p. Two themes with one name have their
+// ids too.
+func themeChange(p settings.Part, was, now any, nameWas, nameNow func(id string) string) Change {
+	before, after := themeWords(was, nameWas), themeWords(now, nameNow)
+	if before == after {
+		id := func(name func(string) string) func(string) string {
+			return func(id string) string { return name(id) + " (" + clean(id) + ")" }
+		}
+		before, after = themeWords(was, id(nameWas)), themeWords(now, id(nameNow))
+	}
+	return changed(p, before, after)
+}
+
 // hiddenValue is said for a plugin's value that could be a secret, as what a
 // setup would change is printed where others may see it.
 const hiddenValue = "set, not shown"
+
+// anotherValue is what one that isn't shown becomes, when that isn't either.
+const anotherValue = "another, not shown"
 
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
@@ -161,7 +207,7 @@ func addRuns(runs []Run, p settings.Part, change Change, declared settings.Plugi
 func changed(p settings.Part, was, now string) Change {
 	change := Change{What: label(p), Was: was, Now: now, Applies: p.Setting.Applies}
 	if change.Was == change.Now && (change.Now == hiddenValue || change.Now == NotSaid) {
-		change.Now = "another, not shown"
+		change.Now = anotherValue
 	} else if change.Was == change.Now { // a standing project's prompt, say
 		change.Now += ", with other details than here"
 	}
@@ -426,7 +472,7 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 	case nil: // a table's entry that isn't there
 		switch p.Setting.Name {
 		case "standingProjects":
-			return "none"
+			return "no such project"
 		case "plugins":
 			return "the plugin's default"
 		}
@@ -459,10 +505,7 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 		}
 		return strings.Join(quoted, " ")
 	case settings.ThemeChoice:
-		if v.Pair() {
-			return clean(v.For(true)) + " when it's light, " + clean(v.For(false)) + " when it's dark"
-		}
-		return clean(v.For(false))
+		return themeWords(v, clean)
 	}
 	if p.Setting.Name == "standingProjects" {
 		var e settings.StandingProject
@@ -481,23 +524,23 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 }
 
 // keyWords is an entry of the keys setting, with a key it takes away said
-// rather than written "none".
+// rather than written "none", which is the file's word for it.
 func keyWords(text string) string {
 	o, err := keyname.ParseOwn(text)
 	switch {
 	case err != nil:
 		return text
 	case o.HasDirect && o.HasAfter && o.Direct == "" && o.After == "":
-		return "none"
+		return "no key"
 	case !o.HasAfter && o.Direct == "":
-		return "none at any time"
+		return "no key at any time"
 	}
 	var out []string
 	if o.HasDirect {
-		out = append(out, cmp.Or(o.Direct, "none at any time"))
+		out = append(out, cmp.Or(o.Direct, "no key at any time"))
 	}
 	if o.HasAfter && o.After == "" {
-		out = append(out, "none after the prefix")
+		out = append(out, "no key after the prefix")
 	} else if o.HasAfter {
 		out = append(out, "prefix "+o.After)
 	}

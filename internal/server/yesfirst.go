@@ -625,7 +625,7 @@ func askToReload(s *Server, r store.TabRecord, raw json.RawMessage) (q questionA
 	case tab.Term.Build() == "":
 		what = "Its program is from an older InOut and has to restart, which cuts off what it's doing."
 	}
-	q = questionArgs{Title: fmt.Sprintf("Reload %s?", tabTitle(t)), Yes: "reload it", Body: "It's " + s.tabWords(t) + ". " + what}
+	q = questionArgs{Title: fmt.Sprintf("Update %s to the newest InOut?", tabTitle(t)), Yes: "update it", Body: "It's " + s.tabWords(t) + ". " + what}
 	if t.ID == r.ID {
 		q.Body += "\nIt's the tab that's asking."
 	}
@@ -640,7 +640,7 @@ func askToReloadAll(s *Server, _ store.TabRecord, _ json.RawMessage) (questionAr
 			old++
 		}
 	}
-	q := questionArgs{Title: "Reload every tab?", Yes: "reload them",
+	q := questionArgs{Title: "Update every tab to the newest InOut?", Yes: "update them",
 		Body: "They move onto the InOut now installed and keep running. Forum, board and notes tabs start again, unless something is half written, and so does a plugin's tab whose program has changed.",
 		now:  fmt.Sprintf("There are %d, floating terminals included.", len(list))}
 	if old > 0 {

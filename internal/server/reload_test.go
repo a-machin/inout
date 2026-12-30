@@ -276,11 +276,11 @@ func TestReloadAllReportsTheSplit(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.hello()
 	c.send(protocol.Message{Type: protocol.TypeReloadAll})
-	if m := c.next("how reload all went", isType(protocol.TypeInfo)); m.Text != "Reloaded 3 tabs (1 started their program again)" {
+	if m := c.next("how reload all went", isType(protocol.TypeInfo)); m.Text != "Updated 3 tabs (1 started their program again)" {
 		t.Fatalf("reload all said %q", m.Text)
 	}
 	c.send(protocol.Message{Type: protocol.TypeReload, Tab: ids["one"]})
-	if m := c.next("how the reload went", isType(protocol.TypeInfo)); m.Text != "Reloaded one - it kept running" {
+	if m := c.next("how the reload went", isType(protocol.TypeInfo)); m.Text != "Updated one - it kept running" {
 		t.Fatalf("reload said %q", m.Text)
 	}
 	c.send(protocol.Message{Type: protocol.TypeReload, Tab: "nope"})

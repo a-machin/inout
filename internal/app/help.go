@@ -211,13 +211,13 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if ks := km.ListKeys(keys.ListBack); len(ks) > 0 {
 		back = joinKeys(" / ", ks...) + " (in a list)"
 	}
-	group("MOVING BETWEEN BLOCKS",
-		helpRow{Keys: between, What: "the block in that direction"},
+	group("MOVING BETWEEN AREAS",
+		helpRow{Keys: between, What: "the area in that direction"},
 		helpRow{Keys: inList, What: "the same, from inside a list"},
 		helpRow{Keys: back, What: "back to the session"},
-		helpRow{Keys: direct(keys.FocusList), What: "column 2, or the projects when they're hidden"})
+		helpRow{Keys: direct(keys.FocusList), What: "the sessions list, or the projects when they're hidden"})
 
-	group("HARNESSES",
+	group("HARNESSES (THE CLAUDES THAT LOOK AFTER PROJECTS)",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
 		helpRow{Keys: direct(keys.Harness), What: "this project's harness (again: back)"},
 		// With no direct key they have the one after the prefix.
@@ -236,21 +236,21 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if vim {
 		move, fold = "j k / arrows", append(fold, "za")
 	}
-	group("IN COLUMNS 1 AND 2",
-		helpRow{Keys: move, What: "move (into the next block at the end)"},
+	group("IN THE PROJECTS AND SESSIONS LISTS",
+		helpRow{Keys: move, What: "move (into the next area at the end)"},
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
 		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group, or peek at a session"},
 		helpRow{Keys: numbered, What: "go to the row with that number"},
 		helpRow{Keys: list(keys.Search), What: "search"},
-		helpRow{Keys: list(keys.NewProject), What: "new project (column 1)"},
+		helpRow{Keys: list(keys.NewProject), What: "new project (projects list)"},
 		helpRow{Keys: list(keys.ProjectSettings), What: "the project's settings"},
 		helpRow{Keys: list(keys.RenameTab), What: "rename"},
-		helpRow{Keys: list(keys.CloseTab), What: "close the session (in column 1, the one that's open)"},
+		helpRow{Keys: list(keys.CloseTab), What: "close the session (from projects, the open one)"},
 		helpRow{Keys: list(keys.MoveTab), What: "move it to another project (the same)"},
 		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move it down or up the list"},
 		helpRow{Keys: list(keys.Archive), What: "archive the project"},
 		helpRow{Keys: list(keys.Restore), What: "restore a project, in Archived"},
-		helpRow{Keys: list(keys.Record), What: "Claude's record (column 2)"},
+		helpRow{Keys: list(keys.Record), What: "Claude's record (sessions list)"},
 		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links, once Claude's record is open"})
 
 	var moves []string
@@ -261,8 +261,8 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 	}
 	group("SESSIONS",
-		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in column 2"),
-		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in column 1"),
+		pair(keys.NextTab, keys.PrevTab, "next", "previous", " session in the list"),
+		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in the projects list"),
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
 		helpRow{Keys: direct(keys.NewTab), What: "new shell in this project"},
 		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed tab"},
@@ -277,7 +277,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	}
 	group("IN A SPLIT",
 		helpRow{Keys: joinKeys(" ", edges...), What: "move the pane's edge (hold it)"},
-		helpRow{Keys: direct(keys.FillPanel), What: "fill the panel, and back"})
+		helpRow{Keys: direct(keys.FillPanel), What: "show only this pane, or all"})
 
 	// The view's own keys are sideBlock's: the moves, and z, x and esc.
 	scroll, across := "up down", "left right"
@@ -323,12 +323,12 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	for _, k := range palette {
 		shown[k] = true
 	}
-	group("FLOATS",
+	group("FLOATS (WHAT OPENS OVER THE REST)",
 		helpRow{Keys: tab, What: "decisions"},
 		helpRow{Keys: overlay, What: "this session's decisions"},
 		helpRow{Keys: bigPicture, What: "all decisions"},
-		helpRow{Keys: direct(keys.Float), What: "project float"},
-		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
+		helpRow{Keys: direct(keys.Float), What: "project float, its pop-up shells"},
+		helpRow{Keys: direct(keys.GlobalFloat), What: "global float, shells for no project"},
 		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},
 		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
 		helpRow{Keys: direct(keys.Help), What: "help"})

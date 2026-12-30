@@ -162,7 +162,7 @@ func TestNoKeyTouchesAFile(t *testing.T) {
 		"settings from themes": {nord, func(w *realWindow) { w.does(keys.Settings); w.does(keys.Themes); w.keys("down", "esc") }, ""},
 		"a row's next choice": {nord, func(w *realWindow) {
 			w.does(keys.Settings)
-			goToRow(w.t, w.harness, "Projects column")
+			goToRow(w.t, w.harness, "Projects list")
 			w.keys("right")
 		}, ""},
 		"look through themes":  {nord, list("deep", "down", "up", "up", "esc"), ""},
@@ -617,7 +617,7 @@ func TestPutRightOnThePage(t *testing.T) {
 			}
 			w.keys("enter")
 		} else {
-			goToRow(t, w.harness, "Projects column")
+			goToRow(t, w.harness, "Projects list")
 			w.keys("right")
 		}
 		w.settle()

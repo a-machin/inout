@@ -385,7 +385,7 @@ func (e *setupsEditor) lines(m *Model, w int) []string {
 	if e.full {
 		for _, r := range e.texts {
 			out = append(out, "")
-			put(upperFirst(r.What)+", in full:", "", "", plain.Foreground(t.Muted))
+			put(setups.Heading(r.What)+", in full:", "", "", plain.Foreground(t.Muted))
 			for _, l := range strings.Split(strings.TrimSpace(r.Now), "\n") {
 				put(l, "", "", plain.Foreground(t.Text))
 			}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // This file writes a plan, keeping what was there, and puts it back.
@@ -258,7 +259,7 @@ func (c Computer) Back() (Back, error) {
 		}
 		out.Files = append(out.Files, does)
 		if w.Path == "settings.json" {
-			c.between(&out, now, w.Was)
+			c.between(&out, now, w.Was, k.Files)
 		} else if w.Existed {
 			out.Texts = append(out.Texts, Change{What: clean(w.Path), Now: cleanText(string(w.Was))})
 		}
@@ -283,8 +284,9 @@ func modeOf(path string) os.FileMode {
 	return 0o644
 }
 
-// between adds to b what changes in settings.json as was becomes now.
-func (c Computer) between(b *Back, was, now []byte) {
+// between adds to b what changes in settings.json as was becomes now. files are
+// all that come back with it, which a theme's name may be in.
+func (c Computer) between(b *Back, was, now []byte, files []write) {
 	parts := func(data []byte) (ps []settings.Part) {
 		if len(data) == 0 {
 			return nil
@@ -306,6 +308,16 @@ func (c Computer) between(b *Back, was, now []byte) {
 		return slices.DeleteFunc(ps, func(p settings.Part) bool { return p.Wrong != "" })
 	}
 	before, after, declared := parts(was), parts(now), c.declared()
+	here := nameIn(c.ConfigDir)
+	comes := func(id string) string {
+		for _, w := range files {
+			var said struct{ Name string }
+			if w.Existed && w.Path == filepath.Join("themes", id+".json") && json.Unmarshal(w.Was, &said) == nil && said.Name != "" {
+				return clean(Said(theme.CleanName(said.Name)))
+			}
+		}
+		return here(id)
+	}
 	in := func(ps []settings.Part, p settings.Part) int {
 		return slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) })
 	}
@@ -316,6 +328,9 @@ func (c Computer) between(b *Back, was, now []byte) {
 		}
 		if !reflect.DeepEqual(old, p.Value()) {
 			change := changed(p, showHere(p, old, declared), showHere(p, p.Value(), declared))
+			if p.Setting.Name == "theme" && !change.unsaid() {
+				change = themeChange(p, old, p.Value(), here, comes)
+			}
 			b.Settings = append(b.Settings, change)
 			b.Runs = addRuns(b.Runs, p, change, declared, true)
 		}
@@ -323,6 +338,9 @@ func (c Computer) between(b *Back, was, now []byte) {
 	for _, p := range before {
 		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
 			change := changed(p, showHere(p, p.Value(), declared), show(p, p.Default(), declared))
+			if p.Setting.Name == "theme" && !change.unsaid() {
+				change = themeChange(p, p.Value(), p.Default(), here, comes)
+			}
 			b.Settings = append(b.Settings, change)
 			if p.Setting.Name == "plugins" { // its own default can start something too
 				b.Runs = addRuns(b.Runs, p, change, nil, true)
