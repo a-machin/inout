@@ -531,6 +531,7 @@ type devAsk struct {
 }
 
 func (s *Server) registerDev() {
+	s.registerDevCopies()
 	for op, do := range map[string]func(devAsk) (devReply, error){
 		"dev-list": s.listDev, "dev-get": s.getDev, "dev-start": s.startDev, "dev-restart": s.restartDev,
 		"dev-stop": s.stopDev, "dev-add": s.addDev, "dev-remove": s.removeDev,
@@ -574,7 +575,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	switch r, had := s.dev.run(a.project, a.Name); {
 	case op == "dev-list":
 		return a, nil // which says it itself
-	case (op == "dev-get" || op == "dev-stop") && had && s.devLive(r):
+	case (op == "dev-get" || op == "dev-stop" || op == "dev-copy") && had && s.devLive(r):
 		if e, on := devservers.Find(list, a.Name); on {
 			a.entry = e
 		} else {

@@ -68,6 +68,9 @@ func devWorldWith(t *testing.T) *devWorld {
 	}
 	w := &devWorld{t: t, srv: srv, ts: ts, dir: dir, project: p.ID, repo: gitRepo(t, "recipe"), starts: filepath.Join(dir, "starts"), port: freePort(t)}
 	w.a, w.b = w.session("Tag filter"), w.session("Photo upload")
+	set := ts.cfg()
+	set.StopServerCopies = true // as it is unless it's turned off
+	ts.setSettings(set)
 	return w
 }
 
