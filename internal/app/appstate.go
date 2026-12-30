@@ -113,7 +113,7 @@ func (m *Model) remembered() appState {
 
 // save has w saved, with all the window remembers in case the file has gone.
 func (m *Model) save(w toSave) {
-	if m.appStatePath == "" {
+	if m.appStatePath == "" || m.showsOnly != "" {
 		return
 	}
 	w.all = m.remembered()

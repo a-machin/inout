@@ -210,10 +210,10 @@ func (s *Server) swapWhenIdle(tag string) bool {
 			break
 		}
 		if on && !same {
-			if len(s.windows()) == 0 {
+			if len(s.usersWindows()) == 0 {
 				break
 			}
-			if !told && len(s.windows()) > 0 {
+			if !told && len(s.usersWindows()) > 0 {
 				s.toast(fmt.Sprintf("InOut %s installed - close and reopen InOut to finish", tag))
 				told = true
 			}
@@ -242,7 +242,7 @@ func (s *Server) idle() bool {
 // popupOpen says whether a plugin popup or input is waiting on an answer
 // from A. With no window attached nobody can answer it, so it doesn't count.
 func (s *Server) popupOpen() bool {
-	if len(s.windows()) == 0 {
+	if len(s.usersWindows()) == 0 {
 		return false
 	}
 	s.plugMu.Lock()

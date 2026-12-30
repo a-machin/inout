@@ -201,7 +201,8 @@ func (h *holder) run(o Options, wait func() int) error {
 	}
 	result, _ := json.Marshal(struct {
 		Code int `json:"code"`
-	}{code})
+		PID  int `json:"pid"` // for what it left running, when the server never had it from the hello
+	}{code, h.pid})
 	// The exit file comes first, so a server that gets Exit can clean it up.
 	werr := writeExitFile(o.ExitFile, result)
 	if h.first != nil {

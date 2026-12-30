@@ -114,11 +114,14 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	computer     setupfile.Computer // for moving a setup (setupsplace.go)
-	settingsLog  string             // Options.SettingsLog
-	endings      []*endingSave      // saves that wait on something being looked for
-	savesDue     int                // changes to settings made here that aren't in the copy of that yet
-	light        bool               // a light and dark pair of themes shows its light side, as the server says
+	// showsOnly is why this window changes nothing, "" when it can (see
+	// protocol.Message.ShowsOnly).
+	showsOnly   string
+	computer    setupfile.Computer // for moving a setup (setupsplace.go)
+	settingsLog string             // Options.SettingsLog
+	endings     []*endingSave      // saves that wait on something being looked for
+	savesDue    int                // changes to settings made here that aren't in the copy of that yet
+	light       bool               // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -810,6 +813,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if c, ok := msg.srv.(interface{ Light() bool }); ok {
 			light = c.Light()
 		}
+		m.takeShowsOnly(msg.srv)
 		if turned && light != want && m.set.Theme.Pair() {
 			m.light = light
 			m.toggleTheme()

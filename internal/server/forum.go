@@ -883,7 +883,7 @@ func (s *Server) heldByWindow(id string) bool {
 // inAWindow is whether tab id is one of a window's tabs, as tabs gives them
 // with the window's mu held, or under one that is a float.
 func (s *Server) inAWindow(id string, tabs func(*client) []string) bool {
-	for _, c := range s.windows() {
+	for _, c := range s.usersWindows() {
 		c.mu.Lock()
 		shown := tabs(c)
 		if c.dropping != "" {

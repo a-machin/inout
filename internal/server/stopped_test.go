@@ -174,8 +174,10 @@ func TestStoppedOverAServerRestart(t *testing.T) {
 			c.send(protocol.Message{Type: protocol.TypeRestart})
 			waitRun(t, r)
 			runServer(t, dir)
+			asTheUser()
 			c = dial(t)
 			tabs := c.helloRestored(id)
+			callsFrom(t, pid)
 			if len(tabs) != 1 || tabs[0].State != state || tabs[0].Stopped != was.Stopped || tabs[0].Since != was.Since {
 				t.Fatalf("after the restart %+v", tabs)
 			}

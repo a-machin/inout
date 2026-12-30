@@ -11,6 +11,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // Restart is `inout restart`.
@@ -22,7 +23,7 @@ func Restart(stdout, stderr io.Writer, getenv func(string) string) int {
 // whether one was running.
 func restart(stdout, stderr io.Writer, tab string, do func(context.Context) (bool, error)) int {
 	fail := failer("restart", stderr)
-	own, yes, err := agreedUnlessOwn(context.Background(), tab, question{Title: "Restart InOut?", Yes: "restart it",
+	own, yes, err := agreedUnlessOwn(context.Background(), tab, question{Title: protocol.AskRestart, Yes: "restart it",
 		Body: "InOut's server stops and starts again as the build that is installed now. Tabs carry on."}, paths.ConfigDir()) // where its socket is
 	switch {
 	case errors.Is(err, errNobodyToAsk) && !answers(paths.Socket()):

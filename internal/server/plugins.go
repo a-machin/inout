@@ -293,6 +293,9 @@ func hookEvent(name string) string {
 // moved to another tab in the bar. A float or panel over a tab counts as that
 // tab, and a panel over nothing isn't a move at all.
 func (s *Server) focusMoved(c *client, focused string) {
+	if c.may() != mayAll {
+		return
+	}
 	id := c.on(focused)
 	if tab := s.tabs.Get(id); tab == nil || !tab.Record.InBar() {
 		return
@@ -312,6 +315,9 @@ func (s *Server) focusMoved(c *client, focused string) {
 // the tab of the bar under the float ("" for none). It's said every time, where
 // window/focus is only when that tab changes.
 func (s *Server) spaceShown(c *client, id string) {
+	if c.may() != mayAll {
+		return
+	}
 	r, ok := s.tabs.listedRecord(id)
 	if !ok || !r.SpaceTab() {
 		return

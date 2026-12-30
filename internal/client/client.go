@@ -49,6 +49,7 @@ type Conn struct {
 	find     bool   // and find messages
 	finished bool   // and finished messages
 	splits   bool   // and keeps splits
+	shows    string // why the window can only show things, from welcome
 	msgs     chan protocol.Message
 }
 
@@ -71,6 +72,9 @@ func (c *Conn) TakesFinished() bool { return c.finished }
 
 // TakesSplits says the server keeps splits.
 func (c *Conn) TakesSplits() bool { return c.splits }
+
+// ShowsOnly is why this window can only show things, "" when it can do them all.
+func (c *Conn) ShowsOnly() string { return c.shows }
 
 // AnswersNew says the server answers a new message with the tab it made:
 // one of this build does, and there's no telling with another.
@@ -125,7 +129,7 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 	if err != nil {
 		return nil, err
 	}
-	if c.build == version.Version || !canReplace(ctx, c.build) {
+	if c.build == version.Version || c.shows != "" || !canReplace(ctx, c.build) {
 		go c.read()
 		return c, nil
 	}
@@ -217,6 +221,12 @@ func (c *Conn) restartAndWait() error {
 // protocol.
 type errRefused struct{ text string }
 
+// ErrNoWindow is a server that gives this program no window, and why. Asking
+// again gets the same.
+type ErrNoWindow struct{ text string }
+
+func (e ErrNoWindow) Error() string { return e.text }
+
 func (e errRefused) Error() string { return "the server refused hello: " + e.text }
 
 // errNoServer wraps a failure to reach the socket, as opposed to a server
@@ -270,10 +280,13 @@ func (c *Conn) handshake(ctx context.Context) error {
 		switch m.Type {
 		case protocol.TypeWelcome:
 			c.build, c.needsYou, c.active, c.find, c.finished = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind, m.TakesFinished
-			c.light = m.Light
+			c.light, c.shows = m.Light, m.ShowsOnly
 			c.splits = m.TakesSplits
 			return nil
 		case protocol.TypeError:
+			if m.NoWindow {
+				return ErrNoWindow{m.Text}
+			}
 			return errRefused{m.Text}
 		}
 	}

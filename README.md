@@ -1127,6 +1127,19 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
 
+Only you can answer those questions, so what counts as your window goes by where it was opened:
+
+| Where `inout` is run | What it opens |
+|---|---|
+| Outside InOut: any terminal, tmux, or over ssh | Your window, which does everything |
+| In a shell tab you opened and typed in | A window that only shows things. It can go between tabs and read them. It can't type in one, answer a question, close a tab or change a setting, as InOut can't tell it from something an agent left running there. Use the window that tab is in |
+| In a session's tab, a shell a session opened or last typed in, or a plugin's page or panel | Nothing. It says why |
+| From something a tab left running after it closed | Nothing, whoever opened the tab |
+
+A terminal app started from one of InOut's tabs can count as being in that tab. `inout restart` and `inout update` work from any of them once you've said yes.
+
+This guards against a mistake, or an agent that has been misled. It isn't a wall. An agent that can run commands runs as you, so a program that cuts itself off from its tab looks like one of your own.
+
 Updating a tab or all of them, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on leaves out sessions in a project that you or its budget asked to stop: only you can start those.
 
 ### How main agents do it

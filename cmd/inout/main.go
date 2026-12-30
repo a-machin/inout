@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -184,6 +185,9 @@ func runApp() error {
 	m.Left()
 	if m.Err() != nil {
 		log.Printf("app: connecting: %v", m.Err())
+		if errors.As(m.Err(), new(client.ErrNoWindow)) {
+			return m.Err()
+		}
 		return fmt.Errorf("couldn't reach the InOut server: %w", m.Err())
 	}
 	return err

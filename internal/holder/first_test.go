@@ -46,7 +46,7 @@ func TestAProgramThatEndsBeforeTheServerConnects(t *testing.T) {
 			exit = string(f.Payload)
 		}
 	}
-	if !strings.Contains(printed, "printed") || exit != `{"code":3}` {
+	if !strings.Contains(printed, "printed") || !strings.HasPrefix(exit, `{"code":3,"pid":`) {
 		t.Fatalf("got %q and exit %q", printed, exit)
 	}
 	finishes(t, r.finished)
@@ -101,7 +101,7 @@ func TestNoWaitForAHolderCarriedOver(t *testing.T) {
 	finished := make(chan struct{})
 	go func() { defer close(finished); err = Run(o) }()
 	finishes(t, finished)
-	if got, _ := os.ReadFile(o.ExitFile); err != nil || strings.TrimSpace(string(got)) != `{"code":5}` {
+	if got, _ := os.ReadFile(o.ExitFile); err != nil || !strings.HasPrefix(strings.TrimSpace(string(got)), `{"code":5,"pid":`) {
 		t.Fatalf("exit file %q, %v", got, err)
 	}
 }
