@@ -83,6 +83,9 @@ const (
 	Detach      Action = "detach"
 	QuitAll     Action = "quit-all"
 	Help        Action = "help"
+	// StopPrograms stops what a session's command started, when it has started
+	// far too many programs. It asks first.
+	StopPrograms Action = "stop-programs"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -327,6 +330,7 @@ var labels = map[Action]string{
 	Detach:           "Leave InOut running, close the window",
 	QuitAll:          "Stop InOut and every tab",
 	Help:             "Help",
+	StopPrograms:     "Stop what a session started",
 	GoToNeedsYou:     "Go to what needs you",
 	Return:           "Back from what needs you",
 	SessionDecisions: "Decisions this session waits on",
@@ -475,7 +479,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -587,7 +591,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("X", "clear its notes", ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
-		on("L", "update tab", ReloadTab),
+		on("L k", "update, runaway", ReloadTab, StopPrograms),
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
 		on("i", "its decisions", SessionDecisions),

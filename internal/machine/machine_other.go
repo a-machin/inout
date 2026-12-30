@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Read is the computer now.
@@ -86,10 +88,42 @@ func Processes() ([]Process, error) {
 		}
 		if f := strings.Fields(s[shut+1:]); len(f) > 1 {
 			parent, _ := strconv.Atoi(f[1])
-			list = append(list, Process{pid, parent, s[open+1 : shut]})
+			p := Process{PID: pid, Parent: parent, Name: s[open+1 : shut]}
+			if len(f) > 19 {
+				p.Group, _ = strconv.Atoi(f[2])
+				p.Began, _ = strconv.ParseInt(f[19], 10, 64)
+			}
+			list = append(list, p)
 		}
 	}
 	return list, nil
+}
+
+// Count is how many programs run.
+func Count() (int, error) {
+	dir, err := os.Open("/proc")
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	n := 0
+	for _, name := range names {
+		if name[0] >= '1' && name[0] <= '9' {
+			n++
+		}
+	}
+	return n, err
+}
+
+// MostPrograms is how many programs the system lets the user run at once, 0
+// when it won't say or there's no limit.
+func MostPrograms() int {
+	var r unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_NPROC, &r); err != nil || r.Cur > 1<<31 {
+		return 0
+	}
+	return int(r.Cur)
 }
 
 // Started is when this process was made.

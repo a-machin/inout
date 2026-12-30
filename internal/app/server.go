@@ -334,6 +334,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeFolderGone:
 		m.folderGone(msg)
+	case protocol.TypeDesktop:
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Raw(terminalNotice(msg.Text)))
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeClosingHold:

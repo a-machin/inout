@@ -1,0 +1,304 @@
+package server
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/machine"
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
+)
+
+// someTabs is two tabs: tab a is a holder (10) with a Claude (11), which has a tool
+// server (12) and a command (20, a group of its own); tab b is a shell (30).
+func someTabs() []machine.Process {
+	return []machine.Process{
+		{PID: 1}, {PID: 10, Parent: 1, Group: 10}, {PID: 11, Parent: 10, Group: 11}, {PID: 12, Parent: 11, Group: 11},
+		{PID: 20, Parent: 11, Group: 20}, {PID: 21, Parent: 20, Group: 20},
+		{PID: 30, Parent: 1, Group: 30}, {PID: 31, Parent: 30, Group: 31},
+		{PID: 90, Parent: 1, Group: 90},
+	}
+}
+
+func pids(list []machine.Process) (out []int) {
+	for _, p := range list {
+		out = append(out, p.PID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func noSession(int) int { return 0 }
+
+func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
+	tops := map[int]string{10: "a", 30: "b"}
+	in, groups := programsIn(someTabs(), tops, tops, nil, noSession)
+	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 20, 21}) {
+		t.Errorf("a has %v", got)
+	}
+	if got := pids(in["b"]); !slices.Equal(got, []int{30, 31}) {
+		t.Errorf("b has %v", got)
+	}
+	// 20 ends and leaves 21, which starts 22: known by the group they had.
+	left := append(slices.DeleteFunc(someTabs(), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 }),
+		machine.Process{PID: 21, Parent: 1, Group: 20}, machine.Process{PID: 22, Parent: 21, Group: 22})
+	in, groups = programsIn(left, tops, tops, groups, noSession)
+	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 21, 22}) {
+		t.Errorf("a has %v once its command has gone", got)
+	}
+	if groups[90] != "" || groups[20] != "a" {
+		t.Errorf("groups %v", groups)
+	}
+	// Never seen before, but in the terminal session of the tab's program.
+	in, _ = programsIn(append(someTabs(), machine.Process{PID: 40, Parent: 1, Group: 40}), tops, tops, nil,
+		func(pid int) int { return map[int]int{40: 30}[pid] })
+	if got := pids(in["b"]); !slices.Equal(got, []int{30, 31, 40}) {
+		t.Errorf("b has %v", got)
+	}
+}
+
+// many is n programs under parent, in group, from pid first.
+func many(first, n, parent, group int) (out []machine.Process) {
+	for i := range n {
+		out = append(out, machine.Process{PID: first + i, Parent: parent, Group: group})
+	}
+	return out
+}
+
+func TestOnlyWhatTheCommandStartedIsToStop(t *testing.T) {
+	a := someTabs()[1:6]
+	a = append(a, many(1000, 300, 21, 20)...)
+	a = append(a, many(2000, 200, 1, 20)...)                       // whose parents have gone
+	a = append(a, machine.Process{PID: 13, Parent: 11, Group: 13}) // another command
+	a = append(a, machine.Process{PID: 14, Parent: 1, Group: 11})  // a tool server's
+	got, root := commandPrograms(a, 11, 0)
+	ids := pids(got)
+	if root != 20 || len(ids) != 502 || slices.ContainsFunc(ids, func(p int) bool { return p < 20 }) {
+		t.Errorf("%d to stop from %d, first %v", len(ids), root, ids[:min(8, len(ids))])
+	}
+	// The same command again, though another has more by now.
+	if _, root := commandPrograms(append(a, many(5000, 900, 13, 13)...), 11, 20); root != 20 {
+		t.Errorf("went on to another command, %d", root)
+	}
+	// One whose first program has gone is known by its group.
+	gone := slices.DeleteFunc(slices.Clone(a), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 || p.Parent == 21 })
+	if got, root := commandPrograms(gone, 11, 0); root != -20 || len(got) != 200 {
+		t.Errorf("%d to stop from %d", len(got), root)
+	}
+	// Nothing much from any one command: stopping one would only be a guess.
+	if got, _ := commandPrograms(someTabs()[1:6], 11, 0); got != nil {
+		t.Errorf("would stop %v", pids(got))
+	}
+}
+
+func TestTheNumberThatIsTooMany(t *testing.T) {
+	for limit, want := range map[int]int{6000: 500, 2666: 500, 1333: 333, 709: 200, 0: 500} {
+		if got := tooMany(limit); got != want {
+			t.Errorf("with %d allowed it's %d, want %d", limit, got, want)
+		}
+	}
+}
+
+// programsTest is a server whose list of programs is the test's own, with a session
+// in a project that has a main agent.
+type programsTest struct {
+	srv   *Server
+	id    string
+	pid   int
+	list  []machine.Process
+	lists int
+	n     *notified
+	said  []string
+}
+
+func watchPrograms(t *testing.T) *programsTest {
+	t.Helper()
+	srv, ts, dir := forumServer(t)
+	sessionTab(t, ts, dir, "main", claude.Done)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	set := ts.cfg()
+	set.Notify, set.Notifications = true, everyKind
+	ts.setSettings(set)
+	w := &programsTest{srv: srv, id: id, pid: ts.Get(id).Term.ProgramPID(), n: &notified{}}
+	srv.notify = w.n.notify
+	srv.programs.limit = 6000
+	srv.programs.count = func() (int, error) { return len(w.list), nil }
+	srv.programs.all = func() ([]machine.Process, error) { w.lists++; return w.list, nil }
+	return w
+}
+
+// has gives the session n programs besides its own, and takes the looks.
+func (w *programsTest) has(n, looks int) {
+	top := proc.Parent(w.pid)
+	w.list = append([]machine.Process{{PID: 1}, {PID: top, Parent: 1, Group: top}, {PID: w.pid, Parent: top, Group: w.pid}}, many(3000000, n, w.pid, 3000000)...)
+	for range looks {
+		w.srv.lookAtPrograms()
+	}
+}
+
+// shown is the count the window has for the session, 0 for none.
+func (w *programsTest) shown() int {
+	for _, tab := range w.srv.tabsMessage(w.srv.tabs.List()).Tabs {
+		if tab.ID == w.id {
+			return tab.Programs
+		}
+	}
+	return 0
+}
+
+// told is how many times the desktop has been told.
+func (w *programsTest) told() (n int) {
+	w.said = append(w.said, w.n.take()...)
+	for _, x := range w.said {
+		if strings.Contains(x, "1B1") && strings.Contains(x, "programs running") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestATabStartingTooManyProgramsIsSaidOnce(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(177, 3) // make -j64, the most of what was measured
+	w.has(600, 1) // one look can be a moment
+	if w.shown() != 0 || w.told() != 0 {
+		t.Fatalf("warned too soon: %d, %q", w.shown(), w.said)
+	}
+	w.has(700, 5)
+	if w.shown() < 700 || w.told() != 1 {
+		t.Fatalf("shows %d, told %d times: %q", w.shown(), w.told(), w.said)
+	}
+	w.has(400, 1) // coming down, but not over
+	if w.shown() == 0 {
+		t.Error("the line went at 400")
+	}
+	w.has(3, 1)
+	if w.shown() != 0 {
+		t.Errorf("still shows %d once they've gone", w.shown())
+	}
+	w.has(1500, 1) // this fast there's no time for a second look
+	if w.shown() < 1500 || w.told() != 2 {
+		t.Errorf("shows %d, told %d times", w.shown(), w.told())
+	}
+}
+
+// The whole list is only asked for when the count has moved, or now and then.
+func TestAQuietMacIsOnlyCounted(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(20, 30)
+	if w.lists > 2 {
+		t.Errorf("listed every program %d times in a quiet minute", w.lists)
+	}
+	was := w.lists
+	w.has(20+moreToLook, 1)
+	if w.lists != was+1 {
+		t.Error("didn't look though there are many more")
+	}
+}
+
+func TestTheMainAgentIsToldOfARunawayOnce(t *testing.T) {
+	for _, low := range []bool{false, true} {
+		w := watchPrograms(t)
+		if low {
+			w.srv.spend.Set(spend.Low)
+		}
+		w.has(700, 6)
+		pf, err := w.srv.forumFor(forumProject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		posts, err := pf.forum.Read("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range posts {
+			if strings.Contains(x.Text, "programs running") && slices.Contains(x.Affects, "main") {
+				n++
+			}
+		}
+		if want := map[bool]int{false: 1, true: 0}[low]; n != want {
+			t.Errorf("low %v: told %d times, want %d: %+v", low, n, want, posts)
+		}
+		if w.shown() == 0 || w.told() != 1 {
+			t.Error("the user isn't told")
+		}
+	}
+}
+
+// With hardly any room left the program that shows a notification may not
+// start, so a window's terminal is asked to.
+func TestNearTheLimitATerminalShowsTheNotification(t *testing.T) {
+	w := watchPrograms(t)
+	c := pipeClient(t, w.srv)
+	c.hello()
+	w.srv.programs.limit = 760
+	w.has(720, 1)
+	m := c.next("the notification", isType(protocol.TypeDesktop))
+	if !strings.Contains(m.Text, "1B1 has 722 programs running") || w.told() != 0 {
+		t.Errorf("%q, and %q", m.Text, w.said)
+	}
+}
+
+// Real programs: a command that goes on starting them, under a program that
+// stays. The loop ends by itself at 120.
+func TestStoppingWhatACommandStarted(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "command.sh")
+	os.WriteFile(script, []byte("i=0\nwhile [ $i -lt 120 ]; do sleep 60 & i=$((i+1)); done\nwait\n"), 0o700)
+	keeper := exec.Command("/bin/sh", "-c", fmt.Sprintf("sleep 61 & /bin/sh %s & echo $! > %s/pid; wait; sleep 60", script, dir))
+	if err := keeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { keeper.Wait(); close(done) }()
+	t.Cleanup(func() { keeper.Process.Kill(); <-done })
+	under := func() []machine.Process {
+		list, err := machine.Processes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, _ := programsIn(list, map[int]string{keeper.Process.Pid: "x"}, nil, nil, noSession)
+		return in["x"]
+	}
+	eventually(t, 20*time.Second, "sixty programs", func() bool { return len(under()) > 60 })
+	command := 0
+	eventually(t, 5*time.Second, "the command's pid", func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, "pid"))
+		command, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		return command > 0
+	})
+	// They all share the test's group here, so only what's under it counts.
+	root := 0
+	n := stopPrograms(func() []machine.Process {
+		var set []machine.Process
+		set, root = commandPrograms(under(), keeper.Process.Pid, root)
+		return set
+	})
+	if root != command || n < 60 {
+		t.Errorf("stopped %d from %d, want those of %d", n, root, command)
+	}
+	eventually(t, 5*time.Second, "them to end", func() bool { return !proc.Alive(command) && len(under()) <= 3 })
+	if !proc.Alive(keeper.Process.Pid) {
+		t.Error("the program above it was stopped too")
+	}
+}
+
+// A window that only shows can't stop anything, and a tab with no warning up
+// has nothing to stop.
+func TestNothingIsStoppedWithoutAWarning(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(100, 2)
+	if _, err := w.srv.stopRunaway(w.id); err == nil {
+		t.Error("stopped programs of a session with no warning")
+	}
+}

@@ -25,6 +25,7 @@ const (
 	WaitEnded     Use = "wait-ended"
 	DevServers    Use = "dev-servers"
 	Goes          Use = "goes"
+	ManyPrograms  Use = "too-many-programs"
 )
 
 // OnLow is what low does to a Use.
@@ -78,6 +79,8 @@ var list = []Entry{
 		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
 	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
+	{ManyPrograms, "A main agent is told, once, that a session under it has a command starting programs without end, which starts a turn in it", Stops,
+		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
 }
 
 // List is everything that spends tokens.

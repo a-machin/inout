@@ -349,7 +349,8 @@ func (m *Model) inFloat(id string) bool {
 	return f != nil && id != "" && f.Tab() == id
 }
 
-// goToNeedsYou goes to the toast's tab while one is drawn, else (with the list
+// goToNeedsYou goes to a tab with too many programs, as that can stop the
+// others, else to the toast's tab while one is drawn, else (with the list
 // showing, which hides the toast) to the top unread row of its NEEDS YOU, else
 // to the next tab waiting on A, longest first, going round from the one A is
 // on: the one the open float shows, else the one the terminal shows. From a tab
@@ -400,6 +401,9 @@ func (m *Model) goBackFromReview() tea.Cmd {
 
 func (m *Model) nextNeedsYou() tea.Cmd {
 	here := m.here()
+	if t, ok := m.runaway(); ok && standsFor(&t) != here {
+		return m.goToWaitingTab(standsFor(&t))
+	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)

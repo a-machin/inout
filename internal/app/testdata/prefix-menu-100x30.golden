@@ -13,7 +13,7 @@
 │ J K     step projects     X    clear its notes    s       split with a tab │                     │
 │ o ⇧tab  projects, back    m    move to project    - M     last or harness  │                     │
 │ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │
-│ d Q     leave, stop all   L    update tab         +       Claude beside    │                     │
+│ d Q     leave, stop all   L k  update, runaway    +       Claude beside    │                     │
 │ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
 │                           R Y  record, timeline   ; { }   back, swap panes │                     │
 │ PROJECT                   i    its decisions      Z       arrange panes    │                     │

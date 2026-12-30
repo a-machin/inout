@@ -775,6 +775,9 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
 		go c.carryOnStopped()
+	case protocol.TypeStopPrograms:
+		c.srv.used(c)
+		go c.stopPrograms(m.Tab)
 	case protocol.TypeCarryAt:
 		go c.carryAt(m.Project, m.Text)
 	case protocol.TypeClosing:

@@ -78,6 +78,14 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeStopPrograms ends what Tab's command has started, while the tab has a
+	// warning up (see TabInfo.Programs). The window hears how it went as an info
+	// or an error.
+	TypeStopPrograms = "stop-programs"
+	// TypeDesktop has the window ask its terminal to show Text as a desktop
+	// notification, when the server may not be able to start the program that
+	// does.
+	TypeDesktop = "desktop"
 	// TypeCarryAt has the stopped sessions of Project, "" for every session,
 	// carry on at the time in Text: "18:00", "6pm" or "usage", for when the
 	// user's usage comes back. "off" clears it, and the window hears how that
@@ -1034,6 +1042,9 @@ type TabInfo struct {
 	StageAt  int64  `json:"stageAt,omitempty"`
 	// Waits is what the tab's session waits for with inout wait, oldest first.
 	Waits []Wait `json:"waits,omitempty"`
+	// Programs is how many programs run in the tab while it has too many, which
+	// the window warns of, and 0 the rest of the time.
+	Programs int `json:"programs,omitempty"`
 	// Ran is the last command of a shell that marks where each starts and
 	// ends, nil when it has run none or doesn't.
 	Ran *ShellRun `json:"ran,omitempty"`

@@ -29,6 +29,14 @@ const hintSep = " · "
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
+	if _, moded := m.modeHints(); !moded {
+		if red := m.runawayHints(); len(red) > 0 {
+			if !m.set.KeyHints && !m.ownHints() && len(m.programHints()) == 0 {
+				return red
+			}
+			return append(red, hs...)
+		}
+	}
 	// The way back from going to what needs A comes first.
 	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
 		return hs
@@ -232,7 +240,7 @@ func fieldHints(do string) []Hint {
 // program's, which says them nowhere else.
 func (m *Model) hintsShown() bool {
 	_, instead := m.barText()
-	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0)
+	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.runawayHints()) > 0)
 }
 
 // ownHints reports whether the hints are those of something A has opened to
