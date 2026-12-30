@@ -8,12 +8,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // carryAsk is the question in the bar: for project, "" for every session, with
-// when usage comes back as the server last said, 0 until it does.
+// what the server offers, empty until it answers.
 type carryAsk struct {
 	project string
 	offer   protocol.CarryOffer
@@ -54,26 +56,74 @@ func (m *Model) setCarry(typed string) {
 	m.send(protocol.Message{Type: protocol.TypeCarryAt, Project: m.carrying.project, Text: typed})
 }
 
-// carryHelp is what the bar says after the empty field, "" when it asks for
-// something else.
-func (m *Model) carryHelp() string {
+// carryNarrow is the bar's width under which "⏎ set" gives way to what the
+// sessions cost.
+const carryNarrow = 110
+
+// carryHelp is what the bar says after the field, "" when it asks for something
+// else: what to type while it's empty, and what the sessions it starts cost, in
+// the longest words that fit. before is how wide the bar is up to there.
+func (m *Model) carryHelp(before int) string {
 	if m.carrying == nil {
 		return ""
 	}
-	now := m.now()
-	if at := m.carrySet[m.carrying.project]; at != 0 {
-		return " now " + timetext.Soon(time.Unix(at, 0), now) + " · new time, usage or off"
+	now, o, costs := m.now(), m.carrying.offer, m.carryCosts()
+	helps := []string{""}
+	if m.input.Value() == "" {
+		if at := m.carrySet[m.carrying.project]; at != 0 {
+			return " now " + timetext.Soon(time.Unix(at, 0), now) + " · new time, usage or off"
+		}
+		if at := m.carryFor(m.carrying.project); at != 0 {
+			return " all at " + timetext.Soon(time.Unix(at, 0), now) + " · here: time, usage or off"
+		}
+		what := map[string]string{protocol.CarryFive: "when your five hours reset", protocol.CarryWeek: "when the week resets",
+			protocol.CarryLimit: "when your limit lifts"}[o.What]
+		if helps = []string{" 18:00 or 6pm"}; o.At != 0 && what != "" {
+			at := timetext.Soon(time.Unix(o.At, 0), now)
+			helps = []string{" ⏎ " + what + ", " + at + " · or type 18:00 or 6pm"}
+			if len(costs) > 0 {
+				helps = append(helps, " ⏎ "+at)
+			}
+		}
 	}
-	if at := m.carryFor(m.carrying.project); at != 0 {
-		return " all at " + timetext.Soon(time.Unix(at, 0), now) + " · here: time, usage or off"
+	if len(costs) == 0 {
+		return helps[0]
 	}
-	o := m.carrying.offer
-	what := map[string]string{protocol.CarryFive: "when your five hours reset", protocol.CarryWeek: "when the week resets",
-		protocol.CarryLimit: "when your limit lifts"}[o.What]
-	if o.At == 0 || what == "" {
-		return " 18:00 or 6pm"
+	hints, _ := m.modeHints()
+	room := m.shellLayout().Bar.W - before - 2 - hintsWidth(m.escTwice(hints))
+	if all := helps[0] + costs[0]; ansi.StringWidth(all) <= room {
+		return all
 	}
-	return " ⏎ " + what + ", " + timetext.Soon(time.Unix(o.At, 0), now) + " · or type 18:00 or 6pm"
+	help := helps[len(helps)-1]
+	for _, c := range costs {
+		if ansi.StringWidth(help+c) <= room {
+			return help + c
+		}
+	}
+	return help + costs[len(costs)-1]
+}
+
+// carryCosts is how many sessions would start and what each costs, the longest
+// way of saying it first, nil with none to start or when Enter starts none.
+func (m *Model) carryCosts() []string {
+	n := m.carrying.offer.Start
+	typed := strings.ToLower(strings.TrimSpace(m.input.Value()))
+	switch {
+	case n == 0:
+		return nil
+	case typed == "":
+		if m.carryFor(m.carrying.project) != 0 {
+			return nil
+		}
+	case typed != "usage" && typed != "reset" && (typed == "0" || !strings.ContainsAny(typed, "0123456789")):
+		return nil // off, or no time yet
+	}
+	count := " · "
+	if what := m.carrying.offer.What; typed != "" && (what == protocol.CarryLimit || what == protocol.CarryWeek) {
+		count += "up to " // a time before that may leave some stopped
+	}
+	count += plural(n, "session")
+	return []string{count + ", read again in full if quiet over an hour", count + ", reread in full if quiet 1h+", count + ", reread in full"}
 }
 
 // carryFor is when the stopped sessions of project carry on: its own time, or

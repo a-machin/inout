@@ -412,7 +412,7 @@ There are two ways to stop, in the project's settings. "Finish up first" is Fini
 
 ## Carry on at a time
 
-"Carry on at..." in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. From the top level it's for every session in every project. A project with its own time is left out of that one.
+"Carry on at..." in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
 
 At that time it starts the sessions that finished up and stopped, for you or for a budget, and those stopped by a failed sign-in or left at a usage limit that has lifted. It types "carry on" into each, as "Carry on stopped sessions" does. One with a question up, something half typed, or that you've started again yourself is left alone. If a limit is just lifting it waits up to four minutes, as Claude Code starts those itself. One at a limit that lifts later is left, and it says so. A notification says how many started.
 

@@ -184,7 +184,11 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.confirm.hints(), true
 	case modeRename:
 		if m.carrying != nil {
-			return fieldHints("set"), true
+			hints := fieldHints("set")
+			if m.shellLayout().Bar.W < carryNarrow && len(m.carryCosts()) > 0 {
+				hints = hints[len(hints)-1:]
+			}
+			return hints, true
 		}
 		return fieldHints("save"), true
 	case modeCopy:

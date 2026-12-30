@@ -9,6 +9,7 @@ It's built on the usage budget (`usage-budget`) and Finish up and stop, and star
 ## What Ash sees
 
 - **One palette action, "Carry on at...".** The bottom bar asks `Carry on at`, and he types `18:00` or `6pm`. With nothing typed, it says beside the cursor what Enter alone does: `⏎ when your five hours reset, 18:20`. That part is only there when InOut knows a reset. No page, no form.
+- **What it costs, before he confirms:** `10 sessions, read again in full if quiet over an hour`, after what Enter alone does and after a time he has typed. The count is of those stopped now. With a time typed before a limit lifts or the week resets it says "up to", as some may be left, and the line after he sets it has the exact count. It's said generally, as which ones will have been quiet an hour depends on the time he picks. Where it doesn't fit it's `reread in full if quiet 1h+`, then `reread in full`, and under 110 columns "⏎ set" gives way to it. With none to start it says nothing.
 - **Set:** "Carrying on at 18:00 · 4 sessions. A Mac that's asleep won't wake for it: they start once it's awake". The Session block says "Carrying on at 18:00", and so does the palette's row.
 - **The same action again** changes it, and `off` clears it. In a project, `off` with a time set from the top level leaves that project out of it.
 - **Which sessions:** the stopped ones of the project he's in when the time comes. From the top level, every project's and the top level's own.
