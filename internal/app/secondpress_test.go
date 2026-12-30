@@ -808,8 +808,9 @@ func TestAQuickPressAlongTheLineIsntForTheNextThing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		text, row, on, key, want string
 	}{
-		"a project": {`{"standingProjects":[{"name":"Ops"},{"name":"Lab"},{"name":"Den"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Ops"},{"name":"Den"}]`},
-		"a value":   {`{"plugins":{"gone":{"first":"x","second":"y","third":"z"}}}`, "second", "Take it out", "plugins", `{"gone":{"first":"x","third":"z"}}`},
+		"a project":                   {`{"standingProjects":[{"name":"Ops"},{"name":"Lab"},{"name":"Den"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Ops"},{"name":"Den"}]`},
+		"one of two of the same name": {`{"standingProjects":[{"name":"Lab"},{"name":"Lab"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Lab"}]`},
+		"a value":                     {`{"plugins":{"gone":{"first":"x","second":"y","third":"z"}}}`, "second", "Take it out", "plugins", `{"gone":{"first":"x","third":"z"}}`},
 	} {
 		h, path := settingsPageHarness(t, tc.text)
 		wide(h)
@@ -860,4 +861,18 @@ func TestAQuickPressAlongTheLineIsntForTheNextThing(t *testing.T) {
 	if h.clickedAgain(x, y); fileValue(t, path, "motion") != "" {
 		t.Error("the second press, after a smear, loaded the setup")
 	}
+}
+
+// The palette can be up before Settings ever has been, with a row that says
+// undo in its name.
+func TestAPressOnUndoInThePaletteBeforeSettings(t *testing.T) {
+	tabs := slices.Clone(threeTabs)
+	tabs[2].Name = "Undo the import"
+	h := start(t, testSettings(t), 120, 30, tabs)
+	h.press("ctrl+alt+p")
+	if h.m.settingsPage != nil || !h.m.paletteUp() {
+		t.Fatal("Settings is there already, or the palette isn't up, so this tests nothing")
+	}
+	x, y := wordCell(t, h, "Undo the import")
+	h.clicked(x, y)
 }

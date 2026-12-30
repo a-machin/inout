@@ -7,6 +7,7 @@ package app
 // (afterAnswer) and key, so a new button needs nothing of its own.
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -125,7 +126,7 @@ func (m *Model) answersUnread(k string) bool {
 // pressOn is what a press at x, y is on now.
 func (m *Model) pressOn(x, y int) pressedOn {
 	on := pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
-	if on.asked == "" && m.inSettings(on) && strings.Contains(strings.ToLower(on.says), "undo") {
+	if on.asked == "" && m.placeShowing() && strings.Contains(strings.ToLower(on.says), "undo") {
 		if c, ok := m.settingsPage.toUndo(); ok {
 			on.asked = "undo " + c.ID // the next one, once that's undone
 		}
@@ -267,7 +268,7 @@ func (m *Model) askedInSettings() string {
 		if e.sure {
 			return "remove " + r.id() + ", which can't be undone"
 		}
-		return "remove " + r.id()
+		return fmt.Sprintf("remove %s, one of %d", r.id(), len(p.set.StandingProjects)) // two can have the same name
 	}
 	return ""
 }
