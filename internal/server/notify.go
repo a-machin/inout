@@ -435,10 +435,13 @@ func waitingSince(c *claude.Session) time.Time {
 	return c.Since
 }
 
-// needsYou is the tab waiting longest on A, or "".
-func (ts *Tabs) needsYou() string {
-	if order := ts.waitingOrder(); len(order) > 0 {
-		return order[0]
+// needsYou is the tab waiting longest on A, or "", leaving out those of a
+// project hidden reports, as focus mode has them; nil leaves out none.
+func (ts *Tabs) needsYou(hidden func(project string) bool) string {
+	for _, id := range ts.waitingOrder() {
+		if tab := ts.Get(id); hidden == nil || tab != nil && !hidden(tab.Record.ProjectID) {
+			return id
+		}
 	}
 	return ""
 }

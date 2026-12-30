@@ -32,7 +32,7 @@ var (
 	tellingName = onUse(`(?i)^secrets?$|passphrase|credential|private[_-]?key`)
 	// Any word somebody would write beside a password, for FileSaid, with what
 	// can be told by itself: a name and password in a link, and "-pX".
-	secretWord = onUse(`(?i)secret|credential|passw|passphrase|passcode|pwd|bearer|(key|token|pass)[a-z0-9_-]*["'*` + "`" + `]*[ \t]*[:=]|(key|token)s?([^a-z]|$)|(^|[^a-z])(pin|auth|log[ -]?in|sign[ -]?in)([^a-z]|$)|--?pass|//[^/\s@]+:[^/\s@]+@|"-p[^"\s]+"`)
+	secretWord = onUse(`(?i)secret|credential|passw|passphrase|passcode|pwd|bearer|(key|token|pass)[a-z0-9_-]*["'*` + "`" + `]*[ \t]*[:=]|(key|token)s?([^a-z]|$)|(^|[^a-z])(pin|auth|creds|logon|log[ -]?in(to)?|sign[ -]?in(to)?)([^a-z]|$)|--?pass|//[^/\s@]+:[^/\s@]+@|"-p[^"\s]+"`)
 	tellingKey = onUse(`(?i)"[^"]*(passphrase|credential|private[_-]?key)[^"]*"\s*:`)
 )
 
@@ -74,7 +74,7 @@ func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
 	for _, e := range list {
 		for key, v := range e {
 			// A key that's misspelt, or there twice, may be a prompt too.
-			if slices.Contains([]string{"name", "role", "cwd", "home"}, key) {
+			if ownField(key) {
 				continue
 			}
 			if mayHaveSecret(key) {
@@ -93,32 +93,67 @@ func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
 	return safe, hidden
 }
 
+// standingEntry is an always-there project as its settings are written, read as
+// InOut reads them: names in any case, and spaces round its own.
+type standingEntry struct {
+	name, prompt string
+	// other is what else in it StandingSaid doesn't show, as a misspelt prompt,
+	// each with the name it's under.
+	other []string
+}
+
+func (e standingEntry) hidden() bool { return mayHaveSecret(e.prompt) || len(e.other) > 0 }
+
+func standingEntries(raw json.RawMessage) (out []standingEntry) {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	for _, item := range list {
+		var p settings.StandingProject
+		_ = json.Unmarshal(item, &p) // one with a value of the wrong kind has the rest
+		e := standingEntry{name: strings.TrimSpace(p.Name), prompt: p.Prompt}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(item, &fields)
+		for key, v := range fields {
+			if !ownField(key) && !(isPrompt(key) && p.Prompt != "") && mayHaveSecret(plainJSON(v)) {
+				e.other = append(e.other, key+": "+plainJSON(v))
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // OverHiddenPrompt is whether to, a new value for the standingProjects setting
 // was, would write over a prompt StandingSaid doesn't show without anybody having
-// said so: it has what's said in its place, or the project without one.
+// said so: it has what's said in its place, or the project with no prompt.
 func OverHiddenPrompt(was, to json.RawMessage) bool {
-	var old, list []map[string]json.RawMessage
-	if json.Unmarshal(to, &list) != nil {
-		return false
+	if strings.Contains(plainJSON(to), PromptNotSaid) {
+		return true
 	}
-	safe, _ := StandingSaid(was)
-	_ = json.Unmarshal(safe, &old)
-	hidden := map[string]bool{} // by project
-	for _, e := range old {
-		for _, v := range e {
-			if plainJSON(v) == PromptNotSaid {
-				hidden[strings.ToLower(plainJSON(e["name"]))] = true
-			}
-		}
-	}
-	return slices.ContainsFunc(list, func(e map[string]json.RawMessage) bool {
-		for _, v := range e {
-			if strings.Contains(plainJSON(v), PromptNotSaid) {
-				return true
-			}
-		}
-		return e["prompt"] == nil && hidden[strings.ToLower(plainJSON(e["name"]))]
+	old := standingEntries(was)
+	return slices.ContainsFunc(standingEntries(to), func(e standingEntry) bool {
+		return strings.TrimSpace(e.prompt) == "" && slices.ContainsFunc(old, func(o standingEntry) bool {
+			return o.hidden() && strings.EqualFold(o.name, e.name)
+		})
 	})
+}
+
+// HiddenPromptsGone are the projects whose prompt StandingSaid doesn't show, and
+// which to, a new value for the standingProjects setting was, takes away or
+// changes. to is nil when the setting is cleared.
+func HiddenPromptsGone(was, to json.RawMessage) (names []string) {
+	now := standingEntries(to)
+	for _, o := range standingEntries(was) {
+		if o.hidden() && !slices.ContainsFunc(now, func(e standingEntry) bool {
+			return strings.EqualFold(e.name, o.name) && (e.prompt == o.prompt || !mayHaveSecret(o.prompt)) &&
+				!slices.ContainsFunc(o.other, func(v string) bool { return !slices.Contains(e.other, v) })
+		}) {
+			names = append(names, Said(clean(o.name)))
+		}
+	}
+	return names
 }
 
 // plainJSON is raw with each letter written as itself, as JSON can give one as

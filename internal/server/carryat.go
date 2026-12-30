@@ -1,6 +1,6 @@
 package server
 
-// This file is "Carry on at...": the stopped sessions of a project, or every
+// This file is "Carry on stopped sessions later": the stopped sessions of a project, or every
 // one, start again at a time the user picked. They're started as "Carry on
 // stopped sessions" and Finish up and stop's page do it. A budget isn't lifted.
 
@@ -327,7 +327,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 	went.going -= len(went.asks)
 	said := "None carried on"
 	switch {
-	case len(went.tabs) > 0 || went.going > 0:
+	case len(went.tabs) > 0 || went.going > 0 || went.soon > 0:
 		said = s.saidStarted(went)
 	case went.back == 0 && len(went.asks)+len(limited) == 0:
 		said = "No session was stopped, so none was started"

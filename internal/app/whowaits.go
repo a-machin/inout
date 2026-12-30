@@ -1,6 +1,6 @@
 package app
 
-// This file is who is waiting for whom: a page of what sessions wait for
+// This file is what sessions are waiting for: a page of what sessions wait for
 // (inout wait), each under what it waits for, so the one thing that holds the
 // most up is at the top.
 
@@ -302,7 +302,7 @@ func (p *whoPage) View(m *Model, w, h int) string {
 		p.top = max(min(p.top, at), at-room+1)
 	}
 	p.top = max(min(p.top, len(rows)-room), 0)
-	headline := "Nobody is waiting for anything."
+	headline := "No session is waiting for anything."
 	if len(rows) > 0 {
 		r := rows[0]
 		what := cleanWhole(r.thing)
@@ -326,7 +326,7 @@ func (p *whoPage) View(m *Model, w, h int) string {
 		}
 		body = append(body, p.row(m, r, inner, base))
 	}
-	return m.frameBox("Global › Who is waiting for whom", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Global › What sessions are waiting for", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
 }
 
 // row is r drawn w cells wide on base.

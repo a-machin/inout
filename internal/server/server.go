@@ -128,6 +128,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
 	}
 	srv.announceUpdate()
+	srv.renameWeeklyAtStart()
 	// After the upgrade and the built-in roles, and once every saved record
 	// is in pending, so a harness being brought back isn't opened twice.
 	// Away from the start: reading the role can mean asking claude.
@@ -478,6 +479,8 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	rulesMu      sync.Mutex
+	rules        map[string]rulesTold                  // by tab id (see rulesFor)
 	watchers     watchers                              // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	watchersBack time.Time                             // until then hooks leave visible deliveries to the watchers (see handOver)
 	mayStream    func(conn net.Conn, tab string) error // stands in for streamsTo's check in tests
@@ -699,6 +702,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
+		rules:          map[string]rulesTold{},
 		calls:          map[string]callHandler{},
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
@@ -1303,7 +1307,7 @@ func (s *Server) handle(e Event) {
 	s.sendTabsTo(clients)
 	switch e.Kind {
 	case EventRemoved:
-		next := neighbour(before, ids, e.Tab)
+		next, lands := s.nextInFocus(neighbour(before, ids, e.Tab), trees)
 		for _, c := range clients {
 			// The next tab in the window's project, while it has one. From
 			// one outside it, such as a float whose tab has gone too, it's
@@ -1314,16 +1318,17 @@ func (s *Server) handle(e Event) {
 			}
 			switch {
 			case slices.Contains(treesBefore[p], e.Tab):
-				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
+				if n := neighbour(treesBefore[p], lands(trees[p]), e.Tab); n != "" {
 					to = n
 				}
-			case len(trees[p]) > 0:
-				to = trees[p][0]
-				if i := slices.IndexFunc(trees[p], c.shows); i >= 0 {
-					to = trees[p][i]
+			case len(lands(trees[p])) > 0:
+				in := lands(trees[p])
+				to = in[0]
+				if i := slices.IndexFunc(in, c.shows); i >= 0 {
+					to = in[i]
 				}
 			}
-			if back, ok := c.backFrom(e.Tab, ids, len(trees[p]) == 0); ok {
+			if back, ok := c.backFrom(e.Tab, lands(ids), len(trees[p]) == 0); ok {
 				to = back
 			}
 			c.vanished(e.Tab, to, ids)

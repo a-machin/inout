@@ -106,7 +106,7 @@ func TestPickerInAShortWindow(t *testing.T) {
 	for h := 6; h < 12; h++ {
 		m := view(t, &fakeServer{repo: repo()}, 80, h)
 		press(m, "m", "j")
-		if !strings.Contains(plain(m), "Weekly improvements") {
+		if !strings.Contains(plain(m), "Weekly suggestions") {
 			t.Errorf("%d rows:\n%s", h, plain(m))
 		}
 	}

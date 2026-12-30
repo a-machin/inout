@@ -343,10 +343,14 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 	return ""
 }
 
-// hints are the bottom bar's buttons while the question shows: its answers,
-// and v when there's more to it.
-func (c *confirmation) hints() []Hint {
-	out := []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
+// confirmHints are the bottom bar's buttons while the question shows: its
+// answers, y only once all of it can be read, and v when there's more to it.
+func (m *Model) confirmHints() []Hint {
+	c := m.confirm
+	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
+	if !m.askCut() {
+		out = slices.Insert(out, 0, Hint{Key: "y", Label: c.yesLabel, Press: "y"})
+	}
 	if c.other != "" {
 		out = append(out, Hint{Key: "v", Label: c.otherAnswer().label, Press: "v"})
 	}
@@ -367,10 +371,14 @@ func (m *Model) confirmBox() string {
 		rows = []string{""}
 	}
 	gap := len(rows) - 1
+	keyLook, words := keyStyle.Background(t.KeyCap), text.Background(t.Button)
+	if m.askPausing() { // no key gives one yet
+		keyLook, words = muted.Background(t.KeyCap), muted.Background(t.Button)
+	}
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
-			parts = append(parts, keyStyle.Background(t.KeyCap).Render(a.shown)+text.Background(t.Button).Render(" "+a.label))
+			parts = append(parts, keyLook.Render(a.shown)+words.Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
 	}

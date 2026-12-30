@@ -7,7 +7,7 @@ import (
 )
 
 // Summary is a run's summary.md. `inout improve ready` checks it and the
-// Improvements tab shows it, both from here.
+// Weekly suggestions tab shows it, both from here.
 type Summary struct {
 	Highlights []string
 	HasChanges bool // there is a Changes section, maybe an empty one

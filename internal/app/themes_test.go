@@ -133,6 +133,27 @@ func TestEnterKeepsTheTheme(t *testing.T) {
 	}
 }
 
+// ctrl+z is the page's undo here too, as the line under the list offers.
+func TestUndoFromTheListOfThemes(t *testing.T) {
+	h, path := themesHarness(t, `{"theme":"nord"}`, nil)
+	h.toTheme("dracula")
+	h.press("enter")
+	h.press("down") // only looking at another
+	h.press("ctrl+z")
+	if got := fileValue(t, path, "theme"); got != `"nord"` || h.m.theme != loaded(t, "nord") || !strings.Contains(h.themeBox(), "✓ Nord") {
+		t.Errorf("undo left %s, showing %q in\n%s", got, h.m.look.id, h.themeBox())
+	}
+	h.toTheme("dracula")
+	h.press("enter", "ctrl+z") // with what enter said still up
+	if strings.Contains(h.themeBox(), "Dracula is what InOut uses now") || !strings.Contains(h.themeBox(), "✓ Nord") {
+		t.Errorf("it still says what was undone:\n%s", h.themeBox())
+	}
+	h.press("c", "j", "l", "l", "ctrl+z")
+	if p := h.m.themes; p == nil || p.edit == nil || !p.unsaved() || fileValue(t, path, "theme") != `"nord"` {
+		t.Error("undo lost the colours being changed")
+	}
+}
+
 // With no room to write, the pop-up stays and says so.
 func TestEnterThatCantSaveKeepsThePopUp(t *testing.T) {
 	h, path := themesHarness(t, `{}`, nil)

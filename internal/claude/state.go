@@ -83,6 +83,10 @@ type Session struct {
 	WorkFrom time.Time `json:"workFrom,omitzero"`
 	Changed  bool      `json:"changed,omitempty"`
 	Closing  time.Time `json:"closing,omitzero"`
+	// Rested is when the last turn of its conversation was, for a Claude with no
+	// state that InOut has seen to be at rest: started again and not used since,
+	// it says nothing until its next prompt (see findClaudes).
+	Rested time.Time `json:"rested,omitzero"`
 }
 
 // Flags is what Look holds, taken apart: what the tab's own session said, and
@@ -104,9 +108,10 @@ func (s *Session) SetFlags(own, told string) {
 }
 
 // TurnOver reports whether s has finished its turn: it is done, or only
-// what it left in the background is still going. A prompt starts it again.
+// what it left in the background is still going, or it was started again and
+// has been at rest since. A prompt starts it again.
 func (s Session) TurnOver() bool {
-	return s.State == Done || s.State == Working && !s.TurnEnded.IsZero()
+	return s.State == Done || s.State == Working && !s.TurnEnded.IsZero() || s.State == "" && !s.Rested.IsZero()
 }
 
 // Effect is what an event did that the caller may need to act on. Became is
@@ -199,6 +204,12 @@ func Left(reason string) bool { return endedByUser[reason] && reason != "logout"
 
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
+	// Only a Claude saying it's idle, or up again in the same conversation,
+	// leaves it at rest.
+	idle := e.Name == "Notification" && e.NotificationType != "" && !asks[e.NotificationType]
+	if !idle && !(e.Name == "SessionStart" && e.Source == "resume" && e.SessionID == s.ID) {
+		s.Rested = time.Time{}
+	}
 	// Every event but PostToolUse says which session it's from, as the
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.

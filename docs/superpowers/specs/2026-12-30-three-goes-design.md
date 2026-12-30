@@ -33,7 +33,7 @@ The goes start from the commit the asking session is on, not from the main check
 
 ## Seeing them together
 
-"Compare the goes at a job" in the palette, in the session panel. It opens by itself once you've started a set. Each go is a card: its way, its state, its branch, lines added and taken out, its last test run, and then
+"Compare the ways a job was tried" in the palette, in the session panel. It opens by itself once you've started a set. Each go is a card: its way, its state, its branch, lines added and taken out, its last test run, and then
 
 - while it works, the end of its screen, live
 - once it has finished, its picture, then the rest of its last reply

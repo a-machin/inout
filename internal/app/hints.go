@@ -181,7 +181,7 @@ func (m *Model) modeHints() ([]Hint, bool) {
 	case modePrefix:
 		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}, true
 	case modeConfirm:
-		return m.confirm.hints(), true
+		return m.confirmHints(), true
 	case modeRename:
 		if m.carrying != nil {
 			hints := fieldHints("set")

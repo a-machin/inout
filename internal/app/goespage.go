@@ -157,7 +157,7 @@ func (m *Model) goesAgain() {
 	if f := m.goesDraft; f != nil && f.asked != "" {
 		f.asked, f.why = "", "InOut's server started again before it answered. Try again"
 		if f.start {
-			f.why = "InOut's server started again meanwhile, so some may have started. Look at \"Compare the goes at a job\" first"
+			f.why = "InOut's server started again meanwhile, so some may have started. Look at \"Compare the ways a job was tried\" first"
 		}
 	}
 	if p := m.goesUp(); p != nil {

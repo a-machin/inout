@@ -98,12 +98,12 @@ var projectOnly = []Setting{
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
 		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project a repo gets when you add a main agent to it, the repo's heading is coloured instead.",
 		Find:  "mark label tag"},
-	{Name: "weekBudget", Label: "Stop at a share of the week", Kind: Number, Max: 100, Step: 5, Unit: "% of the week", Zero: "no budget", Applies: Now, def: 0,
-		About: "Once this much of your weekly Claude usage is gone, this project's sessions stop. The figure is for your whole account, whichever project used it.",
-		Find:  "usage budget limit weekly tokens cost spend cap"},
-	{Name: "weekBudgetStop", Label: "How it stops", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
-		About: "Finishing up first has each session finish its step, commit and leave a file a new one can carry on from, starting 2% before. At once pauses each where it is, with nothing committed.",
-		Find:  "usage budget graceful pause wrap up"},
+	{Name: "weekBudget", Label: "Stop project at % of account usage", Kind: Number, Max: 100, Step: 5, Unit: "%", Zero: "never", Applies: Now, def: 0,
+		About: "This project's usage budget: once this much of your weekly Claude usage is gone, its sessions stop. It counts your whole account's usage, not only this project's.",
+		Find:  "usage budget limit share of the week weekly tokens cost spend cap"},
+	{Name: "weekBudgetStop", Label: "How to stop at that usage", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
+		About: "Finish up first: from 2% before, each session finishes its step, commits and leaves a file to carry on from. At once: each is paused where it is, with nothing committed.",
+		Find:  "how it stops usage budget graceful pause wrap up"},
 }
 
 // ProjectList is every setting a project can have, in the order its page

@@ -715,11 +715,11 @@ func (s *Server) reopened(got Reopened) {
 	}
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
-	if m := pf.marks[got.Was]; m != nil {
-		pf.marks[got.Tab.Record.ID] = m
-		delete(pf.marks, got.Was)
-		pf.save()
-	}
+	m := pf.marksOf(got.Was)
+	m.Was = append(m.Was, got.Was)
+	pf.marks[got.Tab.Record.ID] = m
+	delete(pf.marks, got.Was)
+	pf.save()
 }
 
 // tildePath is path with home written as ~.

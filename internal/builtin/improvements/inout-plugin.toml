@@ -1,13 +1,13 @@
 schema = 1
 id = "improvements"
-name = "Improvements"
+name = "Weekly suggestions"
 version = "0.1.0"
 description = "Shows the weekly suggestions for Claude's instructions, to accept or reject. They're turned on under Setup"
 api = 1
 
 [[spaces]]
 id = "improvements.tab"
-title = "Improvements"
+title = "Weekly suggestions"
 icon = "±"
 kind = "tab"
 scope = "global"

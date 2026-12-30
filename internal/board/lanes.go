@@ -74,7 +74,7 @@ func (b *Board) MoveTo(to *Board, id, project, column, mover string, may func(Ca
 		return Card{}, errors.New("the card is on that board already")
 	}
 	if column != "" && !validColumn(column) {
-		return Card{}, fmt.Errorf("unknown column %q", column)
+		return Card{}, UnknownColumn(column)
 	}
 	first, second := b, to // always in one order, so two moves can't wait for each other
 	if second.path < first.path {

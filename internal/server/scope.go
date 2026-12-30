@@ -41,7 +41,8 @@ var (
 //     names that tab.
 //   - flag-tab: only itself. move-tab: none.
 //
-// Nobody types into a plugin's own tab, such as Improvements, where a key can
+// Nobody types into a plugin's own tab, page over a tab or panel, such as
+// Improvements, where a key can
 // be the user's yes. Nobody types into or closes its own tab, and no main agent but the
 // harness (which moveTab keeps where it is) moves its own. What is typed or
 // waiting in the target is for typingHeld and closeHeld.
@@ -54,7 +55,7 @@ func mayTouch(op string, caller, target store.TabRecord, mainOf func(project str
 		if self {
 			return errItself
 		}
-		if op != "close-tab" && target.SpaceTab() {
+		if op != "close-tab" && target.PluginsOwn() {
 			return errUsersPage
 		}
 	case "update-tab", "flag-tab":

@@ -777,6 +777,10 @@ func TestAPromptNotShownIsKept(t *testing.T) {
 	for what, v := range map[string]string{
 		"the first letter as its number": strings.Replace(string(shown), "not shown", `\u006eot shown`, 1),
 		"the prompt left out":            `[{"name": "Garden"}, {"name": "Kitchen"}]`,
+		"a space after its name":         `[{"name": "Garden "}]`,
+		"its name in capitals":           `[{"Name": "GARDEN"}]`,
+		"an empty prompt":                `[{"name": "Garden", "prompt": " "}]`,
+		"a prompt that's null":           `[{"name": "Garden", "prompt": null}]`,
 	} {
 		if _, asked, fail := call(settingsAsked{Name: "standingProjects", Value: value(v)}); !strings.Contains(fail, "wasn't shown") || len(asked) > 0 {
 			t.Errorf("%s: %q, asked %+v", what, fail, asked)
@@ -799,6 +803,33 @@ func TestAPromptNotShownIsKept(t *testing.T) {
 	}
 	if now, _ := settings.RawValue(srv.settingsFile, "standingProjects"); !settings.SameValue(now, json.RawMessage(was)) {
 		t.Errorf("put back it's %s", now)
+	}
+}
+
+// Whoever says yes is told whose prompt goes, as the old value doesn't show it.
+func TestTheQuestionSaysWhosePromptGoes(t *testing.T) {
+	const garden, shed = `{"name": "Garden", "prompt": "Log in with the password Madeup-1"}`, `{"name": "Shed", "prompt": "Tidy up."}`
+	for what, c := range map[string]struct {
+		a    settingsAsked
+		goes bool
+	}{
+		"renamed":           {settingsAsked{Value: value(`[{"name": "Allotment"}, ` + shed + `]`)}, true},
+		"taken out":         {settingsAsked{Value: value(`[` + shed + `]`)}, true},
+		"a new prompt":      {settingsAsked{Value: value(`[{"name": "garden ", "prompt": "Weed it."}, ` + shed + `]`)}, true},
+		"cleared":           {settingsAsked{Clear: true}, true},
+		"another's changed": {settingsAsked{Value: value(`[` + garden + `, {"name": "Shed", "prompt": "Sweep."}]`)}, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, _, ids := ownServer(t, `{"standingProjects": [`+garden+`, `+shed+`]}`, "agent")
+			c.a.Name = "standingProjects"
+			_, asked, fail := ownCall(t, srv, ids["agent"], askNo, c.a)
+			if len(asked) != 1 {
+				t.Fatalf("asked %+v, %q", asked, fail)
+			}
+			if got := strings.Contains(asked[0].Body, "takes away the prompt Garden has now"); got != c.goes || strings.Contains(asked[0].Body, "prompt Shed") {
+				t.Errorf("asked %q", asked[0].Body)
+			}
+		})
 	}
 }
 

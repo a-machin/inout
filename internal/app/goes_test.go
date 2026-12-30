@@ -70,7 +70,7 @@ func TestGoesPageOnlyWithASet(t *testing.T) {
 	h := col1Window(t, overviewProjects, goTabs(), "o")
 	label := func() string {
 		h.press("ctrl+alt+p")
-		typeText(h, "compare the goes")
+		typeText(h, "compare the ways")
 		defer h.press("esc", "esc")
 		for _, it := range h.m.paletteResults() {
 			if it.action == keys.CompareGoes {
@@ -83,7 +83,7 @@ func TestGoesPageOnlyWithASet(t *testing.T) {
 		t.Errorf("with no set the palette has %q", got)
 	}
 	h.server(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Sets: []protocol.GoSet{filterSet()}}})
-	if got := label(); got != "Compare the goes at a job · Recipe filter" {
+	if got := label(); got != "Compare the ways a job was tried · Recipe filter" {
 		t.Errorf("with one it has %q", got)
 	}
 }

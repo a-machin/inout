@@ -314,14 +314,15 @@ func (s *Server) usersShell(id string, pid int) bool {
 		return false // it has closed, or isn't back yet after a restart
 	}
 	r := tab.Record
-	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
+	return (r.Kind == "shell" || r.Kind == "command") && !r.PluginsOwn() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
 }
 
 // runners are what a script is often run with, so they say nothing of what it is.
 var runners = []string{"sh", "bash", "node", "bun", "deno", "npx", "bunx", "python", "python3", "uv", "uvx", "ruby", "env"}
 
 // underAnAgent is whether an agent InOut knows of runs process pid in tab, for
-// one that hasn't said what it's doing.
+// one that hasn't said what it's doing. One whose parent has ended may be an
+// agent's as well, as nothing says what started it.
 func underAnAgent(pid int, tab *Tab) bool {
 	if tab.Term == nil {
 		return false
@@ -334,7 +335,8 @@ func underAnAgent(pid int, tab *Tab) bool {
 			programs = append(programs, d.Program())
 		}
 	}
-	for top := tab.Term.ProgramPID(); pid > 1; pid = proc.Parent(pid) {
+	top, there := tab.Term.ProgramPID(), proc.Session(pid)
+	for ; pid > 1; pid = proc.Parent(pid) {
 		args := proc.Args(pid)
 		if len(args) > 1 && slices.Contains(runners, filepath.Base(args[0])) {
 			args = args[1:] // "node /usr/bin/codex"
@@ -343,10 +345,12 @@ func underAnAgent(pid int, tab *Tab) bool {
 			return true
 		}
 		if pid == top {
-			break
+			return false
 		}
 	}
-	return false
+	// Not from the tab's program by its parents: in its terminal all the same,
+	// or in another, as in tmux, which the user has said is in this tab.
+	return there > 0 && there == proc.Session(top)
 }
 
 // inOutsOwn is whether dir is a folder this InOut keeps its files or its

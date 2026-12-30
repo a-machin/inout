@@ -13,6 +13,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -159,5 +160,64 @@ func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
 	})
 	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
 		t.Error("what an agent runs is the user's own")
+	}
+}
+
+// A plugin's program isn't the user, in a page of its own, one over a tab or a
+// panel, and no agent types in one.
+func TestAPluginsPageIsntTheUsersShell(t *testing.T) {
+	srv, ts, ids, _, _ := askServer(t)
+	dir := t.TempDir()
+	sp := plugin.Space{ID: "page", Title: "Page", Command: []string{"sleep", "60"}}
+	over, err := ts.OpenSpace(ids["agent"], "fake", dir, sp, nil)
+	must(t, err)
+	own, err := ts.OpenSpaceTab("", "fake", dir, sp, nil)
+	must(t, err)
+	panel, err := ts.OpenPanel("fake/side", dir, []string{"sleep", "60"}, nil, "Side")
+	must(t, err)
+	shell, err := ts.Open("", Opening{Kind: "shell", Cwd: dir})
+	must(t, err)
+	harness, _ := ts.listedRecord(ids["harness"])
+	for what, c := range map[string]struct {
+		tab  *Tab
+		user bool
+	}{"over a tab": {over, false}, "a page of its own": {own, false}, "a panel": {panel, false}, "the user's shell": {shell, true}} {
+		r, pid := c.tab.Record, c.tab.Term.ProgramPID()
+		if got := srv.usersOwn(pid, r.ID, []string{paths.ConfigDir()}); got != c.user {
+			t.Errorf("%s: usersOwn %v", what, got)
+		}
+		if got := srv.seesEveryClosed(r, pid); got != c.user {
+			t.Errorf("%s: seesEveryClosed %v", what, got)
+		}
+		if err := mayTouch("send-tab", harness, r, srv.mainOf); (err == nil) != c.user {
+			t.Errorf("%s: typing in it: %v", what, err)
+		}
+	}
+}
+
+// A program an agent started and that outlived what started it is still in the
+// tab's terminal, and nothing says the user ran it.
+func TestAProgramLeftBehindIsntTheUser(t *testing.T) {
+	srv, ts, _, _, _ := askServer(t)
+	tab, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	at := filepath.Join(t.TempDir(), "pid")
+	srv.typeInto(tab.Record.ID, "/bin/sh -c 'sleep 60 & echo $! > "+at+"'", true)
+	srv.holdInput(tab.Record.ID)() // once it has been typed
+	srv.tabs.sent(tab.Record.ID, false) // as if the user had typed it
+	var pid int
+	eventually(t, busy, "it's left behind", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0 && proc.Parent(pid) == 1
+	})
+	if srv.tabOf(pid) != tab.Record.ID {
+		t.Fatal("it isn't in the tab")
+	}
+	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
+		t.Error("it's taken for the user's own")
+	}
+	if !srv.usersOwn(tab.Term.ProgramPID(), tab.Record.ID, []string{paths.ConfigDir()}) {
+		t.Error("the user's own shell isn't theirs")
 	}
 }

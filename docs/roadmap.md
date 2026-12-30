@@ -42,7 +42,7 @@ Built since, and not in any stage below:
 - Moving your settings, themes, agents and roles to another computer as one file (`inout config`).
 - A log of InOut's slow moments, and what they're put down to (`inout perf`).
 - Claude sessions going to sleep once they have been idle for the hours you set, and waking when you go back to them. It is off until you set it.
-- InOut asks in its own window before a plugin is installed or the weekly improvements are applied, so an agent can't say yes for you.
+- InOut asks in its own window before a plugin is installed or the weekly suggestions are applied, so an agent can't say yes for you.
 
 Still to do:
 

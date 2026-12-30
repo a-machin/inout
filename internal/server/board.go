@@ -254,7 +254,7 @@ func (s *Server) registerBoardCalls() {
 			return nil, err
 		}
 		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
-			return nil, fmt.Errorf("unknown column %q", col)
+			return nil, board.UnknownColumn(col)
 		}
 		if a.Deleted {
 			if a.Repo || a.Archived {
@@ -430,7 +430,8 @@ func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 }
 
 // finished reports whether r's Claude has nothing under way: its turn is
-// over, or A has just cleared it, which leaves it with no state. The clear
+// over, or A has just cleared it, which leaves it with no state, or it hasn't
+// been used since it was started again (Rested). The clear
 // counts only for the process it was in: another Claude's start can be in
 // the record a moment before claudeCleared is told of it.
 func finished(r store.TabRecord, f wakeFacts) bool {
@@ -438,7 +439,7 @@ func finished(r store.TabRecord, f wakeFacts) bool {
 	case claude.Done, claude.Working:
 		return r.Claude.TurnOver()
 	case "":
-		return r.Claude != nil && r.Claude.PID != 0 && r.Claude.PID == f.Cleared.pid
+		return r.Claude != nil && r.Claude.PID != 0 && (r.Claude.PID == f.Cleared.pid || r.Claude.TurnOver())
 	}
 	return false
 }
@@ -454,6 +455,10 @@ func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
 		return r.Claude.Since
 	case claude.Working:
 		return r.Claude.TurnEnded
+	case "":
+		if r.Claude != nil && r.Claude.TurnOver() {
+			return r.Claude.Rested
+		}
 	}
 	return f.Cleared.at
 }
