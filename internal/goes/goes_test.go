@@ -129,7 +129,7 @@ func TestRunRefusesWhatCouldEnterOrHide(t *testing.T) {
 		"make demo\rrm -r .", "make demo\x1b[201~\rls", "\x1b[201~", "make\x9b201~demo", "make\x00demo", "make demo\x03", "make demo\x04", "make\tdemo", "make\x7f\x7f",
 		"make\u0085demo", "make\u2028demo", "make\u2029demo", "make\vdemo", "make\fdemo",
 		"make\u200bdemo", "make\u202edemo", "make\u00a0demo", "make\u3164demo", "make\u2800demo", "make\ufe0fdemo", "make\U000e0101demo", "make\u115fdemo", "make\uffa0demo", "make\u034fdemo", "make\u0301demo",
-		"make\ufeffdemo", "!terraform", "make !!", "echo \"a!b\"", "^old^new", "open caf\u00e9.html", "m\u0430ke demo", "make \U0001d159 demo", "make \U00013441 demo", "make \u05d0 demo", "make\U000e0041demo", "make \xff demo",
+		"make\ufeffdemo", "!terraform", "make !!", "echo \"a!b\"", "^old^new", "make demo # then ; rm x", "#make", "true;#x", "r", "r make", "true; r", "$(fc -ln -1)", "fc -s", "builtin fc -s", "open caf\u00e9.html", "m\u0430ke demo", "make \U0001d159 demo", "make \U00013441 demo", "make \u05d0 demo", "make\U000e0041demo", "make \xff demo",
 	} {
 		reply := "It floats.\nRun: " + c
 		if run, rest := Run(reply); run != "" || !strings.HasPrefix(rest, "It floats.") {
@@ -139,7 +139,12 @@ func TestRunRefusesWhatCouldEnterOrHide(t *testing.T) {
 			t.Errorf("%q can be typed", c)
 		}
 	}
-	for _, c := range []string{"make demo\nls", ""} {
+	for _, c := range []string{"make -r demo", "ls r.txt dir/r", "open http://localhost:3000/#/list", "a^b", "sh ./fc.sh", `demo "a  b" && ls | wc -l`} {
+		if !Typable(c) {
+			t.Errorf("%q can't be typed", c)
+		}
+	}
+	for _, c := range []string{"make demo\nls", "", " ^a^b", " make demo", "make demo "} {
 		if Typable(c) {
 			t.Errorf("%q can be typed", c)
 		}

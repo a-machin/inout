@@ -1126,7 +1126,12 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 			return
 		}
 		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
-			return // pressed before they can have read what was typed for them
+			// Pressed before they can have read what was typed for them. The wait
+			// starts again, or a held enter, or a line still being typed, would
+			// outlast it.
+			in.quiet = typed.Add(readWait)
+			c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "That key did nothing, as this command has only just been typed for you. Read it first, then press enter"})
+			return
 		}
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)

@@ -257,16 +257,21 @@ func Run(reply string) (command, rest string) {
 	return "", strings.TrimSpace(reply)
 }
 
+// misread is what makes a shell run something else than a line reads as: a !, or
+// a ^ in front, takes a line from its history, and so do fc and zsh's r, and
+// what's after a # is a comment to the reader and in a script, but not at zsh's
+// prompt.
+var misread = regexp.MustCompile("!|^\\^|(^|[\\s;&|(){}`])#|(^|[^\\w./=:@%+-])(r|fc)($|[^\\w./=:@%+-])")
+
 // Typable reports whether command can be shown and typed in a shell as it is.
 // A session wrote it, so what the user reads has to be what their enter runs.
 // Only the characters of a plain keyboard are let through, which leaves out all
 // that could enter it, act on the terminal, or draw as nothing or as something
-// else. With a ! in it, or a ^ in front, a shell runs something from its history
-// instead.
+// else, and nothing that's misread. What a program it names then does isn't
+// looked at.
 func Typable(command string) bool {
-	return command != "" && len(command) <= maxRun && command[0] != '^' && !strings.ContainsFunc(command, func(r rune) bool {
-		return r < ' ' || r > '~' || r == '!'
-	})
+	return command != "" && len(command) <= maxRun && command == strings.TrimSpace(command) &&
+		!strings.ContainsFunc(command, func(r rune) bool { return r < ' ' || r > '~' }) && !misread.MatchString(command)
 }
 
 // fenceOf is the run of ` or ~ that line opens a code block with, "" for none.

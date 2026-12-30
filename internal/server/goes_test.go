@@ -581,6 +581,15 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
 	}
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "\r"})
+	c.next("that it did nothing", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "did nothing")
+	})
+	// Held, or at the end of a line they were still typing, it outlasts the wait.
+	for range 2 * readWait / (50 * time.Millisecond) {
+		time.Sleep(50 * time.Millisecond)
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'g', Text: "g"}})
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	}
 	time.Sleep(readWait + 200*time.Millisecond)
 	if there(filepath.Join(dir, "made")) {
 		t.Fatal("an enter as it was typed ran it")
@@ -605,7 +614,8 @@ func TestAnEnterBeforeAGosCommandKeepsItOut(t *testing.T) {
 // A go's folder that has become a link to another gets no shell, and no command
 // if that happens while the shell starts.
 func TestNoShellForAGoWhoseFolderIsALink(t *testing.T) {
-	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\n")
+	// The shell is in the folder the link goes to, so only the link gives it away.
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\ncd ~/recipes\n")
 	other := filepath.Join(filepath.Dir(dir), "recipes")
 	must(t, os.Mkdir(other, 0o700))
 	id := open("touch made").Record.ID

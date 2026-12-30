@@ -707,9 +707,9 @@ func lastReply(r conversation.Reader, path string) (text string, last bool, err 
 // can shorten it.
 var promptWait = 5 * time.Second
 
-// readWait is how long after a command is typed for the user their keys in that
-// shell do nothing, so an enter already on its way can't run what they haven't
-// seen.
+// readWait is how long the user has to leave the keys alone after a command is
+// typed for them before their keys work in that shell, so an enter already on
+// its way can't run what they haven't seen.
 const readWait = 500 * time.Millisecond
 
 // shellReady reports whether t's program is a shell waiting at its prompt, and
@@ -730,7 +730,7 @@ func shellReady(t *Tab) bool {
 func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 	s := c.srv
 	if !goes.Typable(command) {
-		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as only plain characters are, and no !"})
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as a shell could run something else than it reads as"})
 		return
 	}
 	not := func(why string) {
