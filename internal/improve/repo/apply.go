@@ -358,7 +358,7 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	if len(written) == 0 {
 		return nil
 	}
-	message := fmt.Sprintf("Weekly improvements %s: accepted %d of %d", d.ID, len(a.Accepted), d.total())
+	message := fmt.Sprintf("Weekly suggestions %s: accepted %d of %d", d.ID, len(a.Accepted), d.total())
 	a.Commit, err = r.commitFiles(ctx, parent, written, message)
 	if err != nil {
 		// The next Commit picks the files up as a hand edit.

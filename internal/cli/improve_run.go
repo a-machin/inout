@@ -26,7 +26,7 @@ var improveRunFlags = []flagDoc{
 }
 
 var improveRunUsage = usage{
-	what: "Has the running InOut start this week's improvement run now, and prints its id: it reads the week's Claude transcripts and starts a session " +
+	what: "Has the running InOut start this week's suggestions run now, and prints its id: it reads the week's Claude transcripts and starts a session " +
 		"that proposes changes to your instruction files. InOut does this by itself once a week (improvements.day and improvements.time in settings.json).",
 	forms:    []string{"inout improve run " + synopsis(improveRunFlags)},
 	flags:    improveRunFlags,
@@ -89,7 +89,7 @@ func improveReady(ctx context.Context, args []string, stdout, stderr io.Writer) 
 var improveStatusFlags = []flagDoc{{"--json", "", "Print it as JSON"}}
 
 var improveStatusUsage = usage{
-	what:     "Says how the latest improvement run is getting on, and when the next is due.",
+	what:     "Says how the latest weekly suggestions run is getting on, and when the next is due.",
 	forms:    []string{"inout improve status " + synopsis(improveStatusFlags)},
 	flags:    improveStatusFlags,
 	examples: []string{"inout improve status"},

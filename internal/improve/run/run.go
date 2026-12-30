@@ -25,7 +25,11 @@ import (
 )
 
 // ProjectName is the project every run's session is in.
-const ProjectName = "Weekly improvements"
+const ProjectName = "Weekly suggestions"
+
+// OldProjectName is what InOut called that project before. One that still has
+// it is found by it and given the new name.
+const OldProjectName = "Weekly improvements"
 
 const (
 	// quietLimit is how long a session can do nothing before its run fails.
@@ -272,7 +276,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		tab = r.Look(run.Session.Tab)
 	}
 	if old := run.Session.Tab; tab.Open && tab.ID != "" && tab.ID != old {
-		// Kept in run.json, where the Improvements tab finds its session.
+		// Kept in run.json, where the Weekly suggestions tab finds its session.
 		err := improve.UpdateRun(ctx, run.ID, func(now *improve.Run) error {
 			if now.Session.Tab == old {
 				now.Session.Tab = tab.ID
@@ -416,7 +420,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	return nil
 }
 
-// openKey is the key that opens the Improvements page, as the settings have
+// openKey is the key that opens the Weekly suggestions page, as the settings have
 // it, or where to find it when it has none.
 func openKey(set settings.Settings) string {
 	return cmp.Or(keys.CommandKey(set, "improvements.show", "I"), "Weekly suggestions in the palette")
@@ -595,7 +599,7 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 
 // prompt is a session's first message. How to work is in the improver role.
 func prompt(id, dir string) string {
-	return fmt.Sprintf("This is weekly improvement run %s. Its folder is %s: read digest.md there, propose changes in tree/, "+
+	return fmt.Sprintf("This is weekly suggestions run %s. Its folder is %s: read digest.md there, propose changes in tree/, "+
 		"write summary.md, and finish with `inout improve ready %s`. Ash isn't watching, so don't stop to ask.", id, dir, id)
 }
 

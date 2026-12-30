@@ -1,6 +1,6 @@
 package server
 
-// This file runs the weekly improvements: it commits hand edits to the
+// This file runs the weekly suggestions: it commits hand edits to the
 // user's instruction files every few minutes, and gives the weekly run
 // (internal/improve/run) its session, its notifications and its clock.
 
@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // improverRole is the role a weekly run's session starts in.
@@ -33,7 +34,7 @@ const improverRole = "improver"
 var commitEvery = 5 * time.Minute
 
 // improveAfter is how long after the server starts it first looks at the
-// weekly improvements and the hand edits: nobody waits for either, and the
+// weekly suggestions and the hand edits: nobody waits for either, and the
 // tabs are coming back.
 var improveAfter = time.Minute
 
@@ -42,8 +43,9 @@ var improveAfter = time.Minute
 // lock from then on.
 func (s *Server) startImprove() {
 	runner := s.registerImprove()
+	s.renameWeekly()
 	if why := othersFiles(); why != nil {
-		log.Printf("server: no weekly improvements: %v", why)
+		log.Printf("server: no weekly suggestions: %v", why)
 		return
 	}
 	ctx := s.untilClosed()
@@ -167,7 +169,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 	return runner
 }
 
-// tellImprove tells the user something about the improvements, on the desktop
+// tellImprove tells the user something about the suggestions, on the desktop
 // too when that's on and it isn't quiet time.
 func (s *Server) tellImprove(text string) {
 	s.toast(text)
@@ -262,10 +264,8 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	if err != nil {
 		return improve.Session{}, err
 	}
-	p, ok := s.work.Get(weekly.Project())
-	if !ok {
-		p, ok = s.work.FindByName(weekly.ProjectName)
-	}
+	s.renameWeekly()
+	p, ok := s.weeklyProject()
 	if !ok {
 		p, err = s.work.Create(weekly.ProjectName, "", s.clock())
 	} else if p.Archived {
@@ -279,6 +279,41 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 		return improve.Session{}, err
 	}
 	return improve.Session{Tab: tab.Record.ID, Project: p.ID, Key: o.Key}, nil
+}
+
+// weeklyProject is the project the weekly runs' sessions go in, if there's one:
+// by the id the runs keep, as the user may have renamed it, then by its name,
+// the one it had before included.
+func (s *Server) weeklyProject() (work.Project, bool) {
+	p, ok := s.work.Get(weekly.Project())
+	for _, name := range []string{weekly.ProjectName, weekly.OldProjectName} {
+		if !ok {
+			p, ok = s.work.FindByName(name)
+		}
+	}
+	return p, ok
+}
+
+// renameWeekly gives that project its name of now when it still has exactly the
+// one InOut gave it before. One the user renamed is left alone, and so is one
+// their standingProjects has by the old name: the next start would make another
+// by it.
+func (s *Server) renameWeekly() {
+	if s.work == nil {
+		return
+	}
+	p, ok := s.weeklyProject()
+	if !ok || p.Name != weekly.OldProjectName {
+		return
+	}
+	if _, standing := s.standingEntry(p.Name); standing {
+		return
+	}
+	if err := s.work.Rename(p.ID, weekly.ProjectName); err != nil {
+		log.Printf("server: %q keeps its name: %v", p.Name, err)
+		return
+	}
+	s.resendTabs()
 }
 
 // lookImprover is what the session in tab id is doing, in the tab it has now

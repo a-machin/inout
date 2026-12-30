@@ -123,6 +123,9 @@ func (m *Model) drawFloatRow(r floatRow, showing bool, w int) string {
 		count = " " + strconv.Itoa(r.Count)
 	}
 	room := w - ansi.StringWidth(left+" "+count+right)
+	if r.Hint != "" && ansi.StringWidth(title) == room+1 { // "Weekly suggestions": the cell after its key makes it whole
+		right, room = muted.Render(" "+r.Hint), room+1
+	}
 	left = fitStyled(left+text.Render(" "+ansi.Truncate(title, room, "…")+count), w-ansi.StringWidth(right), base)
 	return fitStyled(left+right, w, base)
 }

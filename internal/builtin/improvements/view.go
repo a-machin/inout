@@ -340,7 +340,7 @@ func (m *Model) title(r *Run) string {
 		parts = append(parts, "all decided")
 	}
 	right := strings.Join(parts, " · ") + " "
-	name, date := " Weekly improvements "+clean(r.ID), ""
+	name, date := " Weekly suggestions "+clean(r.ID), ""
 	if r.Finished != "" {
 		date = " · ready " + whenOf(r.Finished)
 	}

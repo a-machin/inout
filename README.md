@@ -204,7 +204,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `,` | Settings: change `settings.json` from inside InOut |
 | `d` | Leave InOut running, close the window (tabs carry on) |
 | `Q` | Stop InOut and every tab (asks first) |
-| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
+| `I` | Weekly suggestions: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Project
 
@@ -652,7 +652,7 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 ## The project float and the global float
 
-There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Improvements and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. The prefix then `\` and the prefix then `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
+There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Weekly suggestions and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. The prefix then `\` and the prefix then `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
 The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. One with something that needs you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
 
@@ -1248,7 +1248,7 @@ When two colours are hard to tell apart, or one can't be read, the list of colou
 |---|---|
 | `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
 
-**When it applies.** At once, when you pick it or save `settings.json`. Everything that's open follows without a restart, with what you're typing left as it is: other windows, the forum, board, notes and improvements, and plugins that ask to be told. A plugin's panel that doesn't ask keeps its colours until it next starts. A change to the theme's own file, or to one it extends, applies within a few seconds of saving it. `dark` leaves your terminal's own background and every other theme paints its own.
+**When it applies.** At once, when you pick it or save `settings.json`. Everything that's open follows without a restart, with what you're typing left as it is: other windows, the forum, board, notes and weekly suggestions, and plugins that ask to be told. A plugin's panel that doesn't ask keeps its colours until it next starts. A change to the theme's own file, or to one it extends, applies within a few seconds of saving it. `dark` leaves your terminal's own background and every other theme paints its own.
 
 **One for light and one for dark.** `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`. InOut then shows the one that matches the computer, and changes over when it does, at once or within a minute. That's macOS's light and dark mode, or on Linux what the desktop says (GNOME, KDE and others with a settings portal). Where nothing says, it's the dark one, or the one like the theme you had when you made the pair.
 
@@ -1307,8 +1307,8 @@ What each setting does, by its name in `settings.json`:
 - **`archiveAfterHours`**: how many hours a project has to be finished and quiet before it archives itself, up to 720. 0 is never. Its tabs stay open, hidden with it, and `u` in Archived brings it back. A repo's own project and standing projects never archive themselves.
 - **`harness.freshAfterMinutes`**: how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440. 0 starts it fresh every time it's opened while idle.
 - **`contextWindows`**: a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`. A model not listed gets 200k, or 1M for a 1M-context model.
-- **`improvements.enabled`**: whether InOut starts a run each week that suggests changes to your instruction files. With it off, `inout improve run --force` still starts one. It's also off after a start while `settings.json` can't be read, or while this setting itself has a mistake in it.
-- **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Improvements page and `inout improve status` say what it is rather than when the next run is.
+- **`improvements.enabled`**: whether InOut starts a run each week that suggests changes to your instruction files. With it off, `inout improve run --force` still starts one. It's also off after a start while `settings.json` can't be read, or while this setting itself has a mistake in it. A run's session is in the Weekly suggestions project. InOut called that one Weekly improvements before, and renames it as it starts, unless you've renamed it yourself or have it in `standingProjects`.
+- **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Weekly suggestions page and `inout improve status` say what it is rather than when the next run is.
 - **`improvements.excerpts`**: whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read. Off, as it is until you switch it on, the digest has only counts and labels.
 - **`autoUpdate`**: whether a released build updates itself. `inout update` works either way.
 
