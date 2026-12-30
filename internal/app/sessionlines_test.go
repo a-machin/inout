@@ -575,8 +575,8 @@ func everythingOn() sessionFacts {
 }
 
 // With everything on at once, in a block of any height, nothing the block has
-// without those lines and matters more is pushed out: what the session asks,
-// what it's doing and how full its context is.
+// without those lines and matters more is pushed out: what the session asks
+// and how full its context is, and unless it's short what it's doing.
 func TestTheBlockWithEverythingOn(t *testing.T) {
 	const ask = "Drop the old box, or keep it beside the new one until everybody has moved over?"
 	draw := func(f sessionFacts, h int) string {
@@ -600,7 +600,13 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 			if n := strings.Count(got, "\n") + 1; n > h {
 				t.Errorf("%s, %d rows in %d:\n%s", name, n, h, got)
 			}
-			for _, word := range append(strings.Fields(ask), "Now:", "Context 38%") {
+			keeps := []string{"Context 38%"}
+			if name != "nothing asked" {
+				keeps = append(keeps, strings.Fields(ask)...)
+			} else if h >= sameRoom {
+				keeps = append(keeps, "Now:")
+			}
+			for _, word := range keeps {
 				if strings.Contains(without, word) && !strings.Contains(got, word) {
 					t.Errorf("%s, in %d rows, lost %q:\n%s\n-- without:\n%s", name, h, word, got, without)
 					break

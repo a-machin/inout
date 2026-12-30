@@ -724,14 +724,16 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	pointCount := len(points)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
-	// The lines under the state line have the room that's left once a row each of
-	// the summary, Now, the plan and the notes' count have theirs, and all of
-	// what it asks.
-	least := len(head) + min(len(summary), 1) + min(len(doing), 1) + len(plan) + len(countRow()) + len(tail)
+	// The lines under the state line take more than a row each only once a row
+	// each of the summary, Now, the plan and the notes' count have theirs. A row
+	// each they have before those, but never before all of what it asks.
+	roomy := h - len(head) - len(tail) - min(len(summary), 1) - min(len(doing), 1) - len(plan) - len(countRow())
+	tight := h - len(head) - len(tail) - 1
 	if asks {
-		least += max(len(doing)-1, 0)
+		roomy -= max(len(doing)-1, 0)
+		tight = roomy
 	}
-	head = append(head, shareRows(under, h-least)...)
+	head = append(head, shareRows(under, roomy, tight)...)
 
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
@@ -801,19 +803,19 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	return cutTo(fit(append(slices.Clone(head), tail...)), h)
 }
 
-// shareRows is groups one after another in at most room rows. When they're too
-// many each goes down to its first row, the last group first, and then goes
-// altogether, the last first again.
-func shareRows(groups [][]styledLine, room int) []styledLine {
+// shareRows is groups one after another. When they take more than roomy rows
+// each goes down to its first, the last group first, and when that's still more
+// than tight they go altogether, the last first again.
+func shareRows(groups [][]styledLine, roomy, tight int) []styledLine {
 	groups = slices.Clone(groups)
 	total := 0
 	for _, g := range groups {
 		total += len(g)
 	}
-	for _, least := range []int{1, 0} {
-		for i := len(groups) - 1; i >= 0 && total > room; i-- {
-			if cut := len(groups[i]) - least; cut > 0 {
-				groups[i], total = groups[i][:least], total-cut
+	for _, to := range []struct{ least, room int }{{1, roomy}, {0, tight}} {
+		for i := len(groups) - 1; i >= 0 && total > to.room; i-- {
+			if cut := len(groups[i]) - to.least; cut > 0 {
+				groups[i], total = groups[i][:to.least], total-cut
 			}
 		}
 	}
