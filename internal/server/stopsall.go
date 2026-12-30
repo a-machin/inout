@@ -436,7 +436,9 @@ func (s *Server) typeResting(tab *Tab, text string, rests func(store.TabRecord) 
 		switch {
 		case tab == nil || !rests(tab.Record):
 			return errors.New("isn't stopped any more")
-		case !s.up(id) || !claudeAtPrompt(tab) || mayBeBusy(tab.Record):
+		case s.up(id) && mayBeBusy(tab.Record):
+			return errNotKnownIdle
+		case !s.up(id) || !claudeAtPrompt(tab):
 			return errNoPrompt
 		case s.wakeFactsOf(id).Draft:
 			return errHeldDraft

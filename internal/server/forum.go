@@ -291,7 +291,7 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest, pf.heldFor(tab, p.ID)) {
 			continue
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
@@ -600,6 +600,7 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 // no window holding the tab, it is woken for a post that came while it
 // worked and that no hook gave it.
 func (s *Server) stopped(tab string) {
+	s.carrySoon(tab)
 	s.sendHeld(tab)
 	if !s.heldByWindow(tab) {
 		s.wakeWaiting(tab)

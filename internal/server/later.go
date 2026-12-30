@@ -97,7 +97,7 @@ func (s *Server) wakeForHeld(project string) {
 	for _, r := range records {
 		due, newest := false, newestOnWorkstream(records, r.Key)
 		for _, p := range posts {
-			if p.From.Tab == r.ID || !pf.heldFor(r.ID, p.ID) || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || s.pastFor(r, p, newest) {
+			if p.From.Tab == r.ID || !pf.heldFor(r.ID, p.ID) || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || s.pastFor(r, p, newest, true) {
 				continue
 			}
 			if !s.heldStill(r, p) {

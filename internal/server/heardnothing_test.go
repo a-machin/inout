@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -246,6 +249,7 @@ func TestTheLooksGetFewer(t *testing.T) {
 		defer ts.mu.Unlock()
 		return ts.tabs[id].restLook
 	}
+	look() // its box has just come up, so the next look is at the next check
 	last := time.Duration(0)
 	for range 10 {
 		got := look().wait
@@ -387,4 +391,149 @@ func TestASleepingSessionWithNoStateIsWokenForAPost(t *testing.T) {
 	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking && atEmptyPrompt(srv.screen(id)) })
 	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
 	waitWoken(t, wakeText(p))
+}
+
+// backFromARestart has the session in tab started again with its hook heard,
+// and nothing known of it since.
+func backFromARestart(t *testing.T, srv *Server, ts *Tabs, tab, key string) {
+	t.Helper()
+	was := hookLimit
+	hookLimit = 0
+	t.Cleanup(func() { hookLimit = was })
+	transcript := filepath.Join(t.TempDir(), "s-"+key+".jsonl")
+	ago := time.Now().Add(-time.Hour)
+	says(t, transcript, transcriptLine("user", ago), transcriptLine("system/turn_duration", ago))
+	ts.update(tab, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s-" + key, Transcript: transcript}
+		r.ClaudeSession, r.Argv = "s-"+key, []string{"claude", "--resume", "s-" + key}
+		return true
+	})
+	hookVia(t, srv, tab, ts.Get(tab).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-" + key})
+}
+
+// The time to carry on may come before InOut has looked at the sessions it
+// started again. Each carries on once it's found at rest, and once only.
+func TestCarryOnWaitsForASessionToBeFound(t *testing.T) {
+	srv, ts, project, one, out, noon := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	carrySays(t, srv, project, "6pm", "Carrying on at 18:00")
+	backFromARestart(t, srv, ts, one, "1B1")
+	setTime(srv, noon.Add(6*time.Hour))
+	srv.checkCarry()
+	nothingTyped(t, out)
+	looks(ts)
+	wantTyped(t, out)
+	looks(ts)
+	srv.stopped(one)
+	time.Sleep(300 * time.Millisecond)
+	if typed(out) != "carry on\n" {
+		t.Errorf("typed %q", typed(out))
+	}
+	if ans := finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit"}); ans.Finish {
+		t.Error("its prompt's hook tells it to carry on as well")
+	}
+}
+
+// By hand it's the same, and InOut says so.
+func TestCarryOnByHandWaitsForASessionToBeFound(t *testing.T) {
+	srv, ts, _, one, out, _ := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	backFromARestart(t, srv, ts, one, "1B1")
+	if got := srv.finishUndo(); got != "1 session to carry on once InOut has checked for a turn under way" {
+		t.Errorf("says %q", got)
+	}
+	nothingTyped(t, out)
+	looks(ts)
+	wantTyped(t, out)
+}
+
+// Asked to stop again before then, it doesn't start.
+func TestStoppingAgainEndsACarryOnThatWaits(t *testing.T) {
+	srv, ts, _, one, out, _ := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	backFromARestart(t, srv, ts, one, "1B1")
+	srv.finishUndo()
+	srv.finishUp()
+	looks(ts)
+	if !ts.Get(one).Record.Claude.TurnOver() {
+		t.Fatal("not found at rest")
+	}
+	nothingTyped(t, out)
+}
+
+// One in a turn nobody heard start isn't typed into, however long it takes.
+func TestCarryOnIsntTypedIntoAnUnheardTurn(t *testing.T) {
+	srv, ts, _, one, out, _ := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	backFromARestart(t, srv, ts, one, "1B1")
+	says(t, ts.Get(one).Record.Claude.Transcript, transcriptLine("user", time.Now().Add(time.Minute)))
+	srv.finishUndo()
+	looks(ts)
+	srv.stopped(one)
+	nothingTyped(t, out)
+}
+
+// A person's own Claude may not be called claude, or resume as InOut's does.
+func TestAPersonsOwnClaudeIsFound(t *testing.T) {
+	srv, ts, id, _, _ := unheard(t)
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-claude"], "resume": ["--continue-from", "{session}"]}`)
+	c, err := agent.Open(paths.Agents()).Choose(agent.Levels{})
+	must(t, err)
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Agent, r.Argv = &c, []string{"my-claude", "--continue-from", "s-1B1"}
+		return true
+	})
+	looks(ts)
+	if got := ts.Get(id).Record.Claude; got.PID != 0 {
+		t.Fatalf("its process, which may be a script, is taken for its Claude: %+v", got)
+	}
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	looks(ts)
+	if !srv.mayGive(ts.Get(id)) {
+		t.Errorf("a wait's end isn't typed into %+v", ts.Get(id).Record.Claude)
+	}
+}
+
+// A cleared session is idle until a prompt InOut hears of. A server that takes
+// it over may have missed one.
+func TestAClearedSessionIsntTrustedAfterASwap(t *testing.T) {
+	srv, ts, id, _, _ := unheard(t)
+	pid := ts.Get(id).Term.ProgramPID()
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", Source: "clear", SessionID: "s-new"})
+	if !srv.mayGive(ts.Get(id)) {
+		t.Fatal("not typed into though its clearing was heard")
+	}
+	saved, err := json.Marshal(ts.Get(id).Record)
+	must(t, err)
+	var next store.TabRecord
+	must(t, json.Unmarshal(saved, &next))
+	ts.update(id, func(r *store.TabRecord) bool { *r = next; return true })
+	looks(ts)
+	if srv.mayGive(ts.Get(id)) {
+		t.Error("typed into by a server that never heard what came since")
+	}
+}
+
+// A post held for a session still wakes it once another opens beside it.
+func TestAHeldPostStillCountsBesideANewerSession(t *testing.T) {
+	srv, ts, id, _, _ := unheard(t)
+	looks(ts)
+	r := ts.Get(id).Record
+	p := work.Post{ID: "p1", At: time.Now().Unix(), Affects: []string{"1B"}}
+	for _, c := range []struct {
+		newest, held, past bool
+	}{{true, false, false}, {false, false, true}, {false, true, false}} {
+		if got := srv.pastFor(r, p, c.newest, c.held); got != c.past {
+			t.Errorf("%+v: past is %v", c, got)
+		}
+	}
+	p.Affects = []string{"all"}
+	if !srv.pastFor(r, p, true, true) {
+		t.Error("one for everyone wakes it")
+	}
 }

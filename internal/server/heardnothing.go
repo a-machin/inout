@@ -49,7 +49,9 @@ func notHeard(r store.TabRecord) bool {
 	case r.Asleep:
 		return c != nil && c.State == "" && c.Rested.IsZero()
 	case !startedAsClaude(r.Argv):
-		return false
+		// A person's own Claude. Its program may be a script that runs it, so
+		// which process it is only its hooks say.
+		return ownClaude(r) && c != nil && c.PID != 0 && c.State == "" && c.Rested.IsZero()
 	}
 	return c == nil || c.PID == 0 || c.State == "" && c.Rested.IsZero()
 }
@@ -86,6 +88,9 @@ func (ts *Tabs) findClaudes() {
 		mayRest := c.State == ""
 		if !l.r.Asleep {
 			pid := l.o.program
+			if !startedAsClaude(l.r.Argv) {
+				pid = c.PID
+			}
 			if c.PID != 0 && c.PID != pid || !l.o.startedIn(pid) {
 				continue
 			}
@@ -96,7 +101,7 @@ func (ts *Tabs) findClaudes() {
 			if open && l.last.open && l.last.pid == pid {
 				c.PID = pid
 			}
-			mayRest = mayRest && l.r.SwitchedPID != pid && startedOn(l.r.Argv, c.ID)
+			mayRest = mayRest && l.r.SwitchedPID != pid && startsOn(l.r, c.ID)
 			now = restLook{pid: pid, open: open, empty: mayRest && c.PID != 0 && atRest(plainScreen(l.tm))}
 		}
 		if l.last.pid == now.pid {
@@ -151,10 +156,16 @@ func (ts *Tabs) findClaudes() {
 
 // mayBeBusy reports whether r's Claude has no state and InOut can't tell that
 // it's idle: its hooks may have been lost, and its box is open while it works.
-// One that's asleep, was found at rest or was just cleared is known to be.
+// One that's asleep or was found at rest is known to be, and so is one that this
+// server heard move to another conversation, whose next prompt it hears of too.
 func mayBeBusy(r store.TabRecord) bool {
 	c := r.Claude
-	return r.Kind == "claude" && c != nil && c.State == "" && c.Rested.IsZero() && !r.Asleep && (c.PID == 0 || r.SwitchedPID != c.PID)
+	return r.Kind == "claude" && c != nil && c.State == "" && c.Rested.IsZero() && !r.Asleep && (c.PID == 0 || r.SwitchedHere != c.PID)
+}
+
+// startsOn is startedOn for r's command, which may be a person's own Claude's.
+func startsOn(r store.TabRecord, session string) bool {
+	return startedOn(r.Argv, session) || ownClaude(r) && r.Agent.Agent.Resumes(r.Argv, session)
 }
 
 // startedOn reports whether argv starts Claude in conversation session.
@@ -169,11 +180,12 @@ func startedOn(argv []string, session string) bool {
 
 // pastFor reports whether p, not given to r yet, isn't worth a turn in it: r
 // has had none since it was started again, and p is old or for everyone. Its
-// next prompt brings it.
-func (s *Server) pastFor(r store.TabRecord, p work.Post, newest bool) bool {
+// next prompt brings it. One held for r was for it when it was made, though r
+// may not be the newest on its workstream any more.
+func (s *Server) pastFor(r store.TabRecord, p work.Post, newest, held bool) bool {
 	c := r.Claude
 	if r.Kind != "claude" || c == nil || c.State != "" || c.Rested.IsZero() {
 		return false
 	}
-	return !work.Names(p.Affects, r.Key, newest) || s.now().Sub(time.Unix(p.At, 0)) > pastAfter
+	return !work.Names(p.Affects, r.Key, newest || held) || s.now().Sub(time.Unix(p.At, 0)) > pastAfter
 }
