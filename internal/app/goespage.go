@@ -216,10 +216,12 @@ func (p *goesPage) askClose(m *Model) {
 	if len(others) == 0 {
 		return
 	}
-	var ids, working []string
+	var ids, working, asking []string
 	for _, t := range others {
 		if ids = append(ids, t.ID); t.State == "working" {
 			working = append(working, cleanWhole(t.Name))
+		} else if asksUser(t) {
+			asking = append(asking, cleanWhole(t.Name))
 		}
 	}
 	title, body, them := "Close the other session?", "Its branch and folder are kept", "it"
@@ -233,6 +235,13 @@ func (p *goesPage) askClose(m *Model) {
 		body = working[0] + " is still working, and stops. " + body
 	default:
 		body = strconv.Itoa(len(working)) + " are still working, and stop. " + body
+	}
+	switch len(asking) {
+	case 0:
+	case 1:
+		body = asking[0] + " has " + unanswered + ". " + body
+	default:
+		body = strconv.Itoa(len(asking)) + " have questions you haven't answered. " + body
 	}
 	set := x.ID
 	m.ask(title, body, "close "+them, "keep "+them+" open", func() tea.Cmd {

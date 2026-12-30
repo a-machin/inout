@@ -213,7 +213,7 @@ func (c *barCount) add(s string, span barSpan) {
 func (m *Model) barCounts(room int) barCount {
 	// How many need the user elsewhere has its room before a long name does.
 	kept := 0
-	if s := needElsewhere(m.waitingOutside()); s != "" {
+	if s := m.waitingOutside().words(); s != "" {
 		kept = ansi.StringWidth(s) + 2
 	}
 	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)

@@ -697,7 +697,11 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 		name := cleanLine(s.Name)
 		body = "The project's dev server " + name + " stops, for every session using it. \"inout dev start " + name + "\" starts it again."
 	}
-	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
+	says := append(closeWaits(tab, m.waitedFor(tab)), body)
+	if asksUser(tab) {
+		says = slices.Insert(says, 0, "It has "+unanswered+".")
+	}
+	body = strings.Join(says, " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 

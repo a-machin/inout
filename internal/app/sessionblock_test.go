@@ -497,7 +497,7 @@ func TestAskCloseText(t *testing.T) {
 		{"an open decision", "k", func(*protocol.TabInfo) {},
 			"Close 5K1 Text box?\nIt's working (2m). It has 1 open\ndecision. Claude stops; its\nrecord stays.\ny close · n keep it"},
 		{"needs you", "k", func(t *protocol.TabInfo) { t.Decorations, t.State, t.Since = nil, "needs_you", ago(5*time.Minute) },
-			"Close 5K1 Text box?\nIt needs you (5m). Claude stops;\nits record stays.\ny close · n keep it"},
+			"Close 5K1 Text box?\nIt has a question you haven't\nanswered (5m). Claude stops; its\nrecord stays.\ny close · n keep it"},
 		{"no record", "a", func(*protocol.TabInfo) {},
 			"Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep it"},
 		{"shell", "z", func(*protocol.TabInfo) {},
