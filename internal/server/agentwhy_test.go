@@ -58,7 +58,7 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 		call("a tab on "+id, "new-tab", map[string]any{"kind": "agent", "agent": id})
 	}
 	for _, id := range []string{"model", "broken"} {
-		call("a project on "+id, "project-create", map[string]any{"name": "Kitchen timer", "prompt": "Go.", "agent": id})
+		call("a project on "+id, "project-create", map[string]any{"name": "Kitchen timer", "shape": "single", "role": "builder", "prompt": "Go.", "agent": id})
 	}
 	call("agents", "agents-list", nil)
 	t.Setenv("PATH", t.TempDir())
