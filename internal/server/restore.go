@@ -71,6 +71,18 @@ func readExit(path string) error {
 	return exitedError{*got.Code}
 }
 
+// exitOf is readExit for tab rec, whose program is remembered for what it left
+// running, as it can have ended before the server knew of it.
+func (ts *Tabs) exitOf(rec store.TabRecord) error {
+	var got struct {
+		PID int `json:"pid"` // none from an older holder, or when it couldn't be run
+	}
+	if b, err := os.ReadFile(paths.HolderExit(rec.ID)); err == nil && json.Unmarshal(b, &got) == nil {
+		ts.programs.noteEnded(rec, got.PID)
+	}
+	return readExit(paths.HolderExit(rec.ID))
+}
+
 // onlyGone reports whether err says no more than that the program has
 // exited: a bare errGone or an exitedError, not one launch wrapped.
 func onlyGone(err error) bool {
@@ -572,7 +584,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	ts.forgetHints(rec.ID)
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
-		gone := readExit(exit)
+		gone := ts.exitOf(rec)
 		os.Remove(exit)
 		if rec.Replacing == "" {
 			return nil, rec, false, false, gone
@@ -1019,7 +1031,9 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
-			return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true), nil
+			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true)
+			ts.programs.note(rec, tm) // now, as its tab may close before it's listed
+			return tm, nil
 		}
 	}
 	// The holder writes its exit file before it stops answering, so a
@@ -1027,7 +1041,7 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 	// log stays until the next Start, so the reason can be read.
 	exit := paths.HolderExit(rec.ID)
 	if _, serr := os.Stat(exit); serr == nil {
-		gone := readExit(exit)
+		gone := ts.exitOf(rec)
 		os.Remove(exit)
 		if e, ok := gone.(exitedError); ok && toldToEnd(e.code) {
 			err = fmt.Errorf("%s was ended straight away (see %s): %w: %w", rec.Argv[0], paths.HolderLog(rec.ID), errCutShort, errGone)

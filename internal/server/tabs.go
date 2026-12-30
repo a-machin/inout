@@ -2086,6 +2086,7 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	if e == nil {
 		return
 	}
+	ts.programs.noteEnded(e.tab.Record, termPID(e.tab.Term))
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged

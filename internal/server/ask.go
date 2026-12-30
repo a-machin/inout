@@ -309,8 +309,13 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 		return false
 	}
 	in := s.tabOf(pid)
-	if _, left := s.leftBy(pid); in == "" && left {
-		return false // of a closed tab, where a session may have typed since it was opened
+	if in == "" {
+		if heldTab(pid) != "" {
+			return false // in a tab that's opening, closing or coming back, so nothing says whose
+		}
+		if _, left := s.leftBy(pid); left {
+			return false // of a closed tab, where a session may have typed since it was opened
+		}
 	}
 	id := cmp.Or(in, claimed)
 	if id == "" {

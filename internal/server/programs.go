@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,48 +54,81 @@ func loadPrograms() *tabPrograms {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("server: reading the tabs' programs: %v", err)
 	}
+	booted := startedAt(1) / int64(time.Second) // 0 where that can't be read
 	for _, one := range list {
-		p.kept[one.PID] = one
+		if one.Noted >= booted { // none from before that still runs, and their pids are others' now
+			p.kept[one.PID] = one
+		}
 	}
 	return p
 }
 
 // note remembers tm's program as tab r's. It writes a file.
 func (p *tabPrograms) note(r store.TabRecord, tm *term.Term) {
+	pid := termPID(tm)
+	p.keep(pid, startedAt(pid), openedByUser(r))
+}
+
+// noteEnded is note for a program that has ended, or whose tab has closed, which
+// has it remembered for longer.
+func (p *tabPrograms) noteEnded(r store.TabRecord, pid int) { p.keep(pid, 0, openedByUser(r)) }
+
+func openedByUser(r store.TabRecord) bool {
+	return (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !r.Sent && !r.PluginsOwn()
+}
+
+func termPID(tm *term.Term) int {
 	if tm == nil {
-		return
+		return 0
 	}
-	p.keep(tm.ProgramPID(), (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !r.Sent && !r.PluginsOwn())
+	return tm.ProgramPID()
 }
 
 // noteServer remembers this server, for what it starts that outlives it. One
 // started by hand shares its terminal session with the user's programs, so it isn't.
 func (p *tabPrograms) noteServer() {
 	if self := os.Getpid(); proc.Session(self) == self {
-		p.keep(self, false)
+		p.keep(self, startedAt(self), false)
 	}
 }
 
-func (p *tabPrograms) keep(pid int, own bool) {
+// keep remembers program pid, which started when it says, 0 for one that has ended.
+func (p *tabPrograms) keep(pid int, started int64, own bool) {
 	if pid <= 1 {
 		return
 	}
-	one := tabProgram{PID: pid, Started: startedAt(pid), Own: own, Noted: time.Now().Unix()}
+	one := tabProgram{PID: pid, Started: started, Own: own, Noted: time.Now().Unix()}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if was, ok := p.kept[pid]; ok && was.Started == one.Started && was.Own == own {
-		return
+	if was, ok := p.kept[pid]; ok {
+		if started == 0 {
+			one.Started = was.Started
+		}
+		if sameStart(was.Started, one.Started) && was.Own == own && one.Noted-was.Noted < 60 {
+			return
+		}
 	}
-	p.kept[one.PID] = one
-	list := make([]tabProgram, 0, len(p.kept))
-	for _, k := range p.kept {
-		list = append(list, k)
+	p.kept[pid] = one
+	list := slices.Collect(maps.Values(p.kept))
+	if len(list) > programsKept {
+		// Those still running go last: an open tab's may leave something yet.
+		runs := map[int]bool{}
+		for _, k := range list {
+			at := startedAt(k.PID)
+			runs[k.PID] = at != 0 && sameStart(at, k.Started)
+		}
+		slices.SortFunc(list, func(a, b tabProgram) int {
+			if runs[a.PID] != runs[b.PID] {
+				return map[bool]int{true: -1, false: 1}[runs[a.PID]]
+			}
+			return cmp.Compare(b.Noted, a.Noted)
+		})
+		for _, old := range list[programsKept:] {
+			delete(p.kept, old.PID)
+		}
+		list = list[:programsKept]
 	}
-	slices.SortFunc(list, func(a, b tabProgram) int { return cmp.Compare(b.Noted, a.Noted) })
-	for _, old := range list[min(len(list), programsKept):] {
-		delete(p.kept, old.PID)
-	}
-	data, err := json.Marshal(list[:min(len(list), programsKept)])
+	data, err := json.Marshal(list)
 	if err == nil {
 		err = os.WriteFile(programsFile()+".new", data, 0o600)
 	}
@@ -106,6 +140,10 @@ func (p *tabPrograms) keep(pid int, own bool) {
 	}
 }
 
+// sameStart is whether two readings of when a program started are of the same
+// one. On Linux it's worked out from the clock, which can be put right meanwhile.
+func sameStart(a, b int64) bool { return max(a, b)-min(a, b) < int64(2*time.Second) }
+
 // session is the tab's program whose terminal session process pid is in.
 func (p *tabPrograms) session(pid int) (tabProgram, bool) {
 	leader := proc.Session(pid)
@@ -116,31 +154,31 @@ func (p *tabPrograms) session(pid int) (tabProgram, bool) {
 		return tabProgram{}, false
 	}
 	now := startedAt(leader) // 0 once it has ended, when its pid is still its session's
-	return one, now == 0 || now == one.Started
+	return one, now == 0 || sameStart(now, one.Started)
 }
 
 // leftBy is the closed tab's program, or the earlier server, that left process pid
 // running, for one that is in no tab.
 func (s *Server) leftBy(pid int) (tabProgram, bool) {
-	for p := pid; !apartFrom(p); p = proc.Parent(p) {
+	for p := pid; p > 1 && p != os.Getpid(); p = proc.Parent(p) {
 		if one, ok := s.tabs.programs.session(p); ok {
 			return one, true
+		}
+		if apartFrom(p) { // after the session, as a program can call itself what it likes
+			break
 		}
 	}
 	return tabProgram{}, false
 }
 
-// startedByInOut is whether process pid was started by this server, and not in a
-// tab: it's the server's own, or one of those whose own parent has gone. The
+// startedByInOut is whether process pid, which is in no tab, was started by this
+// server: it's the server's own, or one of those whose own parent has gone. The
 // server has a terminal session to itself, unless it was started by hand.
 func startedByInOut(pid int) bool {
 	self := os.Getpid()
 	for p := proc.Parent(pid); p > 1; p = proc.Parent(p) {
 		if p == self {
 			return true
-		}
-		if isHolder(proc.Args(p)) {
-			return false
 		}
 	}
 	return pid != self && proc.Session(self) == self && proc.Session(pid) == self

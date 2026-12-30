@@ -15,9 +15,11 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // windowAs says hello as a window of process pid's, and is its connection and
@@ -304,8 +306,8 @@ func TestWhatATabLeavesRunningIsntOutsideIt(t *testing.T) {
 	win.greetAsking()
 	leaves := func(opener string) int {
 		t.Helper()
-		at := filepath.Join(t.TempDir(), "pid")
-		tab, err := ts.Open(opener, Opening{Kind: "command", Cwd: t.TempDir(), Argv: []string{"sh", "-c", "nohup sleep 60 >/dev/null 2>&1 & echo $! >" + at + "; wait"}})
+		argv, at := leavesOne(t, "sleep")
+		tab, err := ts.Open(opener, Opening{Kind: "command", Cwd: t.TempDir(), Argv: argv})
 		must(t, err)
 		pid := 0
 		eventually(t, busy, "what it leaves", func() bool {
@@ -408,10 +410,11 @@ func TestWhatAServerUnderATabStartsIsntInTheTab(t *testing.T) {
 // A tab's program can have ended before InOut writes it down. What it left
 // running is still that tab's.
 func TestWhatAnEndedProgramLeftIsKnown(t *testing.T) {
-	srv, ts, _, dial, win := askServer(t)
+	srv, ts, ids, dial, win := askServer(t)
 	win.greetAsking()
 	left := aProgramApart(t)
-	ts.programs.keep(proc.Session(left), false)
+	aSessions(ts, ids["agent"])
+	ts.programs.noteEnded(ts.Get(ids["agent"]).Record, proc.Session(left))
 	for _, when := range []string{"as it is", "after a restart"} {
 		if _, m := windowAs(t, dial, left); m.Type != protocol.TypeError || !m.NoWindow {
 			t.Errorf("%s: answered %s %q", when, m.Type, m.Text)
@@ -445,5 +448,107 @@ func TestWhatASessionLeftInTheUsersShellIsAskedAbout(t *testing.T) {
 	eventually(t, busy, "the tab to go", func() bool { return ts.Get(shell.Record.ID) == nil && heldTab(pid) == "" })
 	if srv.usersOwn(pid, "", nil) {
 		t.Error("it's taken for the user's own once the tab has closed")
+	}
+}
+
+// leavesOne is a command that leaves a program running which calls itself name,
+// and the file its pid goes in.
+func leavesOne(t *testing.T, name string) (argv []string, at string) {
+	at = filepath.Join(t.TempDir(), "pid")
+	return []string{"bash", "-c", "(trap '' HUP; exec -a " + name + " sleep 60 >/dev/null 2>&1) & echo $! >" + at + "; wait"}, at
+}
+
+// theOneLeft is its pid, once it runs under that name.
+func theOneLeft(t *testing.T, at, name string) int {
+	t.Helper()
+	pid := 0
+	eventually(t, busy, "what it leaves", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0 && proc.Name(pid) == name
+	})
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	return pid
+}
+
+// What a program calls itself changes nothing of whose it is.
+func TestWhatAProgramIsCalledDoesntMatter(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	argv, at := leavesOne(t, "tmux")
+	tab, err := ts.Open(ids["agent"], Opening{Kind: "command", Cwd: t.TempDir(), Argv: argv})
+	must(t, err)
+	pid := theOneLeft(t, at, "tmux")
+	ts.Close(tab.Record.ID)
+	eventually(t, busy, "the tab to go", func() bool { return ts.Get(tab.Record.ID) == nil && heldTab(pid) == "" })
+	if _, m := windowAs(t, dial, pid); m.Type != protocol.TypeError || !m.NoWindow {
+		t.Errorf("answered %s %q", m.Type, m.Text)
+	}
+	if srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own")
+	}
+}
+
+// A tab can close while its program is started, which InOut then ends. What that
+// left running is still the tab's.
+func TestAProgramStartedForATabThatClosedIsKnown(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	argv, at := leavesOne(t, "sleep")
+	rec := ts.Get(ids["agent"]).Record
+	rec.ID, rec.Kind, rec.Argv, rec.Cwd, rec.OpenedBy = "c105ed", "command", argv, t.TempDir(), &store.Opener{Tab: ids["agent"]}
+	tm, err := ts.launch(rec, "")
+	must(t, err)
+	pid := theOneLeft(t, at, "sleep")
+	if srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own while its tab isn't listed")
+	}
+	tm.Close()
+	eventually(t, busy, "its holder to go", func() bool { return heldTab(pid) == "" })
+	if _, m := windowAs(t, dial, pid); m.Type != protocol.TypeError || !m.NoWindow {
+		t.Errorf("answered %s %q", m.Type, m.Text)
+	}
+	if srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own")
+	}
+}
+
+// With too many to remember, one that still runs is kept, however old, and none
+// is from before the computer started.
+func TestWhichProgramsAreRemembered(t *testing.T) {
+	_, ts, _, _, _ := askServer(t)
+	runs := aProgramApart(t)
+	p := &tabPrograms{kept: map[int]tabProgram{runs: {PID: runs, Started: startedAt(runs), Noted: time.Now().Unix() - 1000}}}
+	const none = 10_000_000 // above any pid
+	for i := range programsKept {
+		p.kept[none+i] = tabProgram{PID: none + i, Noted: time.Now().Unix() - 500 + int64(i%2)}
+	}
+	p.keep(none-1, 0, false)
+	if len(p.kept) != programsKept {
+		t.Errorf("%d are kept", len(p.kept))
+	}
+	for _, pid := range []int{runs, none - 1} {
+		if _, ok := p.kept[pid]; !ok {
+			t.Errorf("%d isn't", pid)
+		}
+	}
+	must(t, os.WriteFile(programsFile(), []byte(`[{"pid": 10000001, "noted": 1}, {"pid": 10000002, "noted": 99999999999}]`), 0o600))
+	ts.programs = loadPrograms()
+	if _, before := ts.programs.kept[none+1]; before || len(ts.programs.kept) != 1 {
+		t.Errorf("read %v", ts.programs.kept)
+	}
+}
+
+// A program that ended before the server had connected is in what its holder wrote.
+func TestAProgramThatEndedAtOnceIsRemembered(t *testing.T) {
+	_, ts, ids, _, _ := askServer(t)
+	rec := ts.Get(ids["agent"]).Record
+	rec.ID = "e4ded"
+	must(t, os.WriteFile(paths.HolderExit(rec.ID), []byte(`{"code":0,"pid":10000003}`), 0o600))
+	if err := ts.exitOf(rec); !onlyGone(err) {
+		t.Error(err)
+	}
+	if _, ok := ts.programs.kept[10000003]; !ok {
+		t.Error("it isn't")
 	}
 }
