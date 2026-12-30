@@ -600,15 +600,6 @@ func TestReadingAnArchivedProjectsCards(t *testing.T) {
 	}
 }
 
-// What a main agent may do with the boards is only for a program in its tab.
-func TestBoardCallsAsAMainAgentAreChecked(t *testing.T) {
-	for _, op := range []string{"board-add", "board-list", "board-update", "board-delete", "board-restore", "board-move"} {
-		if !asMainAgent[op] {
-			t.Errorf("%s isn't checked", op)
-		}
-	}
-}
-
 // A float over a main agent or the harness isn't one.
 func TestAFloatOverAMainAgentIsNotOne(t *testing.T) {
 	srv, ts, dir := repoServer(t)

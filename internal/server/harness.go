@@ -20,7 +20,8 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// harnessPrompt is the first prompt of every Claude the harness tab starts.
+// harnessPrompt is the first prompt of every Claude the harness tab starts, but
+// for those started while token use is low: their role says to read it first too.
 const harnessPrompt = "Read memory.md in this folder, then wait for A."
 
 // ensureHarness is the harness tab's id, opening it at the top of the top
@@ -50,7 +51,7 @@ func (s *Server) ensureHarnessLocked() string {
 	}
 	role, err := roles.Load(paths.Roles(), roles.Harness)
 	if err != nil {
-		log.Printf("server: couldn't read the harness's role: %v", err)
+		log.Printf("server: couldn't read the harness's role: %s", roleWhy(roles.Harness, err))
 		return ""
 	}
 	name := role.Label
@@ -63,7 +64,7 @@ func (s *Server) ensureHarnessLocked() string {
 		return ""
 	}
 	// Only here does a tab get the harness's role: it may read every tab.
-	if err := startOnClaude(&rec, s.tabs.claudeChoice(role), role, nil, harnessPrompt); err != nil {
+	if err := startOnClaude(&rec, s.tabs.claudeChoice(role), role, nil, s.firstMessage(harnessPrompt)); err != nil {
 		log.Printf("server: couldn't open the harness: %v", err)
 		return ""
 	}
@@ -180,7 +181,7 @@ func (s *Server) freshHarness(id string) error {
 	if old := s.tabs.Get(id); old != nil {
 		fresh.Name, fresh.Renamed = old.Record.Name, old.Record.Renamed
 	}
-	if err := startOnClaude(&fresh, s.tabs.claudeChoice(role), role, nil, harnessPrompt); err != nil {
+	if err := startOnClaude(&fresh, s.tabs.claudeChoice(role), role, nil, s.firstMessage(harnessPrompt)); err != nil {
 		return err
 	}
 	err = s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {

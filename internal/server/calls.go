@@ -474,7 +474,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	choice, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
+	choice, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +507,10 @@ func startableRole(name string) (roles.Role, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return roles.Role{}, fmt.Errorf("no role %s", name)
 	}
-	return role, err
+	if err != nil {
+		return roles.Role{}, errors.New(roleWhy(name, err))
+	}
+	return role, nil
 }
 
 // openSession opens a session started as role from tab caller, on o.Choice, or
@@ -764,8 +767,8 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 	if tab == nil {
 		return nil, fmt.Errorf("no tab has the id %s", id)
 	}
-	if err := mayTouch(op, from, tab.Record, s.mainOf); err != nil {
-		return nil, fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	if err := s.mayTouchNow(op, from, tab.Record); err != nil {
+		return nil, err
 	}
 	return tab, nil
 }
@@ -784,8 +787,8 @@ func (s *Server) touchListed(op, caller, id string) error {
 	if !listed {
 		return fmt.Errorf("no tab has the id %s", id)
 	}
-	if err := mayTouch(op, from, r, s.mainOf); err != nil {
-		return fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	if err := s.mayTouchNow(op, from, r); err != nil {
+		return err
 	}
 	return nil
 }

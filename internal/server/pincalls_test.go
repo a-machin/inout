@@ -277,6 +277,8 @@ func TestTabsWithNoPins(t *testing.T) {
 func TestPinsAreUsedFromTheirTab(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	other, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	callsFrom(t, ts.Get(other).Term.ProgramPID())
 	ln, err := net.Listen("unix", filepath.Join(dir, "s.sock"))
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +298,7 @@ func TestPinsAreUsedFromTheirTab(t *testing.T) {
 	nc.SetReadDeadline(time.Now().Add(busy))
 	var reply protocol.Message
 	must(t, json.NewDecoder(nc).Decode(&reply))
-	if !strings.Contains(reply.Error, "running in that tab") {
+	if !strings.Contains(reply.Error, "came from a program running in tab") {
 		t.Errorf("answered %+v", reply)
 	}
 }

@@ -47,6 +47,7 @@ type Conn struct {
 	light    bool   // a pair of themes shows its light side, from welcome
 	active   bool   // the server takes active messages, from welcome
 	find     bool   // and find messages
+	finished bool   // and finished messages
 	splits   bool   // and keeps splits
 	msgs     chan protocol.Message
 }
@@ -64,6 +65,9 @@ func (c *Conn) TakesActive() bool { return c.active }
 
 // TakesFind says the server understands find messages.
 func (c *Conn) TakesFind() bool { return c.find }
+
+// TakesFinished says the server understands finished messages.
+func (c *Conn) TakesFinished() bool { return c.finished }
 
 // TakesSplits says the server keeps splits.
 func (c *Conn) TakesSplits() bool { return c.splits }
@@ -264,7 +268,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 		}
 		switch m.Type {
 		case protocol.TypeWelcome:
-			c.build, c.needsYou, c.active, c.find = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind
+			c.build, c.needsYou, c.active, c.find, c.finished = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind, m.TakesFinished
 			c.light = m.Light
 			c.splits = m.TakesSplits
 			return nil

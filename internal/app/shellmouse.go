@@ -253,6 +253,9 @@ func (r listRow) pressKey() string {
 	if !r.Selectable {
 		return ""
 	}
+	if fixedRow(r.Kind) != "" && r.Group == "" {
+		return strconv.Itoa(int(r.Kind)) // its tab may open, and what it says change, under a press
+	}
 	if r.Tab != "" {
 		return strconv.Itoa(int(r.Kind)) + " " + r.Tab
 	}

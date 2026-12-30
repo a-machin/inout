@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
@@ -74,6 +75,12 @@ type Runner struct {
 	// there isn't, nothing is tried or said, and the run is still due. nil is
 	// always.
 	CanStart func() bool
+	// Spend is asked before a run is started, and says when one InOut started
+	// is to end. nil is one that's always high.
+	Spend *spend.Gate
+	// End ends a run's session, whatever it's doing, and leaves its tab.
+	// The error is that it may still be going: it's tried again next Tick.
+	End func(tab string) error
 
 	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
 
@@ -105,8 +112,24 @@ func (r *Runner) Tick(ctx context.Context) {
 		}
 		return
 	}
+	if low := r.low(); low != l.Low {
+		if l.Low = low; !low {
+			// Whatever fell due on low went by, even if its time is moved now.
+			l.Skipped = now
+		}
+		if err := l.save(); err != nil {
+			log.Printf("improve: %v", err)
+			return
+		}
+	}
 	// Settings that can't be read may be ones that switch the run off.
 	if setErr != nil || !set.Improvements.Enabled || !l.due(now, set.Improvements) {
+		return
+	}
+	if r.low() {
+		if err := l.skipTo(now); err != nil {
+			log.Printf("improve: %v", err)
+		}
 		return
 	}
 	waits := ""
@@ -135,15 +158,16 @@ func (r *Runner) Tick(ctx context.Context) {
 	if r.CanStart != nil && !r.CanStart() {
 		return
 	}
-	if _, err := r.start(ctx, &l, now, set, setErr); err != nil {
+	if _, err := r.start(ctx, &l, now, set, setErr, false); err != nil {
 		log.Printf("improve: %v", err)
 	}
 }
 
 // Start starts a run now and gives its id. Without force it is refused when
 // none is due or the last one waits for the user; with it, only while a run
-// is still going.
-func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
+// is still going. byHand is that the user asked, and not an agent: on low token
+// use only they can.
+func (r *Runner) Start(ctx context.Context, force, byHand bool) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.Now()
@@ -155,16 +179,35 @@ func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
 	if err := r.follow(ctx, &l, now, set, setErr); err != nil {
 		return "", err
 	}
+	asked := l
+	if byHand {
+		asked.Skipped = time.Time{} // one that low let go by is theirs to start
+	}
 	switch state := l.Current.State; {
 	case state == improve.Digesting || state == improve.Analysing:
 		return "", fmt.Errorf("run %s is still going", l.Current.ID)
 	case force:
 	case state == improve.Ready:
 		return "", fmt.Errorf("run %s is still waiting for you to review it (--force starts another anyway)", l.Current.ID)
-	case !l.owed(now, set.Improvements):
+	case !asked.owed(now, set.Improvements):
 		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", dueAt(l.next(now, set.Improvements), "Monday 2 January"))
 	}
-	return r.start(ctx, &l, now, set, setErr)
+	return r.start(ctx, &l, now, set, setErr, byHand)
+}
+
+func (r *Runner) low() bool { return r.Spend != nil && r.Spend.Level() == spend.Low }
+
+// leave is a Permit for a run, which is to be done with once its session has
+// been started: from then on follow ends it.
+func (r *Runner) leave(ctx context.Context, byHand bool) (*spend.Permit, error) {
+	gate := r.Spend
+	if gate == nil {
+		gate = spend.New(spend.High)
+	}
+	if byHand {
+		return gate.Asked(ctx, spend.Weekly)
+	}
+	return gate.Start(ctx, spend.Weekly)
 }
 
 // last is last-run.json, made when it isn't there. One that can't be read is
@@ -174,8 +217,9 @@ func (r *Runner) last(now time.Time) (Last, error) {
 	if err == nil {
 		// The clock was ahead when these were written. Left as they are, no
 		// run would be due until it caught up.
-		if l.At.After(now) || l.Tried.After(now) || l.Current.Stuck.After(now) {
+		if l.At.After(now) || l.Tried.After(now) || l.Skipped.After(now) || l.Current.Stuck.After(now) {
 			l.At, l.Tried, l.Current.Stuck = earlier(l.At, now), earlier(l.Tried, now), earlier(l.Current.Stuck, now)
+			l.Skipped = earlier(l.Skipped, now)
 			return l, l.save()
 		}
 		return l, nil
@@ -276,6 +320,18 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			why = "its session did nothing for two hours"
 		case !l.Current.Begun && !stuck.IsZero() && now.Sub(stuck) >= neverBegan:
 			why = "its session never began"
+		}
+	}
+	if r.low() && !run.ByHand && (run.State == improve.Digesting || run.State == improve.Analysing) {
+		// What it has made so far stays in its own copy of the files.
+		why = improve.StoppedByLow
+		if run.Session.Tab != "" && r.End != nil {
+			if err := r.End(run.Session.Tab); err != nil {
+				return fmt.Errorf("ending it as token use is low: %w", err)
+			}
+		}
+		if err := l.skipTo(now); err != nil {
+			return err
 		}
 	}
 	if why != "" {
@@ -431,16 +487,24 @@ func fail(ctx context.Context, id, state, why string, now time.Time) (improve.Ru
 
 // start does a run's steps up to its session starting. Whatever goes wrong
 // is told to the user as well as returned.
-func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error) (string, error) {
+func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error, byHand bool) (string, error) {
+	permit, err := r.leave(ctx, byHand)
+	if err != nil {
+		return "", err
+	}
+	defer permit.Done()
+	// work ends when token use becomes low, and ctx only with the server.
+	work := permit.Context()
 	tried := l.Tried
 	l.Tried = now
 	if err := l.save(); err != nil {
 		return "", err
 	}
-	s, err := repo.Open().StartRun(ctx, now)
+	s, err := repo.Open().StartRun(work, now)
 	if err != nil {
-		if ctx.Err() != nil {
-			// The server is stopping, so this wasn't a try: the next one makes it.
+		if work.Err() != nil {
+			// The server is stopping, so this wasn't a try: the next one makes
+			// it. Or token use became low, and nothing was begun.
 			l.Tried = tried
 			return "", errors.Join(err, l.save())
 		}
@@ -454,14 +518,21 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 	}
 	err = improve.UpdateRun(ctx, s.ID, func(run *improve.Run) error {
 		run.State, run.Started, run.Base, run.Head = improve.Digesting, &now, s.Base, s.Base
+		run.ByHand = byHand
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if err := r.begin(ctx, l, s.ID, now, set, setErr); err != nil {
+	if err := r.begin(work, l, s.ID, now, set, setErr); err != nil {
 		if ctx.Err() != nil {
 			return "", err // the server is stopping: the next one fails it
+		}
+		if errors.Is(context.Cause(work), spend.ErrLow) {
+			// Said here, as it may be high again by now, and not made up for then.
+			l.Low = true
+			_, ferr := fail(ctx, s.ID, improve.Digesting, improve.StoppedByLow, now)
+			return "", errors.Join(spend.ErrLow, ferr, r.follow(ctx, l, now, set, setErr))
 		}
 		if _, ferr := fail(ctx, s.ID, improve.Digesting, err.Error(), now); ferr != nil {
 			return "", errors.Join(err, ferr)
@@ -499,11 +570,16 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 	if err := claudewire.WriteFileAtomically(filepath.Join(dir, "digest.md"), text, 0o600); err != nil {
 		return err
 	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir)})
 	if err != nil {
 		return fmt.Errorf("couldn't start its session: %w", err)
 	}
-	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+	// It has started, so it's noted whatever has ended meanwhile, or nothing
+	// could end it.
+	err = improve.UpdateRun(context.WithoutCancel(ctx), id, func(run *improve.Run) error {
 		run.State, run.Session = improve.Analysing, session
 		return nil
 	})

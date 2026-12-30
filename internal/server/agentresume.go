@@ -131,7 +131,7 @@ func (ts *Tabs) agentAgain(rec store.TabRecord) store.TabRecord {
 	role, _ := loadRole(rec.Role)
 	argv, err := resumeCommand(rec, role)
 	if err != nil {
-		log.Printf("server: tab %s can't be resumed, so it's a shell: %v", rec.ID, err)
+		log.Printf("server: tab %s can't be resumed, so it's a shell: %s", rec.ID, setupfile.Said(err.Error()))
 		return ts.leftShell(rec)
 	}
 	rec.Argv = argv

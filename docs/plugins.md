@@ -253,6 +253,18 @@ A plugin that exits when it wasn't asked to, fails `initialize` or fills its que
 
 When the server stops (a new build, `inout restart`, quitting, or the plugin being removed) it sends `shutdown`. The plugin answers and exits. After 2 s the server sends SIGTERM, and after another 2 s SIGKILL. A new server starts plugins from scratch, so anything a plugin needs to keep belongs in its data folder. Its panels keep running, as they're tabs, unless the plugin was removed.
 
+### Token use
+
+`tokenUse` is InOut's setting for what is spent of the person's plan without them asking: `high`, or `low` when they want to save it. A plugin is given it in `initialize`, and in `tokenUse/changed` each time it changes. Nothing enforces it in a plugin, so one that calls a model, queues text for Claude or wakes a session goes by it itself. On `low`:
+
+- Don't call a model unless the person has just asked for it. End a call that's going.
+- Say "Off: token use is low" where they would miss what it makes.
+- Keep what guards something. A check that a model makes waits for the person rather than letting it through.
+
+An InOut from before the setting sends neither, which means `high`.
+
+The calls and tokens a day that Settings shows beside the setting are InOut's own. A plugin's calls aren't in them, and Settings says so.
+
 ## Permissions
 
 A plugin declares its permissions in the manifest. Install lists them and asks, and asks again when an update adds one. The server checks them on every method a plugin calls and every event it would send. A method without its permission gets `-32001` naming what's missing. An event the plugin isn't allowed is never sent, and leaving it out of what `initialize` confirms is logged in the plugin's log.
@@ -453,13 +465,13 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names) |
+| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `tokenUse` (`low` or `high`, see [Token use](#token-use)), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names) |
 | `mcp/call` | `tool`, `args`, `tab`, `session` (the Claude session id), `project`, `projectId`, `cwd` | `content` (MCP content items, as in a `tools/call` result), `isError` |
 | `shutdown` | none | `null`, then the plugin exits |
 
 ### Notifications InOut sends
 
-The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
+The first twelve are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings, and the token use setting. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -474,6 +486,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`; `prompt` when it went as a prompt; `again` when it had gone before and was queued again) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped. `dropped`: Claude didn't take them, so they can be queued again) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
+| `tokenUse/changed` | `tokenUse` (`low` or `high`) | none |
 | `theme/changed` | `theme` (every colour, as in `initialize`), `light` (true for dark words on a light background) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
@@ -573,6 +586,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
 | `settings/changed` | notification about its own | none |
+| `tokenUse/changed` | notification about its own | none |
 | `theme/changed` | event | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |

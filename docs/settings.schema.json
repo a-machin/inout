@@ -386,9 +386,19 @@
       "description": "The colours of everything InOut draws. The font and its size are set in your terminal, not here.",
       "title": "Theme"
     },
+    "tokenUse": {
+      "default": "high",
+      "description": "What InOut uses of your plan by itself, such as a summary after each turn. Low stops that and shows where it's off, and you may not be told when a session has asked you something. What your own sessions use doesn't change, and that's usually far more.",
+      "enum": [
+        "low",
+        "high"
+      ],
+      "title": "InOut's token use",
+      "type": "string"
+    },
     "topBar": {
       "default": true,
-      "description": "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them. On the settings page, true is \"shown\", false is \"hidden\".",
+      "description": "Overview, Catch me up (what's waiting and what's finished), search, notifications, Settings and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them. On the settings page, true is \"shown\", false is \"hidden\".",
       "title": "Buttons along the top",
       "type": "boolean"
     },

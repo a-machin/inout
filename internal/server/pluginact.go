@@ -19,7 +19,6 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -54,16 +53,12 @@ func (c *client) actPlugin(m protocol.Message) {
 		if err := c.srv.notItsTab(m, c.conn); err != nil {
 			return nil, err
 		}
-		// It's run on the caller's tab, unasked when the user agreed to that.
-		if !c.srv.runsIn(proc.Peer(c.conn), m.Caller) {
-			return nil, errors.New("it didn't come from a program running in that tab, and a plugin's command is run as the tab it's run in")
-		}
 		return c.srv.runPluginAct(m.Caller, m.Args, func(q questionArgs) (string, error) {
 			raw, err := json.Marshal(q)
 			if err != nil {
 				return "", err
 			}
-			return c.srv.ask(protocol.Message{Args: raw}, proc.Peer(c.conn), c.ended)
+			return c.srv.ask(protocol.Message{Args: raw}, peerPID(c.conn), c.ended)
 		})
 	})
 }

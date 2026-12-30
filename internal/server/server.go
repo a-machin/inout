@@ -32,6 +32,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -80,6 +82,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
 		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
 	}
+	installSmallHolder()
 	ws, records, err := loadState(time.Now())
 	if err != nil {
 		return err
@@ -107,6 +110,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	srv.spend.Log = paths.TokenUse()
+	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
+		log.Printf("server: couldn't shorten the count of tokens: %v", err)
+	}
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -376,6 +383,7 @@ type Server struct {
 	notTold       *client // the last window to save, which isn't told of its own save
 	notToldAt     time.Time
 	themed        themeState
+	themeFilesMu  sync.Mutex // held through a themes call
 	// computerLight asks the computer whether it's light, and computerFiles
 	// are where it keeps that; tests have their own.
 	computerLight func() (light, ok bool)
@@ -425,10 +433,15 @@ type Server struct {
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
 	calls map[string]callHandler
+	// callsBy are the calls that go by which program made them too, by its pid,
+	// 0 when it isn't known.
+	callsBy map[string]func(caller string, pid int, args json.RawMessage) (any, error)
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
-	host          *plugin.Host
+	host *plugin.Host
+	// spend is asked before anything of the server's own spends tokens.
+	spend         *spend.Gate
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -532,6 +545,14 @@ type Server struct {
 	signOut, limit stopsAll
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
+	// looking is held by whoever is finding out what is left to do in
+	// sessions (finished.go). It guards lookedAt, what was found by tab,
+	// didFiles, how far each tab's conversations have been read, and
+	// decisionFiles, what the decisions plugin's files say.
+	looking       chan struct{}
+	lookedAt      map[string]looked
+	didFiles      map[string]map[string]*didFile
+	decisionFiles map[string]decisionFile
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
@@ -554,6 +575,9 @@ type Server struct {
 	// askMu guards asks, the questions of InOut's own waiting for A (ask.go).
 	askMu sync.Mutex
 	asks  map[string]*asked
+	// yesTo is each op a session is making with the user's yes to it, and
+	// yesTurns what keeps a session to one call at a time (see runFor).
+	yesTo, yesTurns sync.Map
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -615,11 +639,15 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		stopping:       make(chan int, 1),
 		clock:          time.Now,
 		windowLeft:     make(chan struct{}, 1),
+		looking:        make(chan struct{}, 1),
+		lookedAt:       map[string]looked{},
+		didFiles:       map[string]map[string]*didFile{},
 		updaterDone:    make(chan struct{}),
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
 		calls:          map[string]callHandler{},
+		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
@@ -638,6 +666,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
+		spend:          spend.New(spend.Level(tabs.cfg().TokenUse)),
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		projectSet:     map[string]projectSet{},
@@ -703,7 +732,9 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerFindCalls()
-	s.calls["act"] = s.act
+	s.callsBy["act"] = s.act
+	s.registerAlwaysAsked()
+	s.calls["themes"] = s.themesCall
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
@@ -755,12 +786,12 @@ func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	c, err := s.chooseForAgent(pick, roles.Role{}, project)
 	if err != nil {
 		return nil, err
 	}
 	if a.Kind == "claude" && !isClaude(c.Agent) {
-		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", setupfile.Said(c.Agent.Name()))
 	}
 	return &c, nil
 }
@@ -910,10 +941,30 @@ const slowCall = 2 * time.Second
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
-	h, ok := s.calls[m.Op]
-	if !ok {
-		reply.Error = fmt.Sprintf("the server doesn't know the call %q", m.Op)
+	out, err := s.run(m)
+	if err != nil {
+		reply.Error = err.Error()
 		return reply
+	}
+	if out != nil {
+		b, err := json.Marshal(out)
+		if err != nil {
+			reply.Error = fmt.Sprintf("the answer to %s couldn't be sent: %v", m.Op, err)
+			return reply
+		}
+		reply.Data = b
+	}
+	return reply
+}
+
+// run does what call m asks, and gives its answer.
+func (s *Server) run(m protocol.Message) (any, error) {
+	h, ok := s.calls[m.Op]
+	if by := s.callsBy[m.Op]; by != nil {
+		h, ok = func(caller string, args json.RawMessage) (any, error) { return by(caller, m.PID, args) }, true
+	}
+	if !ok {
+		return nil, fmt.Errorf("the server doesn't know the call %q", m.Op)
 	}
 	began := time.Now()
 	// A plugin's tool may take its time, and has a limit of its own.
@@ -932,19 +983,7 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
 	}
-	if err != nil {
-		reply.Error = err.Error()
-		return reply
-	}
-	if out != nil {
-		b, err := json.Marshal(out)
-		if err != nil {
-			reply.Error = fmt.Sprintf("the answer to %s couldn't be sent: %v", m.Op, err)
-			return reply
-		}
-		reply.Data = b
-	}
-	return reply
+	return out, err
 }
 
 func (s *Server) accept(ln net.Listener) {
@@ -1357,8 +1396,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
-			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
+			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
+		info.Ran = shownRun(r)
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}

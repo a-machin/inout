@@ -8,6 +8,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -58,6 +59,9 @@ func (s *Server) aboutAsk(r store.TabRecord) string {
 	set := s.projectSettings(p.ID)
 	if _, said := set.OwnText("about"); said || len(set.Problems) > 0 || !s.hasSettingsTool(r.ID) {
 		return ""
+	}
+	if s.spend.Text(spend.AboutAsk, askAbout, "") == "" {
+		return "" // and not noted as asked, so it is once token use is high
 	}
 	first, err := s.work.SetAboutAsked(p.ID)
 	if err != nil {

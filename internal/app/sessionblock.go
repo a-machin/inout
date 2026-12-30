@@ -145,7 +145,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
-	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects}
+	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
@@ -323,6 +323,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actTokenUse:
+		m.unpress()
+		return m.openTokenUse()
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:

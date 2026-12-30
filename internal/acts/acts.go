@@ -41,6 +41,10 @@ const (
 	CloseTab    = "close-tab"
 	ReopenTab   = "reopen-tab"
 	TabHistory  = "tab-history"
+	ReloadTab   = "reload-tab"
+	ReloadAll   = "reload-all-tabs"
+	CarryOn     = "carry-on"
+	ToggleTheme = "toggle-theme"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -71,11 +75,15 @@ var all = []Act{
 	{Name: Zoom, What: "hides the lists so the session has the whole window, or shows them again"},
 
 	{Name: RenameTab, On: Tab, Server: true, What: "gives a tab the name in --name"},
-	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level); for a main agent"},
+	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level)"},
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
 	{Name: FloatShell, On: Project, Server: true, What: "starts a shell in a project's float, or the global float for the top level, without opening the float"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
+	{Name: ReloadTab, On: Tab, Server: true, What: "moves a tab onto the InOut now installed, once the user has said yes to InOut's question"},
+	{Name: ReloadAll, Server: true, What: "does that for every tab, asking the same way"},
+	{Name: ToggleTheme, Server: true, What: "shows the other one of a light and dark pair of themes, until the computer next changes"},
+	{Name: CarryOn, Server: true, What: "types \"carry on\" into the sessions a failed sign-in or a usage limit stopped, asking the same way"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
@@ -83,7 +91,7 @@ var all = []Act{
 	{Name: Float, On: Project, Goes: true, What: "opens a project's float"},
 	{Name: GlobalFloat, Goes: true, What: "opens the global float"},
 	{Name: CloseFloat, Goes: true, What: "closes the project float or the global one, whichever is open"},
-	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent"},
+	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent, asking the user first when that starts it"},
 	{Name: "project-changes", On: Project, Goes: true, What: "opens a project's changes"},
 	{Name: "project-settings", On: Project, Goes: true, What: "opens a project's own settings"},
 	{Name: GoToProject, On: Project, Must: true, Goes: true, What: "goes to a project"},
@@ -117,13 +125,11 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
-	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 
-	"toggle-motion": aSetting, "toggle-theme": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
+	"toggle-motion": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 
 	"new-tab": aNew, "new-claude-tab": aNew, "new-agent-tab": aNew,
 	"new-shell-right": aNew + ", then split-pane", "new-shell-below": aNew + ", then split-pane", "new-claude-beside": aNew + ", then split-pane",

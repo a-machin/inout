@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/AaronMachin/inout/internal/acts"
 )
 
 // actFlags are the flags of inout act.
@@ -72,7 +70,8 @@ func readAct(args []string) (a actArgs, why string) {
 
 // Act is `inout act [<action> [<tab, project or heading>] [flags]]`, which any
 // agent runs to do one of InOut's actions, as its own tab. It prints what was
-// done, or the list of actions. It never starts a server; outside an InOut
+// done, or the list of actions. Some wait for the
+// user's yes in InOut's window. It never starts a server; outside an InOut
 // tab, or when nothing was done, it says why on stderr and returns 1.
 func Act(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	fail := failer("act", stderr)
@@ -88,11 +87,7 @@ func Act(args []string, stdout, stderr io.Writer, env func(string) string) int {
 		return fail("not running in an InOut tab")
 	}
 	var answer string
-	wait := commandWait
-	if _, own := acts.Find(a.Action); !own && a.Action != "" {
-		wait = answerWait // a plugin's command may ask in InOut's window first
-	}
-	if err := askWithin(wait, "act", tab, a, &answer); err != nil {
+	if err := askWithin(answerWait, "act", tab, a, &answer); err != nil {
 		return fail(err.Error())
 	}
 	fmt.Fprintln(stdout, answer)

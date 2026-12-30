@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,11 +48,15 @@ type Options struct {
 	// build left (see reexec.go): when set, the holder carries on with
 	// that holder's program, pty and socket instead of starting anything.
 	Carried string
+	// Inout is the inout this holder swaps itself for on a reload, and that
+	// the program's editor script runs: not this program, for a small holder.
+	Inout string
 }
 
 type holder struct {
 	ptmx  *os.File
 	pid   int
+	inout string    // see Options.Inout
 	hello HelloInfo // sent on attach, with Wrapped filled in then
 	ln    *net.UnixListener
 	input *inputQueue // what waits to be written to the pty
@@ -147,8 +152,7 @@ func Run(o Options) error {
 
 	cmd := exec.Command(o.Argv[0], o.Argv[1:]...)
 	cmd.Dir = o.Cwd
-	inout, _ := os.Executable()
-	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, inout)
+	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, o.Inout)
 	cmd.Env = env
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(o.Cols), Rows: uint16(o.Rows)})
 	if err != nil {
@@ -157,7 +161,7 @@ func Run(o Options) error {
 	}
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
-		ln: ln.(*net.UnixListener), input: newInputQueue()}
+		ln: ln.(*net.UnixListener), input: newInputQueue(), inout: o.Inout}
 	h.noteWidth(o.Cols)
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
@@ -326,11 +330,28 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 		err = c.write(Output, replay)
 	}
 	c.wmu.Unlock()
+	handBack(len(replay))
 	if err != nil {
 		h.drop(c)
 		return
 	}
 	go h.serve(c)
+}
+
+// handBackFrom is how much a copy of the output has to be for its memory to be
+// given back at once: Go would otherwise keep it for as long as the tab runs,
+// and each server that connects has a copy made.
+const handBackFrom = 256 << 10
+
+// freeMemory is debug.FreeOSMemory, counted by tests.
+var freeMemory = debug.FreeOSMemory
+
+// handBack gives macOS back what a copy of n bytes of output took, once it's
+// finished with.
+func handBack(n int) {
+	if n >= handBackFrom {
+		go freeMemory()
+	}
 }
 
 func (h *holder) drop(c *client) {

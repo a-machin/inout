@@ -135,9 +135,10 @@ func takesWake(tab *Tab) bool {
 	return c != nil && c.TurnOver() && claudeAtPrompt(tab)
 }
 
-// newRun gives r's agent, just started, an id of its own.
+// newRun gives r's agent, just started, an id of its own, and forgets what a
+// shell before it ran.
 func newRun(r *store.TabRecord) {
-	r.Run = ""
+	r.Run, r.Ran = "", nil
 	if r.Kind == agentKind {
 		r.Run = newID()
 	}
@@ -523,6 +524,9 @@ func (ts *Tabs) Report(id string, a reportArgs) (string, error) {
 	if tab == nil {
 		return "", errors.New("no such tab")
 	}
+	if a.State == "" && a.Session != "" && sessionID(a.Session) == nil && (claudesTab(tab.Record) || tab.Record.Kind != agentKind) {
+		return "the session id wasn't kept: InOut didn't start an agent in this tab that needs one", nil // an agent's hook says it in any tab
+	}
 	if claudesTab(tab.Record) {
 		return "", errors.New("this is a Claude's tab, and InOut already knows what Claude is doing")
 	}
@@ -557,9 +561,6 @@ func (ts *Tabs) Report(id string, a reportArgs) (string, error) {
 		return reported, nil
 	}
 	if tab.Record.Kind != agentKind {
-		if !ok {
-			return "", errors.New("InOut didn't start an agent in this tab, so there's nothing to keep a session id for")
-		}
 		return sessionNotKept, nil
 	}
 	ts.update(id, func(r *store.TabRecord) bool {

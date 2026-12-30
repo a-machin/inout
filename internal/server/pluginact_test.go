@@ -176,9 +176,12 @@ func TestAPluginsCommandComesFromItsOwnTab(t *testing.T) {
 	srv, tab, msgs, _ := pluginActServer(t)
 	raw, err := json.Marshal(actArgs{"action": "fake.line", "on": "ring the bank"})
 	must(t, err)
+	other, err := srv.tabs.New("command", t.TempDir(), "", []string{"/bin/cat"})
+	must(t, err)
+	callsFrom(t, other.Term.ProgramPID())
 	c := pipeClient(t, srv)
 	c.send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "act", Caller: tab, Args: raw})
-	if got := c.next("the answer", isType(protocol.TypeReply)); !strings.Contains(got.Error, "running in that tab") {
+	if got := c.next("the answer", isType(protocol.TypeReply)); !strings.Contains(got.Error, "came from a program running in tab") {
 		t.Errorf("got %+v", got)
 	}
 	if n := len(heard(msgs, "command/run")); n != 0 {

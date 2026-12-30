@@ -778,7 +778,7 @@ func loadRole(role string) (roles.Role, bool) {
 	}
 	r, err := roles.Load(paths.Roles(), role)
 	if err != nil {
-		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %v", role, err)
+		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %s", role, roleWhy(role, err))
 		return roles.Role{}, false
 	}
 	return r, true
@@ -875,6 +875,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
+	env = append(slices.Clip(env), shellEnv(rec)...)
 	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn

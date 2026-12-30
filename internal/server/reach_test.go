@@ -524,6 +524,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nc.Close()
+	callsFrom(t, aProgramApart(t))
 	raw, _ := json.Marshal(map[string]any{"id": id})
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "close-tab", Caller: main, Args: raw}); err != nil {
 		t.Fatal(err)
@@ -533,7 +534,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	if err := json.NewDecoder(nc).Decode(&reply); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.Error, "didn't come from") {
+	if !strings.Contains(reply.Error, "can't tell whether this program is running in tab") {
 		t.Fatalf("answered %+v", reply)
 	}
 	if ts.Get(id) == nil {
@@ -594,9 +595,11 @@ func TestABoardIsChangedFromItsTab(t *testing.T) {
 	if fail := boardCall(t, srv, "board-add", session, map[string]any{"title": "x"}, nil); fail != "" {
 		t.Fatal(fail)
 	}
+	other, _ := sessionTab(t, ts, dir, "1C1", claude.Done)
+	callsFrom(t, ts.Get(other).Term.ProgramPID())
 	for _, caller := range []string{boardTab(t, ts, dir), session} {
 		for _, op := range []string{"board-add", "board-update", "board-delete", "board-restore", "board-move", "board-send", "board-fold"} {
-			if fail := callOver(t, sock, op, caller, `{"id":"b1","title":"y"}`); !strings.Contains(fail, "didn't come from") {
+			if fail := callOver(t, sock, op, caller, `{"id":"b1","title":"y"}`); !strings.Contains(fail, "came from a program running in tab") {
 				t.Errorf("%s: %q", op, fail)
 			}
 		}
@@ -609,7 +612,7 @@ func TestABoardIsChangedFromItsTab(t *testing.T) {
 	ts.pending = map[string]store.TabRecord{"coming": {ID: "coming", Kind: "claude", ProjectID: forumProject}}
 	ts.returning["coming"] = true
 	ts.mu.Unlock()
-	if fail := callOver(t, sock, "board-add", "coming", `{"title":"y"}`); !strings.Contains(fail, "still bringing this tab back") {
+	if fail := callOver(t, sock, "board-add", "coming", `{"title":"y"}`); !strings.Contains(fail, "still bringing it back") {
 		t.Errorf("a tab on its way back: %q", fail)
 	}
 	ts.mu.Lock()

@@ -58,6 +58,13 @@ func (m *Model) themeRows(r settingRow) []settingRow {
 	return []settingRow{both, side(lightKey, "light", now.Light, "light"), side(darkKey, "dark", now.Dark, "dark")}
 }
 
+// oneOfPair reports whether v is a pair of themes made from the pair there is,
+// one side of it changed: the other may have been changed by hand since.
+func (m *Model) oneOfPair(v any) bool {
+	c, ok := v.(settings.ThemeChoice)
+	return ok && c.Pair() && m.set.Theme.Pair()
+}
+
 // themeFor is what theme becomes when r, one of its rows, is given v, nil for
 // its default.
 func (m *Model) themeFor(r settingRow, v any) (any, error) {
@@ -67,7 +74,7 @@ func (m *Model) themeFor(r settingRow, v any) (any, error) {
 		if on, _ := v.(bool); !on {
 			return settings.NamedTheme(m.look.id), nil // the one that shows
 		}
-		return m.themePair(m.look.id, theme.IsLight(m.theme))
+		return m.themePair(m.look.id, theme.IsLight(m.themeUsed()))
 	case lightKey, darkKey:
 		id := "light"
 		if r.key == darkKey {
@@ -103,15 +110,4 @@ func (m *Model) themePair(id string, light bool) (settings.ThemeChoice, error) {
 		c.Dark = id
 	}
 	return c, nil
-}
-
-// openThemesFor opens the list of themes to choose r's in, on the one it has.
-func (m *Model) openThemesFor(r settingRow) {
-	m.openThemes()
-	if m.themes == nil || r.key != lightKey && r.key != darkKey {
-		return
-	}
-	m.themes.side = r.key
-	m.themesRead(m.set.Theme.For(r.key == lightKey))
-	m.wear(m.themeShown())
 }

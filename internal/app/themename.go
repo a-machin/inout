@@ -1,6 +1,6 @@
 package app
 
-// This file is the name of a theme being typed in the themes pop-up: a copy
+// This file is the name of a theme being typed in the list of themes' room: a copy
 // just made, one someone sent, or one of the person's renamed.
 
 import (
@@ -24,14 +24,14 @@ type themeName struct {
 }
 
 // nameTheme asks for the name n saves under, with one there to accept.
-func (m *Model) nameTheme(n *themeName, name string) tea.Cmd {
+func (m *Model) nameTheme(n *themeName, name string) {
 	if m.themeDir() == "" {
 		m.themes.said = "This window has no folder to keep a theme of yours in."
-		return nil
+		return
 	}
 	n.input = NewInput(name, m.set.Vim)
 	m.themes.name = n
-	return m.previewTheme(m.themeShown())
+	m.settingsPage.aside = false
 }
 
 // themeRename is r: another name for one of the person's themes.
@@ -55,7 +55,7 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 	switch n.input.Feed(k, text) {
 	case Cancelled:
 		m.themeUnname()
-		return m.previewTheme(m.themeShown())
+		return nil
 	case Editing:
 		return nil
 	}
@@ -70,10 +70,9 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 		m.themesDo("Couldn't save it: ", func() (err error) {
 			id, err = save()
 			return err
-		}, func() tea.Cmd {
+		}, func() {
 			p.name = nil
 			m.themesRead(id)
-			return nil
 		})
 		return nil
 	}
@@ -91,7 +90,7 @@ func (m *Model) themeUnname() { m.themes.name = nil }
 
 func (m *Model) themeNameRows(inner int) (title string, rows []string, notes string) {
 	p, n, t := m.themes, m.themes.name, m.theme
-	base := lipgloss.NewStyle().Background(t.Raised)
+	base := lipgloss.NewStyle()
 	shown, _ := settingsInputView(n.input, inner)
 	strip := ""
 	for _, c := range keyStrip(p.themeShown()) {

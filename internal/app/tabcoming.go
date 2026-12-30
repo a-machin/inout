@@ -463,6 +463,7 @@ func (m *Model) giveUpLate() {
 	if m.forumAsked != "" && m.forumLate() {
 		m.forumAsked = "" // its answer, should it still come, moves nothing
 	}
+	m.pagesLate()
 	if m.picked && late(m.pickedAt) {
 		m.pickLate()
 	}
@@ -484,6 +485,9 @@ func (m *Model) giveUpLate() {
 func (m *Model) lateTick() tea.Cmd {
 	var ats []time.Time
 	for _, a := range m.newAsks {
+		ats = append(ats, a.at)
+	}
+	for _, a := range m.shell.places.pages {
 		ats = append(ats, a.at)
 	}
 	if m.agentsComing() {

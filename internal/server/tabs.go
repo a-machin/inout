@@ -174,6 +174,8 @@ type entry struct {
 	factsBusy      bool                  // a read of the tab's branch and record is going
 	factsForce     bool                  // a forced read was asked for while one was going
 	signal         term.Signal           // what its program last printed that it's doing (said.go)
+	ranSeq         uint64                // how many of its shell's marks Record.Ran is from (shellrun.go)
+	ranIdle        int                   // how many looks in a row found the shell free while Record.Ran runs
 	report         *report               // what inout report last said in it, nil for nothing
 	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
 	stop           chan struct{}         // closed to stop watch
@@ -192,6 +194,7 @@ type Tabs struct {
 	mu        perflog.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
+	apart     *apart                     // the programs that say they're in a tab and run apart from it
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -327,6 +330,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		wake:        make(chan struct{}, 1),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
+		apart:       loadApart(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
@@ -511,6 +515,8 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	case o.Under && !place.Record.FloatShell && !place.Record.SpaceTab():
 		rec.Parent = place.Record.ID
 	}
+	// A Claude tab counts before its first hook too, and without any set up.
+	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
 	}
@@ -1667,6 +1673,7 @@ func (ts *Tabs) watch(e *entry) {
 			changed = time.Now()
 			ts.outputAt(e, changed)
 			ts.readSignal(id)
+			ts.readShell(id, tm)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
 		case <-tm.InputLost():
@@ -1779,6 +1786,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	if busy {
 		ran = ranCommand(args)
 	}
+	free := pid != 0 && !busy && shellFree(args, tm.Modes())
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	changed := false
@@ -1793,12 +1801,16 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		changed = e.tab.Busy != busy || e.tab.Command != command
 		e.tab.Busy, e.tab.Command = busy, command
 	}
+	over := e != nil && e.tab.Term == tm && e.ranIdleLocked(free)
 	ts.mu.Unlock()
 	if changed {
 		ts.events.push(Event{EventChanged, id})
 	}
 	ts.update(id, func(r *store.TabRecord) bool {
-		changed := false
+		changed := over && r.Ran != nil && !r.Ran.Ended
+		if changed {
+			r.Ran = nil
+		}
 		name := name
 		if r.Kind == agentKind {
 			name = agentIn(*r).Name() // the program it runs may only be a node
@@ -1808,6 +1820,11 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		}
 		if cwd != "" && r.Cwd != cwd {
 			r.Cwd, changed = cwd, true
+		}
+		// A shell that marks its commands has said what ran (readShell), but
+		// not what runs in another shell inside it.
+		if run := r.Ran; run != nil && (run.Ended || run.Command != "") {
+			ran = run.Command
 		}
 		if ran != "" && r.Kind == "shell" && (r.LastRan != ran || r.RanBefore != "") {
 			r.LastRan, r.RanBefore, changed = ran, "", true
@@ -2194,7 +2211,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			e.leftHalf = false
 		}
 		e.tab.Term, e.redrawn = tm, time.Now()
-		e.signal = term.Signal{} // tm has the saved output to read it from again
+		e.signal, e.ranSeq = term.Signal{}, 0 // tm has the saved output to read them from again
 		claudes = claudesTab(*r)
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
