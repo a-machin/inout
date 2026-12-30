@@ -30,6 +30,9 @@ const DefaultWait = 10 * time.Second
 // StopHookEvents get them once Claude Code knows them. It says whether it
 // moved anything; adding plugin-hook alone doesn't count.
 func Repair(exe string, getenv func(string) string, home string) (moved bool, err error) {
+	if err := KeptIn(SettingsPath(getenv, home)); err != nil {
+		return false, err
+	}
 	var errs []error
 	changed, err := repairHooks(exe, SettingsPath(getenv, home), func() bool {
 		claude, err := FindClaude(getenv, home, DefaultSystemDirs)

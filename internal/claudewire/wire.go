@@ -75,6 +75,9 @@ func SettingsPath(getenv func(string) string, home string) string {
 // inout MCP server, pointing at inout (or with uninstall removes it). It
 // prints a line for what it did and says whether it changed anything.
 func RegisterMCP(claude, inout string, uninstall bool, stdout io.Writer, wait time.Duration) (bool, error) {
+	if err := KeptIn(claudeHome()); err != nil {
+		return false, err
+	}
 	runClaude := func(args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		defer cancel()
@@ -262,6 +265,9 @@ func isJSON(v any, text string) bool {
 func UpdateSettings(path, command string, uninstall, stops bool) ([]string, error) {
 	target, err := FollowLinks(path)
 	if err != nil {
+		return nil, err
+	}
+	if err := KeptIn(target); err != nil {
 		return nil, err
 	}
 	data, err := os.ReadFile(target)
