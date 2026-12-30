@@ -108,6 +108,10 @@ type TabRecord struct {
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
+	// ByAgent is set when an agent's session opened the tab, also where
+	// OpenedBy is left empty. A closed tab doesn't keep it, as it's the user
+	// who reopens one.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Hints are the keys the tab's program has sent for the bottom bar. They
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.
@@ -161,6 +165,9 @@ type TabRecord struct {
 	// TestRun is the last run of scripts/test in the tab that says how its
 	// files did, nil for none. It is replaced, never changed.
 	TestRun *stage.Run `json:"testRun,omitempty"`
+	// Ran is the shell's last command and how it went, nil for a shell that
+	// doesn't mark them. It is replaced, never changed.
+	Ran *protocol.ShellRun `json:"ran,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`

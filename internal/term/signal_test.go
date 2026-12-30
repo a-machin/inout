@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/progstatus"
+	"github.com/AaronMachin/inout/internal/shellmarks"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -128,5 +129,30 @@ func TestSupportQuestionWaitsToBeAllowed(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := received(); answered(got) {
 		t.Errorf("a Claude was answered: %q", got)
+	}
+}
+
+// A shell's own marks are read, in saved output too, and are no part of the
+// text. Another shell's, as over SSH, are ignored.
+func TestShellMarksAreRead(t *testing.T) {
+	const marks = `printf 'a\033]133;C;inout=1700000000000;npm test\007b\033]133;D;1;inout=1700000000000;4200\007c\033]133;C;cmdline=ls\007\033]133;D;0\007d\n'`
+	want := shellmarks.Run{Words: "npm test", Started: 1700000000000, Ended: true, Exit: 1, Took: 4200}
+	socket := startHolder(t, 80, 24, "sh", "-c", marks+`; echo READY; exec cat`)
+	waitPrinted(t, socket, "READY")
+	for _, justStarted := range []bool{true, false} {
+		tm := attachAs(t, socket, justStarted)
+		deadline := time.Now().Add(10 * time.Second)
+		for !strings.Contains(strings.Join(tm.SolidLines(), "\n"), "READY") {
+			if time.Now().After(deadline) {
+				t.Fatal("READY never showed")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if run, seq := tm.ShellRun(); run != want || seq != 2 {
+			t.Errorf("%+v after %d marks, want %+v after 2", run, seq, want)
+		}
+		if first := strings.TrimRight(tm.SolidLines()[0], " "); first != "abcd" {
+			t.Errorf("the text is %q", first)
+		}
 	}
 }

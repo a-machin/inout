@@ -515,10 +515,13 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 				head = append(head, plain(ask, questionRows, purple)...)
 			}
 		}
-		if c := runningCommand(t); c != "" {
+		run := shellRun(t)
+		if c := runningCommand(t); c != "" && (run == nil || !run.Ended) {
 			head = append(head, styledLine{{text: "$ " + c, style: text}})
 		}
-		if ran := cleanWhole(t.RanBefore); ran != "" {
+		if run != nil {
+			head = append(head, shellRunLine(th, run, f.Now))
+		} else if ran := cleanWhole(t.RanBefore); ran != "" {
 			head = append(head, styledLine{{text: "Last ran: ", style: muted}, {text: ran, style: text}})
 		}
 		if t.Cwd != "" {
@@ -599,15 +602,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			summary = plain("No summary yet", 1, muted)
 		}
 	}
+	var offRows []styledLine // under the summary, whose rows it doesn't take
 	if off := summaryOff(f); off != "" {
-		rows := plain(off, 2, muted)
-		for i := range rows {
-			rows[i][0].act = actTokenUse
+		offRows = plain(off, 2, muted)
+		for i := range offRows {
+			offRows[i][0].act = actTokenUse
 		}
 		if a.Summary == "" && a.Now == "" && cleanWhole(t.LastPrompt) == "" {
 			summary = nil // which would say there's none yet
 		}
-		summary = append(summary, rows...)
 	}
 	// What it's doing, or what it asks.
 	var doing []styledLine
@@ -744,6 +747,11 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	build := func(sum, now, keep int, count bool, body int) []styledLine {
 		var mid []styledLine
 		mid = append(mid, summary[:min(sum, len(summary))]...)
+		if len(summary) == 0 {
+			mid = append(mid, offRows[:min(sum, len(offRows))]...)
+		} else if sum > 1 {
+			mid = append(mid, offRows...)
+		}
 		mid = append(mid, doing[:min(now, len(doing))]...)
 		mid = append(mid, plan...)
 		mid = append(mid, stepRows(stepCount)...)
