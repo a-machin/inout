@@ -38,6 +38,8 @@ func Run(args []string) error {
 	// Set when a holder swapped itself for this build: carry on its tab.
 	carried := os.Getenv(holder.CarryEnv)
 	os.Unsetenv(holder.CarryEnv)
+	real := os.Getenv(holder.RealCwdEnv) != ""
+	os.Unsetenv(holder.RealCwdEnv)
 	inout := os.Getenv(holderbin.FromEnv)
 	os.Unsetenv(holderbin.FromEnv)
 	if inout == "" {
@@ -52,7 +54,7 @@ func Run(args []string) error {
 		return err
 	}
 	return holder.Run(holder.Options{
-		ID: *id, Argv: fs.Args(), Cwd: *cwd, Env: os.Environ(),
+		ID: *id, Argv: fs.Args(), Cwd: *cwd, RealCwd: real, Env: os.Environ(),
 		Cols: *cols, Rows: *rows,
 		Socket: socket, ServerSocket: *serverSocket, ExitFile: paths.HolderExit(*id),
 		Carried: carried, Inout: inout,

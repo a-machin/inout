@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/devservers"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -238,5 +239,84 @@ func TestWhatsKeptIsChecked(t *testing.T) {
 	w.srv.dev.load()
 	if _, ok := w.srv.dev.run(w.project, "web"); ok || !reflect.ValueOf(w.srv.dev.saved.Agreed[w.project]).IsZero() && len(w.srv.dev.saved.Agreed[w.project]) > 0 {
 		t.Errorf("kept %+v", w.srv.dev.saved)
+	}
+}
+
+// A program in the user's shell, such as a Makefile's, can add one too, so what
+// it adds is shown whoever's shell it's in.
+func TestAddingIsAlwaysAsked(t *testing.T) {
+	w := devWorldWith(t)
+	e := w.entry()
+	if _, q, err := w.do("dev-add", w.usersShell(), askNo, devArgs{Name: "web", Entry: &e}); err == nil || q == nil {
+		t.Errorf("asked %+v, %v", q, err)
+	}
+	if list, _ := w.srv.devServers(w.project); len(list) != 0 {
+		t.Errorf("it's on the list: %+v", list)
+	}
+}
+
+// One the user started is theirs to lose.
+func TestTheUsersOwnServerIsAskedAbout(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.usersShell(), devArgs{Name: "web"})
+	for _, op := range []string{"dev-stop", "dev-restart"} {
+		if _, q, err := w.do(op, w.a, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "you") || !strings.Contains(q.Body, "Using it now") {
+			t.Errorf("%s: asked %+v, %v", op, q, err)
+		}
+	}
+	w.must("dev-restart", w.a, devArgs{Name: "web"})
+	if _, q, err := w.do("dev-stop", w.a, askNo, devArgs{Name: "web"}); err == nil || q == nil {
+		t.Errorf("after a restart: asked %+v, %v", q, err)
+	}
+}
+
+// A main agent may close any tab, but not a server's from under those using it,
+// whatever it says the user said.
+func TestClosingAServersTabIsAskedAbout(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	run, _ := w.srv.dev.run(w.project, "web")
+	main := w.session("Harness")
+	w.ts.update(main, func(r *store.TabRecord) bool { r.Role = roles.Harness; return true })
+	raw, _ := json.Marshal(map[string]string{"id": run.Tab, "confirmed": "yes, close it"})
+	m := protocol.Message{Op: "close-tab", Caller: main, Args: raw}
+	var asked *questionArgs
+	answer := askNo
+	ask := func(q questionArgs) (string, error) { asked = &q; return answer, nil }
+	if _, err := w.srv.callOrAsk(m, ask); err == nil || asked == nil || !strings.Contains(asked.Body, "Tag filter") {
+		t.Errorf("asked %+v, %v", asked, err)
+	}
+	if w.ts.Get(run.Tab) == nil || w.ts.closingDown(run.Tab) {
+		t.Fatal("it was closed")
+	}
+	answer = askYes
+	if _, err := w.srv.callOrAsk(m, ask); err != nil {
+		t.Errorf("after a yes: %v", err)
+	}
+}
+
+// Those using it still do once it has ended by itself and is started again, and
+// under the id a reopened session has.
+func TestUsersAreKept(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.srv.dev.change(func(d *devSaved) {
+		r := d.Runs[w.project]["web"]
+		r.Tab, r.Ended, r.How = "gone", true, "status 1"
+		r.Entry.Port = 0
+	})
+	for _, tab := range w.ts.Listed() {
+		if tab.Record.Server != "" {
+			w.ts.Close(tab.Record.ID)
+			eventually(t, busy, "it to go", func() bool { return w.ts.ended(tab.Record.ID) })
+		}
+	}
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	run, _ := w.srv.dev.run(w.project, "web")
+	if got := w.srv.devOthers(run, w.b, false); len(got) != 1 || got[0] != "Tag filter" {
+		t.Errorf("others are %q", got)
 	}
 }

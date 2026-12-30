@@ -1017,6 +1017,9 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
 	env = append(slices.Clip(env), shellEnv(rec)...)
+	if rec.Server != "" {
+		env = append(env, holder.RealCwdEnv+"=1") // looked at again as it starts
+	}
 	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn

@@ -511,7 +511,7 @@ func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 		Body: strings.Join(does, "\n") + "\n\nIt's " + s.tabWords(r) + "."}, nil
 }
 
-func askToCloseTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+func askToCloseTab(s *Server, from store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
 	var a struct {
 		ID string `json:"id"`
 	}
@@ -525,6 +525,10 @@ func askToCloseTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	r := tab.Record
 	q.Title, q.Yes = fmt.Sprintf("Close %s?", tabTitle(r)), "close it"
 	q.Body = "It's " + s.tabWords(r) + ". What runs in it ends, even if it's in the middle of something."
+	if using := s.devTabUsers(r, from.ID); len(using) > 0 {
+		q.about = using
+		q.Body += "\n" + usingWords(using)
+	}
 	if r.Key == "main" && r.ProjectID != "" {
 		q.Body += "\nIt's the main agent of " + s.projectWords(r.ProjectID) + ", which is left without one."
 	}

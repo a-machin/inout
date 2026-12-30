@@ -63,6 +63,8 @@ type devRun struct {
 	At     int64  `json:"at"` // unix seconds
 	// Users are the tabs of the sessions that have asked for it since.
 	Users []string `json:"users,omitempty"`
+	// User is that the user has asked for it, in a shell of theirs.
+	User bool `json:"user,omitempty"`
 	// Up is that its port answered when last tried.
 	Up bool `json:"up,omitempty"`
 	// Ended is that its program has gone: Stopped when it was closed, else How
@@ -620,7 +622,7 @@ func (s *Server) devYes(a devAsk, seen devSeen, why string) error {
 func (s *Server) devSees(a devAsk) (seen devSeen, root string, err error) {
 	seen.entry = a.entry
 	if r, ok := s.dev.run(a.project, a.Name); ok && (a.op == "dev-stop" || a.op == "dev-restart") && s.devLive(r) {
-		seen.tab, seen.using = r.Tab, s.devOthers(r, a.caller)
+		seen.tab, seen.using = r.Tab, s.devOthers(r, a.caller, a.user)
 	}
 	if a.op == "dev-stop" {
 		return seen, "", nil
@@ -646,13 +648,23 @@ func (s *Server) devMayRun(a devAsk, seen devSeen) error {
 	return nil
 }
 
-// devOthers is the names of the sessions using r besides a's.
-func (s *Server) devOthers(r devRun, but string) []string {
+// theUser is them among the names of those using a server.
+const theUser = "the user"
+
+// devOthers is the names of those using r besides the session in tab but, or
+// the user when user.
+func (s *Server) devOthers(r devRun, but string, user bool) []string {
 	var out []string
+	if r.User && !user {
+		out = append(out, theUser)
+	}
+	seen := map[string]bool{but: true}
 	for _, id := range r.Users {
-		if id == but {
+		id = s.tabs.record.Now(id) // it may have closed and been reopened
+		if seen[id] {
 			continue
 		}
+		seen[id] = true
 		// One still to be brought back after a restart uses it too.
 		if r, ok := s.tabs.listedRecord(id); ok {
 			out = append(out, tabTitle(r))
@@ -661,6 +673,28 @@ func (s *Server) devOthers(r devRun, but string) []string {
 		}
 	}
 	return out
+}
+
+// usingWords is using in a question.
+func usingWords(using []string) string {
+	using = slices.Clone(using)
+	if len(using) > 0 && using[0] == theUser {
+		using[0] = "you"
+	}
+	return "Using it now: " + strings.Join(using, ", ") + "."
+}
+
+// devTabUsers is who uses the dev server that tab r runs, besides the session
+// in tab but.
+func (s *Server) devTabUsers(r store.TabRecord, but string) []string {
+	project, name, ok := strings.Cut(r.Server, "/")
+	if !ok {
+		return nil
+	}
+	if run, ok := s.dev.run(project, name); ok && run.Tab == r.ID {
+		return s.devOthers(run, but, false)
+	}
+	return nil
 }
 
 func (s *Server) listDev(a devAsk) (devReply, error) {
@@ -739,7 +773,7 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	if !r.Entry.Same(a.entry) {
 		b.WriteString("\nIts entry on the list has changed since it started.")
 	}
-	others := s.devOthers(r, a.caller)
+	others := s.devOthers(r, a.caller, a.user)
 	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root {
 		fmt.Fprintf(&b, "\nThat isn't your checkout, which is %s (%s), so your changes aren't in it. \"inout dev restart %s\" runs it from yours.", short(root), branchOf(root), a.Name)
 		_, dir, err := s.devPlace(a)
@@ -843,7 +877,16 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 	if err := s.devMayRun(a, seen); err != nil {
 		return devReply{}, err
 	}
-	return s.launchDev(a, seen, root, nil)
+	return s.launchDev(a, seen, root, stillUsed(r))
+}
+
+// stillUsed is r for its users, who still use a server that ended by itself,
+// and don't one that was stopped.
+func stillUsed(r devRun) devRun {
+	if r.Stopped {
+		return devRun{}
+	}
+	return r
 }
 
 // restartDev stops a's server and starts it from a's checkout.
@@ -862,21 +905,21 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 		return devReply{}, err
 	}
 	if !live {
-		return s.launchDev(a, seen, root, nil)
+		return s.launchDev(a, seen, root, stillUsed(r))
 	}
 	if err := s.endDev(a, r); err != nil {
 		return devReply{}, err
 	}
-	return s.launchDev(a, seen, root, r.Users) // they still use it, wherever it runs from
+	return s.launchDev(a, seen, root, r) // they still use it, wherever it runs from
 }
 
 // devMayClose is nil when seen's server is nobody else's to lose, or the user
-// types the call or has said yes to it.
+// has said yes to it. One who types the call may not know who uses it.
 func (s *Server) devMayClose(a devAsk, seen devSeen) error {
-	if len(seen.using) == 0 || a.user {
+	if len(seen.using) == 0 {
 		return nil
 	}
-	return s.devYes(a, seen, "other sessions are using it")
+	return s.devYes(a, seen, "others are using it")
 }
 
 func (s *Server) stopDev(a devAsk) (devReply, error) {
@@ -917,21 +960,27 @@ func (s *Server) waitDevGone(name, tab string) error {
 	return nil
 }
 
-// useDev notes that a's session uses its server.
+// useDev notes that a's session, or the user, uses its server.
 func (s *Server) useDev(a devAsk) {
-	if a.user {
-		return
-	}
 	// Most asks are from a session that's noted already, and a write takes
 	// longer than all the rest.
-	if r, ok := s.dev.run(a.project, a.Name); !ok || slices.Contains(r.Users, a.caller) {
+	r, ok := s.dev.run(a.project, a.Name)
+	if !ok || a.user && r.User || !a.user && slices.Contains(r.Users, a.caller) {
 		return
 	}
 	s.dev.change(func(d *devSaved) {
 		if r := d.Runs[a.project][a.Name]; r != nil {
-			r.Users = append(r.Users, a.caller)
+			r.usedBy(a)
 		}
 	})
+}
+
+func (r *devRun) usedBy(a devAsk) {
+	if a.user {
+		r.User = true
+	} else if !slices.Contains(r.Users, a.caller) {
+		r.Users = append(r.Users, a.caller)
+	}
 }
 
 // errNoDevFolder is a server with no folder it can run in.
@@ -975,8 +1024,8 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 }
 
 // launchDev starts a's server in seen's folder, which devMayRun has let through,
-// for users as well as a's session. Its turn must be held, and none running.
-func (s *Server) launchDev(a devAsk, seen devSeen, root string, users []string) (devReply, error) {
+// for those that used was as well as a's session. Its turn must be held, and none running.
+func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (devReply, error) {
 	if port := a.entry.Port; port != 0 && s.devTaken(port) {
 		if of := s.devOnPort(port); of != "" {
 			return devReply{}, fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
@@ -984,10 +1033,8 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, users []string) 
 		return devReply{}, fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
 			port, portHolder(port), a.Name)
 	}
-	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(users)}
-	if !a.user && !slices.Contains(run.Users, a.caller) {
-		run.Users = append(run.Users, a.caller)
-	}
+	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(was.Users), User: was.User}
+	run.usedBy(a)
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.Name), Cwd: seen.dir,
 		Name: a.Name, Argv: devArgv(s.tabs.cfg().Shell, seen.entry.Command)})
 	if err != nil {
@@ -1122,10 +1169,9 @@ func (s *Server) addDev(a devAsk) (devReply, error) {
 	if err != nil {
 		return devReply{}, err
 	}
-	if !a.user {
-		if err := s.devYes(a, seen, "only the user can agree to a program InOut starts"); err != nil {
-			return devReply{}, err
-		}
+	// Also from the user's own shell, where a Makefile or a hook may run this.
+	if err := s.devYes(a, seen, "only the user can agree to a program InOut starts"); err != nil {
+		return devReply{}, err
 	}
 	defer s.dev.turn(a.project, "")() // one change to the list at a time
 	if list, err = s.devServers(a.project); err != nil {
@@ -1188,9 +1234,11 @@ func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (que
 		in := s.projectWords(a.project)
 		var body []string
 		if len(seen.using) > 0 {
-			body = append(body, "Using it now: "+strings.Join(seen.using, ", ")+".")
+			body = append(body, usingWords(seen.using))
 		}
-		runs := op != "dev-stop" && !s.dev.agreedIn(a.project, a.entry, seen.dir)
+		// What runs is shown even when it's agreed by now, but for one that only
+		// moves.
+		runs := op != "dev-stop" && (len(seen.using) == 0 || !s.dev.agreedIn(a.project, a.entry, seen.dir))
 		if op == "dev-restart" && len(seen.using) > 0 && !runs {
 			run, _ := s.dev.run(a.project, a.Name)
 			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))

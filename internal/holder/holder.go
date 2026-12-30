@@ -36,9 +36,12 @@ var sendTimeout = 10 * time.Second
 
 // Options says what a holder runs and where it listens.
 type Options struct {
-	ID           string
-	Argv         []string
-	Cwd          string
+	ID   string
+	Argv []string
+	Cwd  string
+	// RealCwd has the program started only when Cwd is still a folder with no
+	// link in its path (see enterReal).
+	RealCwd      bool
 	Env          []string // base environment; programEnv's rules are applied on top
 	Cols, Rows   int
 	Socket       string // where this holder listens
@@ -51,6 +54,30 @@ type Options struct {
 	// Inout is the inout this holder swaps itself for on a reload, and that
 	// the program's editor script runs: not this program, for a small holder.
 	Inout string
+}
+
+// RealCwdEnv, when set, is Options.RealCwd.
+const RealCwdEnv = "INOUT_HOLDER_REAL_CWD"
+
+// enterReal makes dir this process's folder, and fails unless it's then in the
+// folder that path names with no link followed: another can have been put
+// there since the user agreed to a program running in it. What this process
+// starts is in the folder looked at, whatever the path becomes.
+func enterReal(dir string) error {
+	if err := os.Chdir(dir); err != nil {
+		return err
+	}
+	in, err := os.Stat(".")
+	if err != nil {
+		return err
+	}
+	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
+		return fmt.Errorf("%s isn't the folder it was", dir)
+	}
+	if at, err := os.Lstat(dir); err != nil || !os.SameFile(in, at) {
+		return fmt.Errorf("%s isn't the folder it was", dir)
+	}
+	return nil
 }
 
 type holder struct {
@@ -161,6 +188,13 @@ func Run(o Options) error {
 	cmd.Dir = o.Cwd
 	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, o.Inout)
 	cmd.Env = env
+	if o.RealCwd {
+		if err := enterReal(o.Cwd); err != nil {
+			writeExitFile(o.ExitFile, []byte(`{"code":126}`))
+			return err
+		}
+		cmd.Dir, cmd.Env = "", append(env, "PWD="+o.Cwd) // the holder's own folder now
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(o.Cols), Rows: uint16(o.Rows)})
 	if err != nil {
 		writeExitFile(o.ExitFile, []byte(`{"code":127}`)) // as a shell reports a program it can't run

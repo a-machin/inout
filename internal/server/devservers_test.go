@@ -413,7 +413,7 @@ func TestTakingOneOffTheList(t *testing.T) {
 // usersShell is a shell the user opened in the project.
 func (w *devWorld) usersShell() string {
 	w.t.Helper()
-	tab, err := w.ts.New("shell", w.repo, "", nil)
+	tab, err := w.ts.New("shell", w.dir, "", nil) // outside git, or its repo becomes the project's
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -424,15 +424,13 @@ func (w *devWorld) usersShell() string {
 	return tab.Record.ID
 }
 
-// The user isn't asked about what they type themselves, but for a command that
-// has changed since they agreed to it.
+// The user typing a start themselves is shown a command that has changed since
+// they agreed to it, and is asked before a stop that others would notice.
 func TestTheUserIsShownAChangedCommandToo(t *testing.T) {
 	w := devWorldWith(t)
 	shell := w.usersShell()
 	e := w.entry()
-	if _, q, err := w.do("dev-add", shell, askNo, devArgs{Name: "web", Entry: &e}); err != nil || q != nil {
-		t.Fatalf("their own add: asked %+v, %v", q, err)
-	}
+	w.must("dev-add", shell, devArgs{Name: "web", Entry: &e})
 	e.Command = append(e.Command, "--more")
 	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
 		t.Fatal(err)
@@ -446,8 +444,13 @@ func TestTheUserIsShownAChangedCommandToo(t *testing.T) {
 		t.Error("it ran")
 	}
 	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if _, q, err := w.do("dev-stop", shell, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "Tag filter") {
+		t.Errorf("their own stop of one a session uses: asked %+v, %v", q, err)
+	}
+	w.must("dev-stop", w.a, devArgs{Name: "web"})
+	w.must("dev-start", shell, devArgs{Name: "web"})
 	if _, q, err := w.do("dev-stop", shell, askNo, devArgs{Name: "web"}); err != nil || q != nil {
-		t.Errorf("their own stop: asked %+v, %v", q, err)
+		t.Errorf("their own stop of their own: asked %+v, %v", q, err)
 	}
 }
 
@@ -521,7 +524,7 @@ func TestASessionStillComingBackUsesItsServer(t *testing.T) {
 	w.ts.pending["coming"] = store.TabRecord{ID: "coming", Name: "Menu page", Renamed: true, ProjectID: w.project, Kind: "claude"}
 	w.ts.returning["coming"] = true
 	w.ts.mu.Unlock()
-	if got := w.srv.devOthers(run, w.b); len(got) != 1 || got[0] != "Menu page" {
+	if got := w.srv.devOthers(run, w.b, false); len(got) != 1 || got[0] != "Menu page" {
 		t.Errorf("others are %q", got)
 	}
 	w.ts.mu.Lock()

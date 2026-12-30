@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -258,8 +259,15 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 		return "", err
 	}
 	confirmed = quoted(confirmed)
-	if s.hasYes("close-tab", caller) {
+	about, yes := s.saidYesTo("close-tab", caller)
+	if yes {
 		confirmed = yesInWindow
+	}
+	if using := s.devTabUsers(tab.Record, caller); len(using) > 0 && (!yes || !reflect.DeepEqual(about, any(using))) {
+		if yes {
+			return "", errChangedMeanwhile
+		}
+		return "", needsYes{error: errors.New("others are using the dev server in it")}
 	}
 	if confirmed == "" {
 		if why := s.closeHeld(id, openedBy(from, tab.Record)); why != nil {
