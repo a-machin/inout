@@ -24,7 +24,7 @@ import (
 func takeStreams(t *testing.T, srv *Server, anyone bool) net.Listener {
 	t.Helper()
 	if anyone {
-		srv.mayStream = func(net.Conn, string) bool { return true }
+		srv.mayStream = func(net.Conn, string) error { return nil }
 	}
 	ln := srv.listenForStreams(paths.Socket())
 	if ln == nil {
@@ -320,7 +320,9 @@ func TestOnlyTheTabsOwnProgramStreams(t *testing.T) {
 	srv, tab, _, dir := watchTab(t, "s1")
 	takeStreams(t, srv, false)
 	st := openStream(t, tab.Record.ID, "s1")
-	st.says(t, `{"end":"refused","why":"it didn't come from a program running in that tab"}`)
+	if got := <-st.lines; !strings.HasPrefix(got, `{"end":"refused","why":"InOut can't`) { // from the test itself
+		t.Fatalf("a program in no tab was told %q", got)
+	}
 	st.says(t, "")
 	if srv.watchers.has(tab.Record.ID) {
 		t.Fatal("it was made the tab's watcher")
@@ -340,7 +342,7 @@ func TestOnlyTheTabsOwnProgramStreams(t *testing.T) {
 		eventually(t, busy, "an answer", func() bool { b, _ = os.ReadFile(out); return len(b) > 0 })
 		return string(b)
 	}
-	if s := got("other", tab.Record.ID); !strings.Contains(s, "didn't come from") {
+	if s := got("other", tab.Record.ID); !strings.Contains(s, "it came from a program running in tab") {
 		t.Errorf("another tab's program was told %q", s)
 	}
 	if s := got("own", ""); s != saysWatching+"\n" {
@@ -356,12 +358,12 @@ func TestAStreamHeldUpDoesntReplaceALaterOne(t *testing.T) {
 		id := tab.Record.ID
 		held, first := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
-		srv.mayStream = func(net.Conn, string) bool {
+		srv.mayStream = func(net.Conn, string) error {
 			if calls.Add(1) == 1 {
 				close(first)
 				<-held
 			}
-			return true
+			return nil
 		}
 		takeStreams(t, srv, false)
 		slow := openStream(t, id, "s1")
@@ -404,7 +406,7 @@ func (l *failingListener) Accept() (net.Conn, error) {
 
 func TestStreamsGoOnAfterAFailedAccept(t *testing.T) {
 	srv, tab, _, _ := watchTab(t, "s1")
-	srv.mayStream = func(net.Conn, string) bool { return true }
+	srv.mayStream = func(net.Conn, string) error { return nil }
 	ln, err := net.Listen("unix", streamSocket(paths.Socket()))
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +423,7 @@ func TestAStreamThatWasGivenUpOnReplacesNothing(t *testing.T) {
 	srv, tab, _, _ := watchTab(t, "s1")
 	id := tab.Record.ID
 	held, came := make(chan struct{}), make(chan struct{})
-	srv.mayStream = func(net.Conn, string) bool { close(came); <-held; return true }
+	srv.mayStream = func(net.Conn, string) error { close(came); <-held; return nil }
 	c := watching(t, srv, id, "s1")
 	takeStreams(t, srv, false)
 	left := openStream(t, id, "s1")
@@ -436,6 +438,28 @@ func TestAStreamThatWasGivenUpOnReplacesNothing(t *testing.T) {
 	if got := claimAs(srv, id, "s1", "d1", "k"); got != fmt.Sprintf(claimed, "still here") {
 		t.Errorf("claimed %s", got)
 	}
+}
+
+// A Claude inside tmux is asked about, as for a call, and has its deliveries once
+// there's a yes.
+func TestAStreamFromAProgramApart(t *testing.T) {
+	srv, ts, ids, _, win := askServer(t)
+	id := ids["agent"]
+	ts.update(id, func(r *store.TabRecord) bool { r.ClaudeSession = "s1"; return true })
+	takeStreams(t, srv, false)
+	win.greetAsking()
+	callsFrom(t, aProgramApart(t))
+	deliver(t, srv, id, "d1", "waits", "s1", true)
+	st := openStream(t, id, "s1")
+	if got := <-st.lines; !strings.Contains(got, "has asked the user") {
+		t.Fatalf("told %q", got)
+	}
+	answerApart(t, win, "y")
+	eventually(t, busy, "a stream after the yes", func() bool {
+		st = openStream(t, id, "s1")
+		return <-st.lines == saysWatching
+	})
+	st.says(t, line("d1", "waits"))
 }
 
 // A server with another mod than the one before leaves that one's files alone: a

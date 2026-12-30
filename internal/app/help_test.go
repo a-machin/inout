@@ -25,7 +25,7 @@ func TestHelpOpensAndCloses(t *testing.T) {
 		if !h.m.helpUp() {
 			t.Fatalf("%v didn't open help", open)
 		}
-		if p := h.plain(); !strings.Contains(p, "HELP · every key") || !strings.Contains(p, "MOVING BETWEEN BLOCKS") || !strings.Contains(p, "j/k scroll") {
+		if p := h.plain(); !strings.Contains(p, "HELP · every key") || !strings.Contains(p, "MOVING BETWEEN AREAS") || !strings.Contains(p, "j/k scroll") {
 			t.Fatalf("%v: no help page:\n%s", open, p)
 		}
 		for _, close := range []string{"esc", "q", "?"} {
@@ -47,7 +47,7 @@ func TestHelpShowsRebindsAndTheReadme(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+n"); !strings.Contains(l, "new shell") {
 		t.Errorf("the page doesn't show new tab on ctrl+n: %q", l)
 	}
-	for _, want := range []string{"MOVING BETWEEN BLOCKS", "Copy mode and scrolling back", "Settings and state"} {
+	for _, want := range []string{"MOVING BETWEEN AREAS", "Copy mode and scrolling back", "Settings and state"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -278,7 +278,7 @@ func helpGroups(rows []helpRow) (order []string, by map[string][]helpRow) {
 func TestHelpGroups(t *testing.T) {
 	km, cmds := decisionsHelpKeymap(t, testSettings(t))
 	order, by := helpGroups(helpKeyLines(km, cmds, true))
-	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "IN A SPLIT", "SIDE VIEW", "FLOATS", "COPY MODE AND SCROLLING BACK", "EVERYTHING ELSE", "PLUGIN KEYS",
+	want := []string{"MOVING BETWEEN AREAS", "HARNESSES (THE CLAUDES THAT LOOK AFTER PROJECTS)", "IN THE PROJECTS AND SESSIONS LISTS", "SESSIONS", "IN A SPLIT", "SIDE VIEW", "FLOATS (WHAT OPENS OVER THE REST)", "COPY MODE AND SCROLLING BACK", "EVERYTHING ELSE", "PLUGIN KEYS",
 		"AFTER ctrl+b · GLOBAL", "AFTER ctrl+b · PROJECT", "AFTER ctrl+b · SESSION", "AFTER ctrl+b · VIEW", "AFTER ctrl+b · SPLIT", "AFTER ctrl+b · PLUGINS"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("headings %v, want %v", order, want)
@@ -286,41 +286,41 @@ func TestHelpGroups(t *testing.T) {
 	rows := map[string][]helpRow{
 		"IN A SPLIT": {
 			{Keys: "ctrl+alt+h j k l", What: "move the pane's edge (hold it)"},
-			{Keys: "ctrl+alt+f", What: "fill the panel, and back"},
+			{Keys: "ctrl+alt+f", What: "show only this pane, or all"},
 		},
-		"MOVING BETWEEN BLOCKS": {
-			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
+		"MOVING BETWEEN AREAS": {
+			{Keys: "ctrl+shift+h j k l / arrows", What: "the area in that direction"},
 			{Keys: "h j k l / arrows (in a list)", What: "the same, from inside a list"},
 			{Keys: "esc / q (in a list)", What: "back to the session"},
-			{Keys: "ctrl+shift+b", What: "column 2, or the projects when they're hidden"},
+			{Keys: "ctrl+shift+b", What: "the sessions list, or the projects when they're hidden"},
 		},
-		"HARNESSES": {
+		"HARNESSES (THE CLAUDES THAT LOOK AFTER PROJECTS)": {
 			{Keys: "ctrl+shift+space", What: "main harness (again: back)"},
 			{Keys: "ctrl+shift+s", What: "this project's harness (again: back)"},
 			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 			{Keys: "ctrl+b f", What: "its forum (again: back)"},
 			{Keys: "ctrl+b B", What: "its board (again: back)"},
 		},
-		"IN COLUMNS 1 AND 2": {
-			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
+		"IN THE PROJECTS AND SESSIONS LISTS": {
+			{Keys: "j k / arrows", What: "move (into the next area at the end)"},
 			{Keys: "enter / click", What: "open"},
 			{Keys: "space / za", What: "fold a repo or group, or peek at a session"},
 			{Keys: "1-9", What: "go to the row with that number"},
 			{Keys: "/", What: "search"},
-			{Keys: "n", What: "new project (column 1)"},
+			{Keys: "n", What: "new project (projects list)"},
 			{Keys: ".", What: "the project's settings"},
 			{Keys: "r", What: "rename"},
-			{Keys: "x", What: "close the session (in column 1, the one that's open)"},
+			{Keys: "x", What: "close the session (from projects, the open one)"},
 			{Keys: "m", What: "move it to another project (the same)"},
 			{Keys: "J K", What: "move it down or up the list"},
 			{Keys: "a", What: "archive the project"},
 			{Keys: "u", What: "restore a project, in Archived"},
-			{Keys: "o", What: "Claude's record (column 2)"},
+			{Keys: "o", What: "Claude's record (sessions list)"},
 			{Keys: "tab / shift+tab", What: "links, once Claude's record is open"},
 		},
 		"SESSIONS": {
-			{Keys: "ctrl+shift+n / p", What: "next / previous in column 2"},
-			{Keys: "cmd+ctrl+shift+n / p", What: "next / previous in column 1"},
+			{Keys: "ctrl+shift+n / p", What: "next / previous session in the list"},
+			{Keys: "cmd+ctrl+shift+n / p", What: "next / previous in the projects list"},
 			{Keys: "ctrl+shift+g", What: "go to what needs you"},
 			{Keys: "ctrl+t", What: "new shell in this project"},
 			{Keys: "ctrl+shift+t", What: "reopen the last closed tab"},
@@ -334,11 +334,11 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "x", What: "close (asks first)"},
 			{Keys: "esc / q", What: "back to the session"},
 		},
-		"FLOATS": {
+		"FLOATS (WHAT OPENS OVER THE REST)": {
 			{Keys: "ctrl+shift+d", What: "this session's decisions"},
 			{Keys: "ctrl+b D", What: "all decisions"},
-			{Keys: `ctrl+\`, What: "project float"},
-			{Keys: "ctrl+|", What: "global float"},
+			{Keys: `ctrl+\`, What: "project float, its pop-up shells"},
+			{Keys: "ctrl+|", What: "global float, shells for no project"},
 			{Keys: "ctrl+shift+o", What: "Claude's record"},
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
@@ -353,10 +353,10 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: `\`, What: "project float"},
 		},
 		"AFTER ctrl+b · VIEW": {
-			{Keys: "b", What: "column 2"},
-			{Keys: "arrows", What: "focus a block"},
-			{Keys: "[", What: "copy mode"},
-			{Keys: "z", What: "hide columns"},
+			{Keys: "b", What: "sessions list"},
+			{Keys: "arrows", What: "go to an area"},
+			{Keys: "[ h", What: "copy, by letter"},
+			{Keys: "z", What: "hide the lists"},
 			{Keys: "v", What: "side view"},
 		},
 		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
@@ -392,13 +392,13 @@ func TestHelpRemapped(t *testing.T) {
 	s.Keys = map[string]string{"palette": "ctrl+alt+o", "notes": ""}
 	km, cmds := decisionsHelpKeymap(t, s)
 	_, by := helpGroups(helpKeyLines(km, cmds, true))
-	if !slices.Contains(by["FLOATS"], helpRow{Keys: "ctrl+alt+o", What: "palette"}) {
-		t.Errorf("palette isn't on ctrl+alt+o: %+v", by["FLOATS"])
+	if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: "ctrl+alt+o", What: "palette"}) {
+		t.Errorf("palette isn't on ctrl+alt+o: %+v", by["FLOATS (WHAT OPENS OVER THE REST)"])
 	}
-	if !slices.Contains(by["FLOATS"], helpRow{Keys: "ctrl+shift+o", What: "Claude's record"}) {
-		t.Errorf("unbinding notes didn't leave only the record: %+v", by["FLOATS"])
+	if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: "ctrl+shift+o", What: "Claude's record"}) {
+		t.Errorf("unbinding notes didn't leave only the record: %+v", by["FLOATS (WHAT OPENS OVER THE REST)"])
 	}
-	for _, r := range by["FLOATS"] {
+	for _, r := range by["FLOATS (WHAT OPENS OVER THE REST)"] {
 		if strings.Contains(r.Keys, "ctrl+shift+e") || strings.Contains(r.Keys, "ctrl+alt+p") {
 			t.Errorf("an old key shows: %+v", r)
 		}
@@ -414,9 +414,9 @@ func TestHelpRemapped(t *testing.T) {
 			t.Errorf("reopen shows with no key: %+v", r)
 		}
 	}
-	for _, r := range by["MOVING BETWEEN BLOCKS"] {
-		if r.What == "focus column 2" {
-			t.Errorf("focus column 2 shows with no direct key: %+v", r)
+	for _, r := range by["MOVING BETWEEN AREAS"] {
+		if strings.HasPrefix(r.What, "the sessions list") {
+			t.Errorf("the sessions list shows with no direct key: %+v", r)
 		}
 	}
 }
@@ -527,13 +527,13 @@ func TestHelpVimOff(t *testing.T) {
 	}
 	_, by := helpGroups(helpKeyLines(keys.Resolve(s), nil, false))
 	for heading, want := range map[string][]helpRow{
-		"MOVING BETWEEN BLOCKS": {
-			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
+		"MOVING BETWEEN AREAS": {
+			{Keys: "ctrl+shift+h j k l / arrows", What: "the area in that direction"},
 			{Keys: "arrows (in a list)", What: "the same, from inside a list"},
 			{Keys: "esc / q (in a list)", What: "back to the session"},
 		},
-		"IN COLUMNS 1 AND 2": {
-			{Keys: "arrows", What: "move (into the next block at the end)"},
+		"IN THE PROJECTS AND SESSIONS LISTS": {
+			{Keys: "arrows", What: "move (into the next area at the end)"},
 			{Keys: "space", What: "fold a repo or group, or peek at a session"},
 			{Keys: "J K", What: "move it down or up the list"},
 		},
@@ -692,7 +692,7 @@ func TestHelpHasEveryListKey(t *testing.T) {
 	in := false // the groups a list's keys are in: others have some of the same keys
 	for _, r := range helpKeyLines(km, nil, true) {
 		if r.Keys == "" && r.What == strings.ToUpper(r.What) && r.What != "" {
-			in = r.What == "MOVING BETWEEN BLOCKS" || r.What == "IN COLUMNS 1 AND 2" || r.What == "EVERYTHING ELSE"
+			in = r.What == "MOVING BETWEEN AREAS" || r.What == "IN THE PROJECTS AND SESSIONS LISTS" || r.What == "EVERYTHING ELSE"
 		}
 		if in {
 			direct = append(direct, r)
@@ -759,7 +759,7 @@ func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
 
 // The built-in plugins' keys are swapped as InOut's own are.
 func TestHelpsReadmeNamesAPluginsKey(t *testing.T) {
-	for own, want := range map[string]string{"prefix U": `ctrl+b U (or "Improvements" in the palette) opens the global float`, "prefix none": `"Improvements" in the palette opens the global float`} {
+	for own, want := range map[string]string{"prefix U": `ctrl+b U (or "Weekly suggestions" in the palette) opens the global float`, "prefix none": `"Weekly suggestions" in the palette opens the global float`} {
 		h := start(t, testSettings(t), 200, 50, threeTabs)
 		h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
 		s := h.m.set

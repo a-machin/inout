@@ -353,7 +353,7 @@ func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
 		after time.Duration
 		shell bool
 	}{
-		"stopped by a signal":       {"kill -TERM $$", 0, false},
+		"stopped by a signal":       {"kill -TERM $$", 10 * time.Second, false},
 		"quit":                      {"exit 0", 10 * time.Second, false},
 		"failed hours later":        {"exit 1", 3 * time.Hour, false},
 		"slow to fail":              {"exit 1", 20 * time.Second, true},
@@ -366,7 +366,7 @@ func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
 			must(t, ts.Renew(id, restartRecord))
 			ts.mu.Lock()
 			e := ts.tabs[id]
-			e.agentResumedAt = e.agentResumedAt.Add(-tc.after)
+			e.agentResumedAt, e.relaunchedAt = e.agentResumedAt.Add(-tc.after), e.relaunchedAt.Add(-tc.after)
 			ts.mu.Unlock()
 			ts.Get(id).Term.Paste("\r")
 			if tc.shell {
@@ -378,6 +378,32 @@ func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
 				t.Errorf("the tab history has %+v", c)
 			}
 		})
+	}
+}
+
+// One that something ended as InOut started it again didn't fail to carry on: it
+// gets its conversation another time, not a shell, and its tab stays.
+func TestAnAgentEndedAsItStartedIsTriedAgain(t *testing.T) {
+	_, ts, dir, id, _ := digging(t)
+	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho \"$@\" >>'"+dir+"/runs'\nread x\nkill -TERM $$\n"), 0o700))
+	must(t, ts.Renew(id, restartRecord))
+	was := ts.Get(id).Term
+	was.Paste("\r")
+	eventually(t, 10*time.Second, "it to be started again", func() bool {
+		tab := ts.Get(id)
+		return tab != nil && tab.Term != was
+	})
+	if r := ts.Get(id).Record; r.Kind != agentKind || r.AgentSession != "conv-1" {
+		t.Errorf("it came back as %s on conversation %q", r.Kind, r.AgentSession)
+	}
+	var runs []string
+	eventually(t, 10*time.Second, "both runs", func() bool {
+		data, _ := os.ReadFile(filepath.Join(dir, "runs"))
+		runs = strings.Split(strings.TrimSpace(string(data)), "\n")
+		return len(runs) == 2
+	})
+	if runs[0] != runs[1] || !strings.Contains(runs[1], "conv-1") {
+		t.Errorf("it was run with %q", runs)
 	}
 }
 

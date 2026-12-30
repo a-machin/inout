@@ -9,11 +9,11 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                              ╭ Reload tab 2? ─────────────────────────────────────────╮                              │
+│                              ╭ Update tab 2 to the newest InOut? ─────────────────────╮                              │
 │                              │ It moves onto the newer InOut build and keeps running. │                              │
 │                              │ Claude resumes the same session.                       │                              │
 │                              │                                                        │                              │
-│                              │ y reload   n / esc not now                             │                              │
+│                              │ y update it   n / esc not now                          │                              │
 │                              ╰────────────────────────────────────────────────────────╯                              │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -27,4 +27,4 @@
 │                                                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-y reload · n/esc not now                                                                                      InOut Term
+y update it · n/esc not now                                                                                   InOut Term

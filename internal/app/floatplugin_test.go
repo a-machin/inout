@@ -204,7 +204,7 @@ func TestHelpDecisionsTab(t *testing.T) {
 	h := decisionsTabWindow(t, decisionsTab())
 	_, by := helpGroups(helpKeyLines(h.m.keymap, h.m.plugins.Commands, true))
 	var got []string
-	for _, r := range by["FLOATS"] {
+	for _, r := range by["FLOATS (WHAT OPENS OVER THE REST)"] {
 		got = append(got, r.Keys+": "+r.What)
 	}
 	if len(got) == 0 || got[0] != "ctrl+shift+d / ctrl+b D: decisions" || strings.Contains(strings.Join(got, "\n"), "big picture") {

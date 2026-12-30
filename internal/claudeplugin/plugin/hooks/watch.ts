@@ -237,7 +237,7 @@ async function give($: Engine, session: string, held: Held, turn: Turn, signal: 
   held.going = false
 }
 
-/** How a watcher ended: `failed` is a stream that never began, or that InOut wouldn't give. */
+/** How a watcher ended: `failed` is a stream that never began. One InOut refuses is `other`: it would refuse the process too. */
 type End = 'renew' | 'replaced' | 'failed' | 'other'
 
 /** What a watcher ended with, whether it gave a delivery, and whether it's a stream given up on as it said nothing. */
@@ -361,7 +361,7 @@ async function streamOnce($: Engine, where: Where, session: string, turn: Turn, 
           waited.abort()
         }
         if (said.end !== undefined) {
-          run.end = said.end === 'renew' || said.end === 'replaced' ? said.end : said.end === 'refused' ? 'failed' : 'other'
+          run.end = said.end === 'renew' || said.end === 'replaced' ? said.end : 'other'
           void stream.return(undefined as never).catch(() => undefined)
           return run
         }

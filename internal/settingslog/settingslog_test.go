@@ -27,7 +27,7 @@ func js(v any) json.RawMessage {
 func move(name string, to any) settings.Move { return settings.Move{Name: name, To: js(to)} }
 
 // declared is what the made-up plugin tally says of its settings.
-var declared = settings.PluginSettings{"plugins.tally.n": {Type: "number", Max: 9}, "plugins.tally.note": {Type: "text"}}
+var declared = settings.PluginSettings{"plugins.tally.n": {Type: "number", Max: 9, Default: 6}, "plugins.tally.note": {Type: "text"}}
 
 // makes makes c in the main settings.
 func makes(t *testing.T, c Change) Change {
@@ -455,6 +455,26 @@ func TestAPersonsStepsAreOneChange(t *testing.T) {
 	}
 	if st, err := os.Stat(paths.SettingChanges()); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("the file's mode is %v, %v", st.Mode(), err)
+	}
+}
+
+// A step from the default and one back to it are said as two changes, as one
+// would go from the default to the default.
+func TestAStepFromTheDefaultAndBack(t *testing.T) {
+	home(t)
+	first, _ := settings.Named("wheelLines")
+	usual := first.Default().(int)
+	set(t, "wheelLines", usual+1)
+	set(t, "wheelLines", usual)
+	all := changes(t)
+	if len(all) != 2 || string(all[0].From) != string(js(usual+1)) || string(all[0].To) != string(js(usual)) {
+		t.Errorf("there and back is %+v", all)
+	}
+	home(t)
+	set(t, "plugins.tally.n", 7)
+	set(t, "plugins.tally.n", 6)
+	if all := changes(t); len(all) != 2 {
+		t.Errorf("a plugin's there and back is %+v", all)
 	}
 }
 

@@ -28,6 +28,9 @@ func watchTab(t *testing.T, session string) (srv *Server, tab *Tab, msgs, dir st
 // watchFrom opens a deliveries-watch connection for tab and session.
 func watchFrom(t *testing.T, srv *Server, tab, session string) *testClient {
 	t.Helper()
+	if tab := srv.tabs.Get(tab); tab != nil && tab.Term != nil {
+		callsFrom(t, tab.Term.ProgramPID())
+	}
 	c := pipeClient(t, srv)
 	args, _ := json.Marshal(map[string]string{"session": session})
 	c.send(protocol.Message{Type: protocol.TypeCall, ID: "w", Op: "deliveries-watch", Caller: tab, Args: args})
@@ -533,6 +536,7 @@ func TestAWatcherThatDoesNotClaimHasGivenWhatItHas(t *testing.T) {
 // claiming opens a watcher that claims.
 func claiming(t *testing.T, srv *Server, tab string) *testClient {
 	t.Helper()
+	callsFrom(t, srv.tabs.Get(tab).Term.ProgramPID())
 	c := pipeClient(t, srv)
 	c.send(protocol.Message{Type: protocol.TypeCall, ID: "w", Op: "deliveries-watch", Caller: tab, Args: json.RawMessage(`{"session":"s1","claims":true}`)})
 	c.next("watching", isType("watching"))

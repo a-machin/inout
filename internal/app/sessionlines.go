@@ -566,6 +566,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		doing = plain(ask, questionRows, purple)
 	case a.Now != "":
 		label := nowLabel(a, f.Now)
+		if summaryOff(f) == "" { // else the line above says it
+			label = cmp.Or(notUpdated(t, a.Now, f.SummariesOff, f.Now), label)
+		}
 		for i, r := range wrapTo(label+a.Now, w, nowRows) {
 			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
 				doing = append(doing, styledLine{{text: label, style: muted}, {text: rest, style: text}})

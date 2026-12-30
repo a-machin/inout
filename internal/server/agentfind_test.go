@@ -228,16 +228,6 @@ func TestAgentsListAgents(t *testing.T) {
 	}
 }
 
-// What a main agent may see beyond another session is only for a program
-// that runs in its tab.
-func TestFindingAsAMainAgentIsChecked(t *testing.T) {
-	for _, op := range []string{"sessions-find", "session-open", "notifications-list"} {
-		if !asMainAgent[op] {
-			t.Errorf("%s isn't checked", op)
-		}
-	}
-}
-
 // answerText is the whole answer to op as it's sent, or why it was refused.
 func answerText(t *testing.T, srv *Server, op, caller string, args any) (string, string) {
 	t.Helper()

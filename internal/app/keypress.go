@@ -60,8 +60,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	unread := m.answersUnread(k)
 	m.pressed.keyed = true
-	if m.answersUnread(k) {
+	if unread {
 		return nil
 	}
 	if m.keepForAgents(msg) {
@@ -126,6 +127,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeArrange:
 		m.arrangeKey(k)
 		return nil
+	case modeGrab:
+		cmd := m.grabKey(k)
+		if m.mode == modeGrab {
+			m.nowTyping(k) // as in copy mode
+		}
+		return cmd
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
@@ -258,7 +265,9 @@ func (m *Model) keepsScroll(k string) bool {
 		return k == m.keymap.Prefix() || jumps || ok && (a == keys.CopyMode || m.toSide(a))
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
-		return ok && (a == keys.CopyMode || m.toSide(a))
+		return ok && (a == keys.CopyMode || a == keys.Grab || m.toSide(a))
+	case modeGrab:
+		return true // they're on the rows Ash is reading
 	}
 	return false
 }
@@ -365,7 +374,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		case a == keys.CloseTab:
 			return m.CloseFloat()
-		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case (a == keys.CopyMode || a == keys.Grab) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
@@ -492,6 +501,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			})
 	case keys.CopyMode:
 		m.startCopy()
+	case keys.Grab:
+		m.startGrab()
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Zoom:
@@ -661,7 +672,7 @@ func (m *Model) reloadTab(at int) {
 		return
 	}
 	tab := m.tabs[at]
-	m.askReload(tab, "Reload tab "+strconv.Itoa(m.tabNumber(tab.ID))+"?", false)
+	m.askReload(tab, "Update tab "+strconv.Itoa(m.tabNumber(tab.ID))+" to the newest InOut?", false)
 }
 
 // askReload is reloadTab for tab, with title as its question. plugins is
@@ -682,7 +693,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	} else if startedAgent(tab) && tab.OldHolder {
 		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
-	m.ask(title, body, "reload", "not now", func() tea.Cmd {
+	m.ask(title, body, "update it", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -713,7 +724,7 @@ func (m *Model) reloadAll() {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "not now", func() tea.Cmd {
+	m.ask("Update "+count+" to the newest InOut?", upperFirst(what)+".", "update them", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})

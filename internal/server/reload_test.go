@@ -276,20 +276,20 @@ func TestReloadAllReportsTheSplit(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.hello()
 	c.send(protocol.Message{Type: protocol.TypeReloadAll})
-	if m := c.next("how reload all went", isType(protocol.TypeInfo)); m.Text != "Reloaded 3 tabs (1 started their program again)" {
+	if m := c.next("how reload all went", isType(protocol.TypeInfo)); m.Text != "Updated 3 tabs (1 started their program again)" {
 		t.Fatalf("reload all said %q", m.Text)
 	}
 	c.send(protocol.Message{Type: protocol.TypeReload, Tab: ids["one"]})
-	if m := c.next("how the reload went", isType(protocol.TypeInfo)); m.Text != "Reloaded one - it kept running" {
+	if m := c.next("how the reload went", isType(protocol.TypeInfo)); m.Text != "Updated one - it kept running" {
 		t.Fatalf("reload said %q", m.Text)
 	}
 	c.send(protocol.Message{Type: protocol.TypeReload, Tab: "nope"})
 	c.next("reloading no tab fails", isType(protocol.TypeError))
 }
 
-// Reloading is only for a window, after A's y/n: nothing running in a tab
-// can reload tabs over the socket.
-func TestReloadIsNoCall(t *testing.T) {
+// Reloading is only ever done after the user's y/n: nothing running in a tab
+// can reload tabs over the socket without it (see yesfirst_test.go).
+func TestReloadIsNoCallWithoutAYes(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "one")
 	for _, op := range []string{"reload-tab", "reload-all"} {
 		for _, caller := range []string{"", ids["one"]} {

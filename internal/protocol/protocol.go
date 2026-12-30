@@ -716,6 +716,8 @@ type Message struct {
 	Op     string          `json:"op,omitempty"`
 	Caller string          `json:"caller,omitempty"`
 	Args   json.RawMessage `json:"args,omitempty"`
+	// PID is the program that made the call, which the server finds for itself.
+	PID int `json:"-"`
 	// reply: the op's answer, or why there is none.
 	Data  json.RawMessage `json:"data,omitempty"`
 	Error string          `json:"error,omitempty"`
@@ -1235,10 +1237,11 @@ type PluginsInfo struct {
 	Installed []PluginName `json:"installed,omitempty"`
 }
 
-// PluginName is a plugin and what it's called.
+// PluginName is a plugin, what it's called and what it does.
 type PluginName struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"`
 }
 
 // PluginCommand is one plugin command for the palette: When is the contexts

@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -132,8 +131,8 @@ func (s *Server) serveStream(conn net.Conn, order int) {
 		return
 	}
 	st := &stream{wake: make(chan struct{}, 1)}
-	if !s.streamsTo(conn, caller) {
-		st.end(endRefused, "it didn't come from a program running in that tab")
+	if err := s.streamsTo(conn, caller); err != nil {
+		st.end(endRefused, err.Error())
 		st.writeAll(conn)
 		return
 	}
@@ -306,10 +305,11 @@ func writeTo(conn net.Conn, b []byte) error {
 	return err
 }
 
-// streamsTo is whether what is on the other end of conn may have tab's deliveries.
-func (s *Server) streamsTo(conn net.Conn, tab string) bool {
+// streamsTo is why what is on the other end of conn can't have tab's deliveries,
+// nil when it can: the same check as for a call.
+func (s *Server) streamsTo(conn net.Conn, tab string) error {
 	if s.mayStream != nil {
 		return s.mayStream(conn, tab)
 	}
-	return s.runsIn(proc.Peer(conn), tab)
+	return s.notItsTab(protocol.Message{Op: "deliveries-watch", Caller: tab}, conn)
 }

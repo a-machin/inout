@@ -146,12 +146,14 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	nextServers    bool                  // macOS held up starting its program again until this server had to go: the next one does it
+	nextServers    bool                  // its program is still to be started again as this server goes: the next one does it
 	redrawn        time.Time             // when InOut last did something its program may draw itself again for (see redrawing)
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
 	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
 	atStart        bool                  // a start started its program again
+	relaunchedAt   time.Time             // when InOut last started its program again
+	cuts           int                   // how many times in a row that was ended as it started (see startAfterCut)
 	typedIn        bool                  // something has been typed in it since its program started or the server did
 	hungUp         bool                  // the server asked its program to stop
 	why            string                // why the tab is closing, once something asked for it
@@ -194,6 +196,7 @@ type Tabs struct {
 	mu        perflog.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
+	apart     *apart                     // the programs that say they're in a tab and run apart from it
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -210,6 +213,7 @@ type Tabs struct {
 	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
 	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
 	notesMu    sync.Mutex               // held while a notes tab is found or opened
+	unpinned   []unpinned               // pins agents removed, oldest first (see takePin)
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -328,6 +332,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		wake:        make(chan struct{}, 1),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
+		apart:       loadApart(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
@@ -515,14 +520,20 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	// A Claude tab counts before its first hook too, and without any set up.
 	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
 	if !o.Unowned {
-		rec.OpenedBy = &store.Opener{Tab: opener}
-		if from.Record.Kind == agentKind {
-			rec.OpenedBy.Run = from.Record.Run
-		} else if c := from.Record.Claude; c != nil {
-			rec.OpenedBy.Session = c.ID
-		}
+		rec.OpenedBy = openerFor(from.Record)
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// openerFor is r's session as a tab it opens notes it.
+func openerFor(r store.TabRecord) *store.Opener {
+	by := &store.Opener{Tab: r.ID}
+	if r.Kind == agentKind {
+		by.Run = r.Run
+	} else if r.Claude != nil {
+		by.Session = r.Claude.ID
+	}
+	return by
 }
 
 // openingRecord is the record of the tab o asks for, in cwd, and the command
@@ -649,6 +660,12 @@ func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
+	return ts.newFloatShell(project, cwd, nil)
+}
+
+// newFloatShell is NewFloatShell for one a session opens: by, nil when it's
+// Ash, may type in it and close it.
+func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -656,7 +673,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by}, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -1065,6 +1082,9 @@ func (ts *Tabs) CloseFor(id, why string) {
 	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
+			if e.nextServers { // which closes it, as this one has no program of it
+				e.tab.Record.Closing, e.tab.Record.ClosingWhy = true, why
+			}
 			e.hungUp = true
 			replacing = replacing || e.tab.Record.Replacing != ""
 			e.tab.Record.Replacing = "" // closed, so not to be started again
@@ -1473,17 +1493,29 @@ func byOrder(a, b store.TabRecord) int {
 	return 0
 }
 
+// leaving says this server is to let go of its tabs, as DetachAll does: from
+// here one whose program is lost is left to the next server.
+func (ts *Tabs) leaving() {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if !ts.closed {
+		ts.detaching = true
+	}
+}
+
+func (ts *Tabs) isLeaving() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.detaching
+}
+
 // DetachAll lets go of every tab without stopping its program, for a server
 // restart: the next server reattaches to the holders. It waits for Start to
 // finish the record it is on, saves tabs.json (with any records Start
 // hadn't reached, and any new tab whose program is still starting), and the
 // Tabs is finished with afterwards.
 func (ts *Tabs) DetachAll() {
-	ts.mu.Lock()
-	if !ts.closed {
-		ts.detaching = true
-	}
-	ts.mu.Unlock()
+	ts.leaving()
 	if !ts.beginClosing() {
 		return
 	}
@@ -1670,6 +1702,10 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			if next, ok := ts.shellInstead(id, code); ok {
 				tm = next // it couldn't carry on its conversation
+				continue
+			}
+			if next, ok := ts.startAfterCut(id, tm, code); ok {
+				tm = next // something ended it as it started
 				continue
 			}
 			ts.exited(id, exitedWith(code))
@@ -2141,6 +2177,11 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
 		return nil, false
+	case errors.Is(err, errLeftToNext):
+		ts.mu.Lock()
+		e.endRestartLocked(errStopping)
+		ts.mu.Unlock()
+		return nil, false
 	case onlyGone(err): // its program exited while the connection was down
 		if next, ok := ts.restartAfterExit(id); ok {
 			return next, true // a reload had ended it, to start it again
@@ -2161,7 +2202,11 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 			e.hungUp = false
 			e.endRestartLocked(errors.New("its holder was lost, so its program was started again as it was"))
 		}
+		closed := e.closing()
 		ts.mu.Unlock()
+		if closed { // while it started, so only the old program was hung up
+			tm.Close()
+		}
 	}
 	return tm, true
 }
@@ -2202,6 +2247,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		forgetPrompts(r)
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
+			e.cuts, e.relaunchedAt = 0, time.Now()
 		}
 		if launched {
 			e.resumedLocked(rec)

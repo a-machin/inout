@@ -17,6 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -40,6 +41,7 @@ type placeMove struct {
 	settingslog.Change
 	label, from, to string
 	item            string // its row, when its editor has several
+	gone            string // the theme that isn't put back with the rest, as it was deleted
 	again           bool   // it undid an undo, so what that took back counts again
 }
 
@@ -167,7 +169,7 @@ func (m *Model) rawWords(r settingRow, raw json.RawMessage) string {
 			if c.Pair() {
 				return theme.CleanName(themeNamed(m.files.themes, c.Light)) + " when it's light, " + theme.CleanName(themeNamed(m.files.themes, c.Dark)) + " when it's dark"
 			}
-			return m.settingWords(r, c)
+			return theme.CleanName(themeNamed(m.files.themes, c.For(false)))
 		}
 	}
 	var v any
@@ -397,9 +399,24 @@ func (m *Model) placeUndo(id string) {
 		m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: c.Project, Undoes: c.ID, Text: c.At.Format(time.RFC3339Nano)})
 		return
 	}
+	var leave []string // what stays as it is while the rest goes back
+	moves := append([]settings.Move{c.Move}, c.With...)
+	if gone := m.themeGone(c); gone != "" {
+		if len(c.With) == 0 {
+			for _, was := range p.moves { // the themes before it can't come back either while this one stays
+				if was.ID == c.ID || was.Name == "theme" && was.Project == "" && len(was.With) == 0 && !was.At.After(c.At) {
+					p.refused = append(p.refused, was.ID)
+				}
+			}
+			m.placeNews("Couldn't undo " + c.label + ": the theme \"" + gone + "\" has been deleted, so " + theme.CleanName(themeNamed(m.files.themes, m.look.id)) + " stays.")
+			return
+		}
+		leave, c.gone = []string{"theme"}, gone
+		moves = slices.DeleteFunc(moves, func(m settings.Move) bool { return slices.Contains(leave, m.Name) })
+	}
 	next := m.files.settings
 	var err error
-	for _, move := range append([]settings.Move{c.Move}, c.With...) {
+	for _, move := range moves {
 		if err != nil {
 			break
 		}
@@ -412,12 +429,29 @@ func (m *Model) placeUndo(id string) {
 	file, log := m.settingsFile, m.settingsLog
 	c.Declared = m.declared()
 	err = m.settingChange(next, err, func() error {
-		_, err := settingslog.UndoSeen(file, log, c.Change)
+		_, err := settingslog.UndoSeen(file, log, c.Change, leave...)
 		return err
 	}, func(m *Model, err error) { m.undone(c, err) })
 	if err != nil {
 		m.undone(c, err)
 	}
+}
+
+// themeGone is the theme that taking c back would bring back when it has been
+// deleted, "" for none.
+func (m *Model) themeGone(c placeMove) string {
+	var was settings.ThemeChoice
+	moves := append([]settings.Move{c.Move}, c.With...)
+	i := slices.IndexFunc(moves, func(m settings.Move) bool { return m.Name == "theme" })
+	if c.Project != "" || i < 0 || moves[i].From == nil || json.Unmarshal(moves[i].From, &was) != nil {
+		return ""
+	}
+	for _, light := range []bool{true, false} {
+		if id := was.For(light); !slices.ContainsFunc(m.files.themes.List(), func(e configfile.Entry) bool { return e.ID == id }) {
+			return cleanWhole(id)
+		}
+	}
+	return ""
 }
 
 // undone says how taking c back went. One that was refused isn't offered
@@ -441,7 +475,9 @@ func (m *Model) undone(c placeMove, err error) {
 		if c.Undoes != "" && !c.again {
 			say = "Redid " + c.label
 		}
-		if c.from != "" {
+		if c.gone != "" { // short, as the bottom bar at 80 columns has 50 for it
+			say = strings.Fields(say)[0] + " all but Theme: \"" + c.gone + "\" has been deleted"
+		} else if c.from != "" {
 			say += ": " + c.from + " again"
 		}
 		if m.placeNews(say); c.Project == "" {

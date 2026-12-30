@@ -232,10 +232,10 @@ func keyList(ks []string) string {
 	return strings.Join(out, " or ")
 }
 
-// oneKey is the first of ks, drawn, or "-" for none.
+// oneKey is the first of ks, drawn, or "no key".
 func oneKey(ks []string) string {
 	if len(ks) == 0 {
-		return "-"
+		return "no key"
 	}
 	return shortKey(ks[0])
 }
@@ -308,8 +308,8 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			if c.keys != nil {
 				right := button("change")
 				if c.none != nil {
-					right += " " + button("none")
-					line.hits = append([]placeHit{{w - 6, 6, func(m *Model) tea.Cmd { c.none(m); return nil }}}, line.hits...)
+					right += " " + button("Remove key")
+					line.hits = append([]placeHit{{w - 12, 12, func(m *Model) tea.Cmd { c.none(m); return nil }}}, line.hits...)
 				}
 				room := w - 1 - 10 - ansi.StringWidth(right) - 1
 				key := ansi.Truncate(c.keys[0], max(room, 0), "…")
@@ -375,13 +375,13 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 		gap()
 		end := keyLine{text: button("Cancel"), hits: []placeHit{{0, 8, func(*Model) tea.Cmd { e.back(); return nil }}}}
 		at := 8
-		if a, kind := e.row().Action, e.kind; !e.prefix && w >= 17 && e.canNone(kind) && len(e.km.KeysOf(a, kind)) > 0 {
-			end.text += " " + button("No key")
-			end.hits = append(end.hits, placeHit{9, 8, func(m *Model) tea.Cmd {
+		if a, kind := e.row().Action, e.kind; !e.prefix && w >= 21 && e.canNone(kind) && len(e.km.KeysOf(a, kind)) > 0 {
+			end.text += " " + button("Remove key")
+			end.hits = append(end.hits, placeHit{9, 12, func(m *Model) tea.Cmd {
 				e.offer(m, func() (keyAsking, *keys.Way) { return e.trying(a, kind, "") })
 				return nil
 			}})
-			at = 17
+			at = 21
 		}
 		end.text += muted.Render(ansi.Truncate(" or esc, which can't be a key itself", max(w-at, 0), "…"))
 		out = append(out, end)
@@ -518,7 +518,7 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 		out[0].Label = "press a new key"
 	}
 	if c.none != nil {
-		out = append(out, Hint{Key: "⌫", Label: "no key", Press: "backspace"})
+		out = append(out, Hint{Key: "⌫", Label: "remove key", Press: "backspace"})
 	}
 	if e.done != nil {
 		if e.mine != "" {

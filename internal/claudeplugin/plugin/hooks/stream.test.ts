@@ -195,13 +195,24 @@ test('not the tab\'s session yet, it opens another later and runs no process', a
   expect(f.kinds()).toEqual(['stream', 'stream', 'stream'])
 })
 
+test('refused, as when InOut asks the user which tab it is in, it tries again and runs no process', async () => {
+  const f = fake()
+  await settle()
+  await f.say(f.last(), { end: 'refused', why: 'it is not in that tab' })
+  await f.pass(2_000)
+  await f.say(f.last(), { end: 'refused', why: 'it is not in that tab' })
+  await f.pass(4_000)
+  f.has.set('a', 'after a yes')
+  await f.say(f.last(), watching, d('a', 'after a yes'))
+  expect(f.gave).toEqual(['after a yes'])
+  expect(f.kinds()).toEqual(['stream', 'stream', 'stream'])
+})
+
 test('with no stream to be had it runs the process, and tries a stream again when that ends', async () => {
-  for (const how of ['refused', 'cannot connect', 'an older InOut', 'silent', 'no streams in this Claude'] as const) {
+  for (const how of ['cannot connect', 'an older InOut', 'silent', 'no streams in this Claude'] as const) {
     const f = fake({ noStreams: how === 'no streams in this Claude' })
     await settle()
-    if (how === 'refused') {
-      await f.say(f.last(), { end: 'refused', why: 'it is not in that tab' })
-    } else if (how === 'cannot connect') {
+    if (how === 'cannot connect') {
       f.last().fail()
     } else if (how === 'an older InOut') {
       f.last().finish({ status: 404 })

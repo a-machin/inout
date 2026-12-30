@@ -334,7 +334,7 @@ func (m *Model) paletteResults() []palItem {
 			}
 		}
 		score := fuzzy(q, a.Label())
-		if was := oldLabels[a]; was != "" {
+		for _, was := range a.OldLabels() {
 			score = max(score, fuzzy(q, was))
 		}
 		if score >= 0 {
@@ -376,12 +376,6 @@ func (m *Model) paletteResults() []palItem {
 	sessions = append(sessions, m.paletteFound()...)
 	out := append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
 	return append(out, m.paletteSettings(q, actions)...)
-}
-
-// oldLabels are names actions had until Dec 2026, which still find them.
-var oldLabels = map[keys.Action]string{
-	keys.NewTab: "New tab", keys.NewAgentTab: "New session on an agent", keys.TabHistory: "Tab history",
-	keys.Zoom: "Zoom", keys.Detach: "Detach", keys.QuitAll: "Quit InOut", keys.FocusList: "Focus column 2",
 }
 
 // ---- projects and sessions ----
@@ -676,7 +670,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		what = cleanWhole(t.Look)
 	}
 	if a := accountOf(t); what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
+		what = m.accountWords(t)
 	}
 	if what != "" {
 		if len(line) > 0 {

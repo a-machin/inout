@@ -110,6 +110,9 @@ func (c *client) watch(m protocol.Message) bool {
 	if err := json.Unmarshal(m.Args, &a); err != nil {
 		return refuse(err.Error())
 	}
+	if err := s.notItsTab(m, c.conn); err != nil {
+		return refuse(err.Error())
+	}
 	tab, err := s.watchedTab(m.Caller, a.Session)
 	if err != nil {
 		return refuse(err.Error())

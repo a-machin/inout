@@ -158,3 +158,28 @@ func TestConfigSaysWhatsHarmless(t *testing.T) {
 		t.Errorf("why isn't said:\n%s", out)
 	}
 }
+
+// The question about undoing a setup shows the agent and role files that come
+// back without what may be a password in them.
+func TestUndoAsksWithoutThePasswordsInAFile(t *testing.T) {
+	r := newConfigRun(t)
+	r.write(filepath.Join(r.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Mine.\n---\nAPI key: Madeup-1\n")
+	r.write(filepath.Join(r.computer.ConfigDir, "roles", "kind.md"), "---\nname: kind\ndescription: Mine.\n---\nBe kind.\n")
+	r.write(filepath.Join(r.computer.ConfigDir, "agents", "helper.json"), `{"name": "Helper", "command": ["x", "--token", "Madeup-2"],}`)
+	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1,
+		"roles": {"critic": ["---", "name: critic", "description: Theirs.", "---", "Be blunt."], "kind": ["---", "name: kind", "description: Theirs.", "---", "Be blunt."]},
+		"agents": {"helper": {"name": "Helper", "command": ["y"]}}}`)
+	r.tab = "t1"
+	asked := inWindow(t, "yes")
+	if code, out := r.run(nil, "load", file); code != 0 {
+		t.Fatal(out)
+	}
+	if code, out := r.run(nil, "undo"); code != 0 {
+		t.Fatal(out)
+	}
+	q := (*asked)[len(*asked)-1]
+	noneSaid(t, "the question "+q.Title, q.Body+q.Whole)
+	if !strings.Contains(q.Whole, "Be kind.") || !strings.Contains(q.Whole, "can't be read as JSON") {
+		t.Errorf("it doesn't show the rest:\n%s", q.Whole)
+	}
+}

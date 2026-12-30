@@ -12,6 +12,7 @@ package app
 
 import (
 	"cmp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -45,7 +46,8 @@ var renamedGroups = map[string]string{"InOut": "Setup"}
 // placeLine is a line of the middle: a heading, a gap with neither, or a row.
 type placeLine struct {
 	heading string
-	row     int // in rows, -1 for none
+	note    string // words of their own, over the rows they're about
+	row     int    // in rows, -1 for none
 }
 
 // placeEditor changes a setting that needs more than a row, such as your own
@@ -524,6 +526,9 @@ func (p *settingsPage) relist(best bool) {
 			}
 		}
 	default:
+		if p.group == "Keys" {
+			p.list = append(p.list, placeLine{note: keySigns(runtime.GOOS), row: -1}, placeLine{row: -1})
+		}
 		for i, r := range p.rows { // the way to the project's settings first
 			if r.key == brokenKey || r.key == projectKey && groupOf(r) == p.group {
 				add("", i)

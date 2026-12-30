@@ -53,7 +53,7 @@ func TestEveryPaneHasAButtonThatTakesItOut(t *testing.T) {
 			if want := map[string]string{"a": "b", "b": "a"}[tab]; h.m.focused != want {
 				t.Errorf("%s: %s taken out, and the keys are with %s", frames, tab, h.m.focused)
 			}
-			if !strings.HasSuffix(h.m.notice, "is out of the split, and still open in column 2") {
+			if !strings.HasSuffix(h.m.notice, "is out of the split, and still open in the sessions list") {
 				t.Errorf("%s: the notice is %q", frames, h.m.notice)
 			}
 			if v := h.plain(); strings.Contains(v, "▯") {
@@ -455,5 +455,22 @@ func TestANarrowPaneKeepsItsSessionsName(t *testing.T) {
 	}), Projects: projects, Project: "p"})
 	if a := h.edgeOf("a"); !strings.Contains(a, "╭ Sending big parcels "+sideMark+"Plan") {
 		t.Errorf("with a hidden side view: %s", a)
+	}
+}
+
+// With no tab open there's no split, wherever the pointer is.
+func TestNoButtonWithNothingOpen(t *testing.T) {
+	h := splitWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeTabs}) // no tabs
+	r := h.m.mainSplit().Term
+	for _, at := range [][2]int{{2, 2}, {r.X + r.W/2, r.Y + r.H/2}, {r.X + r.W - 5, r.Y}} {
+		h.point(at[0], at[1])
+		v := h.plain()
+		if !strings.Contains(v, "Nothing open") {
+			t.Fatalf("something is open:\n%s", v)
+		}
+		if strings.Contains(v, unsplitSays) || strings.Contains(v, unsplitBoxes) {
+			t.Errorf("the pointer at %v: a button with nothing open:\n%s", at, h.view()[r.Y])
+		}
 	}
 }

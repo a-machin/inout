@@ -122,7 +122,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 		t.Errorf("the window has %d", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
-	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 400 mill") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 400 ms") {
 		t.Errorf("row %q", r)
 	}
 	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
@@ -176,7 +176,7 @@ func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	goToRow(t, h, "Wait before the shortcut list")
 	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 500 mill") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 500 ms") {
 		t.Errorf("row %q", r)
 	}
 	h.press("right")

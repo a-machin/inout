@@ -74,6 +74,7 @@ var reviewed = map[string]spot{
 	"internal/server/calls.go tabInput.typeText":              {1, "types what an agent or the user sends"},
 	"internal/server/client.go client.handle":                 {1, "the user pastes"},
 	"internal/server/deliver.go Server.handOver":              {7, "what plugins queued, their instructions, what a main agent may do, and what the project is about; aboutAsk asks for itself"},
+	"internal/server/whosetab.go hookRefused":                 {1, "tells a Claude why InOut refuses it, with each prompt until the user answers, then only as a session starts"},
 	"internal/server/forum.go Server.typeWake":                {1, "types a wake that mayWake let through"},
 	"internal/server/harnesscalls.go Server.makeProject":      {1, "the user or an agent makes a project"},
 	"internal/server/harnesscalls.go Server.carryOnIn":        {1, "the user or an agent carries a session on elsewhere"},
@@ -94,8 +95,7 @@ var reviewed = map[string]spot{
 
 // notAsked are the uses on the list that nothing asks about yet, and why.
 var notAsked = map[Use]string{
-	ForumWake: "holding posts back is being built apart from this, and asks MayWake",
-	Stopped:   "goes out as a forum post, which wakes the main agent whatever the setting is",
+	Stopped: "goes out as a forum post, which wakes the main agent whatever the setting is",
 }
 
 const howTo = `
@@ -243,6 +243,15 @@ func look(fset *token.FileSet, rel string, file *ast.File, found map[string][]us
 				built[n.Type] = true
 				if s, ok := n.Type.(*ast.SelectorExpr); ok && s.Sel.Name == "ServerOptions" {
 					add(key, "instructions for every session", n.Pos())
+				}
+				if id, ok := n.Type.(*ast.Ident); ok && id.Name == "hookAnswer" && strings.HasPrefix(rel, "internal/server/") {
+					for _, e := range n.Elts {
+						if kv, ok := e.(*ast.KeyValueExpr); ok {
+							if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Context" {
+								add(key, "text for a session's hook", n.Pos())
+							}
+						}
+					}
 				}
 			case *ast.KeyValueExpr:
 				if k, ok := n.Key.(*ast.Ident); ok && k.Name == "AdditionalContext" {

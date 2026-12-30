@@ -24,6 +24,14 @@ const (
 	SplitPane   = "split-pane"
 	TakeOutPane = "take-out-pane"
 	SwapPanes   = "swap-panes"
+	ResizePane  = "resize-pane"
+	EvenPanes   = "even-panes"
+	FillPanel   = "fill-panel"
+	ShowPanes   = "show-panes"
+	Float       = "float"
+	GlobalFloat = "global-float"
+	CloseFloat  = "close-float"
+	FloatShell  = "float-shell"
 	Fold        = "fold"
 	Unfold      = "unfold"
 	Zoom        = "zoom"
@@ -33,6 +41,10 @@ const (
 	CloseTab    = "close-tab"
 	ReopenTab   = "reopen-tab"
 	TabHistory  = "tab-history"
+	ReloadTab   = "reload-tab"
+	ReloadAll   = "reload-all-tabs"
+	CarryOn     = "carry-on"
+	ToggleTheme = "toggle-theme"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -54,6 +66,10 @@ var all = []Act{
 	{Name: SplitPane, On: Tab, Must: true, What: "puts a tab in a pane beside another (--beside, your own tab without it), on its right unless --side is left, up or down"},
 	{Name: TakeOutPane, On: Tab, What: "takes a tab out of its split"},
 	{Name: SwapPanes, On: Tab, Must: true, What: "swaps two panes of a split: the tab and the one in --beside"},
+	{Name: ResizePane, On: Tab, What: "makes a pane --side wider, narrower, taller or shorter, a tenth of the panel at a time"},
+	{Name: EvenPanes, On: Tab, What: "makes the panes of a tab's split the same size; the sizes they had aren't kept"},
+	{Name: FillPanel, On: Tab, What: "gives a pane the whole panel, hiding the others of its split"},
+	{Name: ShowPanes, On: Tab, What: "shows every pane of a tab's split again"},
 	{Name: Fold, On: Heading, Must: true, What: "folds a heading in the user's lists, such as a repo's or SESSIONS"},
 	{Name: Unfold, On: Heading, Must: true, What: "unfolds one"},
 	{Name: Zoom, What: "hides the lists so the session has the whole window, or shows them again"},
@@ -62,11 +78,19 @@ var all = []Act{
 	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level)"},
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
+	{Name: FloatShell, On: Project, Server: true, What: "starts a shell in a project's float, or the global float for the top level, without opening the float"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
+	{Name: ReloadTab, On: Tab, Server: true, What: "moves a tab onto the InOut now installed, once the user has said yes to InOut's question"},
+	{Name: ReloadAll, Server: true, What: "does that for every tab, asking the same way"},
+	{Name: ToggleTheme, Server: true, What: "shows the other one of a light and dark pair of themes, until the computer next changes"},
+	{Name: CarryOn, Server: true, What: "types \"carry on\" into the sessions a failed sign-in or a usage limit stopped, asking the same way"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
 	{Name: "notes", On: Project, Goes: true, What: "opens a project's notes"},
+	{Name: Float, On: Project, Goes: true, What: "opens a project's float"},
+	{Name: GlobalFloat, Goes: true, What: "opens the global float"},
+	{Name: CloseFloat, Goes: true, What: "closes the project float or the global one, whichever is open"},
 	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent, asking the user first when that starts it"},
 	{Name: "project-changes", On: Project, Goes: true, What: "opens a project's changes"},
 	{Name: "project-settings", On: Project, Goes: true, What: "opens a project's own settings"},
@@ -94,18 +118,18 @@ const (
 	inList     = "it's a key inside a list"
 	asksFirst  = "InOut asks the user first, and an agent can't answer for them"
 	aNew       = "new_tab or start_session opens one, or inout tab new"
+	aSize      = "resize-pane does that for the pane you name"
+	thePins    = "the pins tool lists, adds, opens and removes them"
 	aSplit     = "split-pane, swap-panes and take-out-pane do that for the tabs you name"
 )
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
-	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 
-	"toggle-motion": aSetting, "toggle-theme": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
+	"toggle-motion": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 
 	"new-tab": aNew, "new-claude-tab": aNew, "new-agent-tab": aNew,
 	"new-shell-right": aNew + ", then split-pane", "new-shell-below": aNew + ", then split-pane", "new-claude-beside": aNew + ", then split-pane",
@@ -114,13 +138,11 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
-	"float": needsHands, "global-float": needsHands,
+	"copy-mode": needsHands, "grab": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
 
 	// The quick keys for a split.
 	"split-with-last": aSplit, "split-with-main": aSplit, "swap-pane-previous": aSplit, "swap-pane-next": aSplit,
-	"resize-left": needsHands, "resize-down": needsHands, "resize-up": needsHands, "resize-right": needsHands,
-	"fill-panel": needsHands, "even-panes": needsHands,
+	"resize-left": aSize, "resize-down": aSize, "resize-up": aSize, "resize-right": aSize,
 
 	"list-down": inList, "list-up": inList, "list-top": inList, "list-bottom": inList, "list-open": inList, "list-back": inList,
 	"list-fold": "fold and unfold do that for the heading you name", "search": needsHands, "next-link": inList, "prev-link": inList,

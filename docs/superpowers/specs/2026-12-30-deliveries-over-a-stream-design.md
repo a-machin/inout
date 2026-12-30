@@ -21,7 +21,7 @@ It's answered a line at a time:
 | `{"end":"renew"}` | this stream has been open long enough | opens the next at once, or after 2 s if this one was open under 30 s |
 | `{"end":"replaced"}` | a newer watcher has the tab | stops |
 | `{"end":"not current"}` | the tab has another session, or none yet | tries later |
-| `{"end":"refused","why"}` | it can't have a stream | runs the program |
+| `{"end":"refused","why"}` | it isn't known to be in that tab | tries later |
 | closed, with none of those | InOut went away | tries later |
 
 "Later" is 2 s, doubling to 30 s.
@@ -39,13 +39,13 @@ To the server a stream is a watcher like the program was, and goes through the s
 
 ## When there's no stream
 
-The mod runs `inout deliveries watch` as before, and tries a stream again when that ends. That's for a Claude Code without streams, an older InOut, another mod that listens in on requests (Claude Code then holds the answer back until its end, so nothing comes within 5 s), and a refusal. After a stream has worked, three in a row have to fail first: otherwise each restart of InOut would put sessions back on the program.
+The mod runs `inout deliveries watch` as before, and tries a stream again when that ends. That's for a Claude Code without streams, an older InOut, or another mod that listens in on requests (Claude Code then holds the answer back until its end, so nothing comes within 5 s). A session that's refused doesn't run it, as the program would be refused too. After a stream has worked, three in a row have to fail first: otherwise each restart of InOut would put sessions back on the program.
 
 A Claude started by an older build runs the older mod, which only knows the program, and the server still answers that.
 
 ## Who may ask
 
-The program asking has to be running in the tab it names. Anything else is refused.
+The program asking has to be running in the tab it names, by the same check as every call (`notItsTab`). One InOut can't place, as inside tmux, is asked about once and refused until there's a yes.
 
 ## A build with another mod
 

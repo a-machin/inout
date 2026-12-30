@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -104,7 +105,7 @@ func TestBoardLanes(t *testing.T) {
 		t.Fatalf("folds after a restart: %+v", got)
 	}
 	agent, _ := sessionTab(t, ts, t.TempDir(), "1B2", claude.Done)
-	for _, op := range []string{"board-lanes", "board-fold", "board-move"} {
+	for _, op := range []string{"board-lanes", "board-fold"} {
 		if fail := boardCall(t, srv, op, agent, map[string]any{"project": "one", "id": "b1"}, nil); fail == "" {
 			t.Errorf("%s from a session wasn't refused", op)
 		}
@@ -289,8 +290,8 @@ func TestBoardOpsOnAnotherProject(t *testing.T) {
 	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"project": "elsewhere"}, nil); !strings.Contains(fail, "elsewhere") {
 		t.Errorf("listing another repo's board: %q", fail)
 	}
-	if fail := boardCall(t, srv, "board-delete", tab, map[string]any{"id": "one/b1"}, nil); fail != errOnlyBoardDeletes.Error() {
-		t.Errorf("a delete by a session: %q", fail)
+	if fail := boardCall(t, srv, "board-delete", tab, map[string]any{"id": "one/b1"}, nil); fail != "" {
+		t.Errorf("a session deleting its own card on another board: %q", fail)
 	}
 }
 
@@ -459,5 +460,224 @@ func TestBoardSaysWhoIsAtWork(t *testing.T) {
 	args := map[string]any{"id": "b1", "title": "mine", "was": board.Text{Title: "not one"}}
 	if fail := boardCall(t, srv, "board-update", tab, args, nil); fail != board.ErrChanged.Error() {
 		t.Errorf("a stale edit: %q", fail)
+	}
+}
+
+// harnessTab is the main harness, at the top level.
+func harnessTab(t *testing.T, ts *Tabs, dir string) string {
+	t.Helper()
+	id, _ := sessionTab(t, ts, dir, "", claude.Done)
+	inProject(ts, id, "", roles.Harness, "", "")
+	return id
+}
+
+// The harness has no board of its own, and reaches every open project's by
+// name, in any repo.
+func TestTheHarnessUsesTheBoards(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	top := harnessTab(t, ts, dir)
+	call := func(op string, args map[string]any, out any) string {
+		t.Helper()
+		return boardCall(t, srv, op, top, args, out)
+	}
+	for op, args := range map[string]map[string]any{"board-list": {}, "board-add": {"title": "x"}, "board-update": {"id": "b1"}, "board-delete": {"id": "b1"}} {
+		if fail := call(op, args, nil); fail != errNameTheProject.Error() {
+			t.Errorf("%s with no project: %q", op, fail)
+		}
+	}
+	var c board.Card
+	if fail := call("board-add", map[string]any{"title": "from the top", "project": "Elsewhere", "column": "doing"}, &c); fail != "" || c.By.Name() != "Main harness" || c.On != "" {
+		t.Fatalf("added %+v, %q", c, fail)
+	}
+	if fail := call("board-update", map[string]any{"id": "elsewhere/b1", "title": "renamed"}, &c); fail != "" || c.Title != "renamed" {
+		t.Fatalf("updated %+v, %q", c, fail)
+	}
+	if fail := call("board-move", map[string]any{"id": "elsewhere/b1", "project": "One"}, &c); fail != "" || c.Was != "elsewhere/b1" {
+		t.Fatalf("moved %+v, %q", c, fail)
+	}
+	var cards []board.Card
+	if fail := call("board-list", map[string]any{"project": "one"}, &cards); fail != "" || len(cards) != 1 {
+		t.Fatalf("listed %+v, %q", cards, fail)
+	}
+	var lanes []board.Lane
+	if fail := call("board-list", map[string]any{"project": "one", "repo": true}, &lanes); fail != "" || len(lanes) != 3 {
+		t.Fatalf("the repo's lanes %+v, %q", lanes, fail)
+	}
+	if fail := call("board-add", map[string]any{"title": "x", "project": "gone"}, nil); !strings.Contains(fail, `no open project is called "gone"`) {
+		t.Errorf("adding to an archived one: %q", fail)
+	}
+	if fail := call("board-delete", map[string]any{"id": "one/b1"}, nil); fail != "" {
+		t.Error(fail)
+	}
+	if fail := call("board-move", map[string]any{"id": "b1", "project": "one"}, nil); !strings.Contains(fail, "project-id/b1") {
+		t.Errorf("a move of a bare id: %q", fail)
+	}
+	// Any card, not only those it added.
+	addTo(t, srv, "elsewhere", "the user's", board.Todo, 5)
+	for _, op := range []string{"board-delete", "board-restore"} {
+		if fail := call(op, map[string]any{"id": "elsewhere/b2"}, nil); fail != "" {
+			t.Errorf("%s: %q", op, fail)
+		}
+	}
+	if fail := call("board-move", map[string]any{"id": "elsewhere/b2", "project": "one"}, nil); fail != "" {
+		t.Error(fail)
+	}
+}
+
+// A session moves a card it added to another project of its repo, and a main
+// agent any card.
+func TestSessionsMoveCards(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	main, _ := sessionTab(t, ts, dir, "main", claude.Done)
+	if err := srv.work.SetMain("ab-616", main); err != nil {
+		t.Fatal(err)
+	}
+	addTo(t, srv, "ab-616", "the user's", board.Todo, 5)
+	boardCall(t, srv, "board-add", session, map[string]any{"title": "its own"}, nil)
+	var c struct {
+		board.Card
+		Undo string
+	}
+	if fail := boardCall(t, srv, "board-move", session, map[string]any{"id": "b1", "project": "One"}, nil); fail != errNotItsCard.Error() {
+		t.Errorf("a session moved the user's: %q", fail)
+	}
+	if fail := boardCall(t, srv, "board-move", session, map[string]any{"id": "b2", "project": "One"}, &c); fail != "" || c.Was != "ab-616/b2" || !strings.Contains(c.Undo, "ab-616") || !strings.Contains(c.Undo, "one/b1") {
+		t.Errorf("moved %+v, %q", c, fail)
+	}
+	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": "b1", "project": "one"}, &c); fail != "" || c.Title != "the user's" {
+		t.Errorf("a main agent moved %+v, %q", c, fail)
+	}
+	at := c.ID
+	// To doing it has whoever moved it, as a move on one board does.
+	boardCall(t, srv, "board-add", main, map[string]any{"title": "started there"}, &c)
+	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": c.ID, "project": "one", "column": "doing"}, &c); fail != "" || c.On != "ab-616/main" {
+		t.Errorf("%q is on it, %q", c.On, fail)
+	}
+	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": at, "from": "One", "project": "ab-616"}, &c); fail != "" || c.Was != "one/"+at {
+		t.Errorf("back from the project named: %+v, %q", c, fail)
+	}
+	for _, args := range []map[string]any{{"do": "delete", "title": "x"}, {"do": "burn"}, {"do": "leave", "take": true}, {"moveTo": "one", "notes": "x"}} {
+		args["id"] = c.ID
+		if fail := boardCall(t, srv, "board-update", main, args, nil); fail != errAlone.Error() {
+			t.Errorf("%v gave %q", args, fail)
+		}
+	}
+	for _, to := range []string{"gone", "elsewhere", ""} {
+		if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": "one/b1", "project": to}, nil); fail == "" {
+			t.Errorf("a move to %q wasn't refused", to)
+		}
+	}
+}
+
+// An archived project's cards can be read, by name or beside the repo's, and
+// not changed.
+func TestReadingAnArchivedProjectsCards(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	addTo(t, srv, "gone", "left behind", board.Todo, 5)
+	var cards []board.Card
+	if fail := boardCall(t, srv, "board-list", session, map[string]any{"project": "Gone"}, &cards); fail != "" || len(cards) != 1 || cards[0].Title != "left behind" {
+		t.Fatalf("%+v, %q", cards, fail)
+	}
+	has := func(args map[string]any) bool {
+		var lanes []board.Lane
+		if fail := boardCall(t, srv, "board-list", session, args, &lanes); fail != "" {
+			t.Fatal(fail)
+		}
+		return slices.ContainsFunc(lanes, func(l board.Lane) bool { return l.Project == "gone" && l.Archived })
+	}
+	if has(map[string]any{"repo": true}) || !has(map[string]any{"repo": true, "archived": true}) {
+		t.Error("the archived lane should show only when asked for")
+	}
+	if !has(map[string]any{"archived": true}) {
+		t.Error("archived by itself doesn't give the archived lane")
+	}
+	for _, with := range []string{"repo", "archived"} {
+		if fail := boardCall(t, srv, "board-list", session, map[string]any{"deleted": true, with: true}, nil); !strings.Contains(fail, "one project at a time") {
+			t.Errorf("deleted with %s: %q", with, fail)
+		}
+	}
+	for op, args := range map[string]map[string]any{"board-update": {"id": "gone/b1", "title": "x"}, "board-delete": {"id": "gone/b1"}, "board-restore": {"id": "gone/b1"}, "board-move": {"id": "gone/b1", "project": "one"}} {
+		if fail := boardCall(t, srv, op, session, args, nil); !strings.Contains(fail, "no open project") {
+			t.Errorf("%s: %q", op, fail)
+		}
+	}
+}
+
+// A float over a main agent or the harness isn't one.
+func TestAFloatOverAMainAgentIsNotOne(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	main, _ := sessionTab(t, ts, dir, "main", claude.Done)
+	if err := srv.work.SetMain("ab-616", main); err != nil {
+		t.Fatal(err)
+	}
+	top := harnessTab(t, ts, dir)
+	over := func(owner string) string {
+		id, _ := sessionTab(t, ts, dir, "", claude.Done)
+		ts.update(id, func(r *store.TabRecord) bool { r.FloatOf, r.ProjectID, r.Title = owner, "", ""; return true })
+		return id
+	}
+	addTo(t, srv, "ab-616", "the user's", board.Todo, 5)
+	addTo(t, srv, "ab-616", "deleted", board.Todo, 5)
+	on := addTo(t, srv, "ab-616", "taken", board.Doing, 5)
+	b, _ := srv.boardFor("ab-616")
+	who := "1B1"
+	if _, err := b.Update(on.ID, board.Change{On: &who}, time.Unix(6, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Delete("b2", nil, srv.clock()); err != nil {
+		t.Fatal(err)
+	}
+	ops := map[string]map[string]any{
+		"board-delete": {"id": "ab-616/b1"}, "board-restore": {"id": "ab-616/b2"}, "board-move": {"id": "ab-616/b1", "project": "one"},
+	}
+	for _, c := range []struct{ caller, want string }{{over(main), errNotItsCard.Error()}, {over(top), errNotInProject.Error()}} {
+		for op, args := range ops {
+			if fail := boardCall(t, srv, op, c.caller, args, nil); fail != c.want {
+				t.Errorf("%s gave %q, want %q", op, fail, c.want)
+			}
+		}
+		if fail := boardCall(t, srv, "board-update", c.caller, map[string]any{"id": "ab-616/b3", "take": false}, nil); fail == "" {
+			t.Error("a float took somebody else off a card")
+		}
+	}
+	// A float has the cards that the tab it's over added.
+	var own board.Card
+	if fail := boardCall(t, srv, "board-add", main, map[string]any{"title": "main's"}, &own); fail != "" {
+		t.Fatal(fail)
+	}
+	for _, op := range []string{"board-delete", "board-restore"} {
+		if fail := boardCall(t, srv, op, over(main), map[string]any{"id": own.ID}, nil); fail != "" {
+			t.Errorf("%s of a card the tab under it added: %q", op, fail)
+		}
+	}
+	// The main agent itself may do each.
+	for _, op := range []string{"board-restore", "board-delete", "board-move"} {
+		args := ops[op]
+		if op == "board-move" {
+			args = map[string]any{"id": "ab-616/b2", "project": "one"}
+		}
+		if fail := boardCall(t, srv, op, main, args, nil); fail != "" {
+			t.Errorf("the main agent's %s: %q", op, fail)
+		}
+	}
+	if fail := boardCall(t, srv, "board-update", main, map[string]any{"id": "ab-616/b3", "take": false}, nil); fail != "" {
+		t.Error(fail)
+	}
+}
+
+// A session reopened in another tab still has the cards it added.
+func TestAReopenedSessionKeepsItsCards(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	was, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	now, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	boardCall(t, srv, "board-add", was, map[string]any{"title": "x"}, nil)
+	if fail := boardCall(t, srv, "board-delete", now, map[string]any{"id": "b1"}, nil); fail != errNotItsCard.Error() {
+		t.Fatalf("before it's reopened: %q", fail)
+	}
+	ts.record.Reopened(ts.Get(was).Record, now)
+	if fail := boardCall(t, srv, "board-delete", now, map[string]any{"id": "b1"}, nil); fail != "" {
+		t.Error(fail)
 	}
 }

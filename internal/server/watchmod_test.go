@@ -40,6 +40,7 @@ func startMod(t *testing.T, srv *Server, tab, session, way string) *modWatcher {
 	if exec.Command(node, "-e", "process.exit(process.features.typescript ? 0 : 1)").Run() != nil {
 		t.Skip("this node can't run TypeScript")
 	}
+	callsFrom(t, srv.tabs.Get(tab).Term.ProgramPID()) // it's the test's own program, not the tab's
 	ln, err := net.Listen("unix", paths.Socket())
 	if err != nil {
 		t.Fatal(err)
