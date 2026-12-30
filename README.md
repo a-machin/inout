@@ -659,6 +659,11 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 
 Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
 
+The key you leave with is ignored if it comes again within 750 ms, as it's probably held down or pressed twice. That has two limits:
+
+- Leave with `y` or `q` and type that same letter within 750 ms, and the letter is lost.
+- If the window stalls for 200 ms while you hold the key down, one repeat of it can still reach the program.
+
 How far back it goes depends on how much was drawn:
 
 | | Goes back |

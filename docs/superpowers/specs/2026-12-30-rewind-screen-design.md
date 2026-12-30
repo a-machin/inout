@@ -30,10 +30,12 @@ A window that shows the tab has usually read the screen by then, and that readin
 
 The window is copy mode's frozen view with a past screen in its place. All that keeps keys, pastes and the mouse from the program in copy mode holds here too. It asks the server for one screen at a time, and keys held down while an answer is on its way are one ask when it comes.
 
+Two places see to that, in `internal/app/pastinput.go`, and no other has to. `forPast` is asked of every message before anything else, and says whether it's for a past screen that's up, has just gone or couldn't be shown. `toProgram` is the only code that gives a program a key, a paste, a click or a turn of the wheel, and it refuses what is. One test tries every input with every way rewinding ends or doesn't start, and another fails when anything else makes input for a program.
+
 Nothing pressed for a past screen reaches the program as rewinding ends either:
 
 - When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until Ash pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
-- When Ash leaves, the same key again within 750 ms is taken as held down or pressed twice, and dropped. So is the wheel while it runs on. A letter that leaves (`y`, `q`) and starts the next word straight away is lost too: a lost letter shows, and a leaked key might not.
+- When Ash leaves, the same key again within 750 ms is taken as held down or pressed twice, and dropped. So is the wheel while it runs on. A letter that leaves (`y`, `q`) and starts the next word straight away is lost too: a lost letter shows, and a leaked key might not. If the window stalls for 200 ms while the key is held down, one repeat can still get through.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 
 ## Never on disk
