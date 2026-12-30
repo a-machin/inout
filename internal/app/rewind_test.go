@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -341,10 +342,13 @@ func TestRewindLook(t *testing.T) {
 // BenchmarkRewind is a step back in the window: the answer to it and the
 // drawing after.
 func BenchmarkRewind(b *testing.B) {
-	m := busyWindow(b, 0)
+	m := busyWindow(b, 500)
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Project: "p0", Tabs: slices.Clone(m.allTabs[:10]), Projects: m.projects}})
+	m.goToTab("t0")
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeScreen, Tab: "t0", Rows: 40, Full: true, Lines: map[int]string{0: "now"}, Cursor: &protocol.Cursor{}}})
 	m.startRewind()
 	if m.copy == nil {
-		b.Fatal("it didn't start")
+		b.Fatalf("it didn't start: tab %q, link %v, screen %v, nothing open %v", m.termID(), m.link, m.screens[m.termID()] != nil, m.nothingOpenTerm())
 	}
 	_, h := m.termArea()
 	rows := make([]string, h)
