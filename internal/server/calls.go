@@ -107,6 +107,7 @@ type forumPostArgs struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects"`
 	ReplyTo string   `json:"replyTo"`
+	Later   []string `json:"later"`   // those in Affects with nothing to do about it now
 	Project string   `json:"project"` // another project's forum, by id or name
 
 	Summary   string `json:"summary"`   // the post in a sentence for A ("" from an older session)
@@ -349,8 +350,11 @@ func (s *Server) registerMCPCalls() {
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
+		if err := laterNames(a.Later, a.Affects); err != nil {
+			return nil, err
+		}
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
-			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo,
+			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo, Later: a.Later,
 			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
 		if err != nil {
 			return nil, err

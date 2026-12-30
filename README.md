@@ -254,6 +254,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `b` | Go to the sessions list |
 | `left` / `down` / `up` / `right` | Go to the area that way |
 | `[` | Copy mode |
+| `h` | Put a letter on each link, file, branch, commit and command on screen, to copy it or type it in |
 | `z` | Hide or show both lists |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 
@@ -630,6 +631,18 @@ Relative line numbers show beside the terminal only (numbering the shell's lines
 
 InOut turns on mouse reporting, so to select text with Warp's own drag-select hold a modifier key. A plain drag inside InOut selects in copy mode instead. A program that tracks the mouse itself (vim with `mouse=a`, say) gets plain clicks and drags, so hold `shift` to select over one. One that asks for every mouse move also gets the pointer's with no button held, with the keys there or not, and one move past its last column and row when the pointer leaves it.
 
+### Taking something by its letter
+
+The prefix then `h` puts a letter on every link, file, branch, commit and command on screen that InOut recognises. The letters are on the frame at the left, on the row each thing is on, and each thing is lit in the colour of its letter. The rest is dimmed, and nothing moves.
+
+| Key | Action |
+| --- | --- |
+| a letter | Copy it |
+| its capital | Type it into this session, without pressing Enter |
+| `esc` or `q` | Leave |
+
+The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
+
 ## What a shell ran
 
 A shell's row in column 2 shows the last command in it, at the left, and at the right how it went:
@@ -944,7 +957,7 @@ Which tabs a session may touch:
 | `run_action` | anyone | Runs one of InOut's own actions, or a plugin's command, by name, when you ask, as `inout act` does |
 | `notes_path` | anyone | The path of its tab's notes file |
 | `start_session` | anyone | Starts a session in a role under the caller, on Claude or another agent, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone | Posts to the project's forum, or to another project's when it's named, which goes to that project's main agent. A post has a one-line `summary` for you, and `needsUser` when you have something to do. Reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
+| `forum_post`, `forum_read` | anyone | Posts to the project's forum, or to another project's when it's named, which goes to that project's main agent. A post has a one-line `summary` for you, and `needsUser` when you have something to do. `later` names those in `affects` with nothing to do about it now: they aren't woken, and get it at their next turn, or after 45 minutes without one (on low token use, only at their next turn). Reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
 | `board_add`, `board_list`, `board_update` | anyone in a project; harness, by naming one | Adds, lists and changes cards on the repo's board: move, edit, take, leave, clear notes. An archived project's cards can be listed. Deleting a card, bringing one back for 30 days (yours too) and moving one to another project are for the harness and main agents, or the session that added it |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
@@ -1165,7 +1178,7 @@ What each setting does, by its name in `settings.json`:
   - A session that asks you something in its reply is flagged only when the reply's last line ends in a question mark, so you can miss one that's put another way.
   - The weekly suggestions don't start by themselves, and one InOut had started ends. `inout improve run` still starts one, and that one carries on.
   - The harness and your standing projects' main agents open without their first message, and wait for yours. A main agent isn't asked to write what its project is about.
-  - Forum posts still wake the sessions they're for, as they do on `high`.
+  - A forum post its author marked as able to wait doesn't wake that session, and comes with its next turn however long that is. Other posts still wake the sessions they're for, as they do on `high`.
   - Everything you ask for still goes ahead, such as improving a prompt. So does what keeps your work safe: a main agent is still told when a session under it stops part way.
   - A plugin is told the setting, and what it spends is up to whoever wrote it.
 - **`sleepAfterHours`**: how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168. 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, needs you, is flagged or showing, holds something half typed or runs something it started. Nor does a project's main agent.
@@ -1214,7 +1227,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `copy-mode`, `grab`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 

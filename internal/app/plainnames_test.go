@@ -115,24 +115,45 @@ func TestUndoOfADeletedTheme(t *testing.T) {
 	wantSaid(t, "again", pageText(t, h), "There's nothing to undo.")
 }
 
-// So does undoing "put everything back" when the theme was one of them.
+// Undoing "put everything back" when a theme it took has been deleted since
+// puts the other settings back and says which one stays.
 func TestUndoOfEverythingWithADeletedTheme(t *testing.T) {
-	h, path := themesHarness(t, `{"theme":"sea","motion":"off"}`, map[string]string{"sea": `{"name":"Sea","extends":"nord"}`})
-	wide(h)
-	sea := settings.NamedTheme("sea")
-	from, _ := settings.Raw(sea)
-	c := placeMove{Change: settingslog.Change{ID: "all", Move: settings.Move{Name: "motion"}, With: []settings.Move{{Name: "theme", From: from}}}}
-	if got := h.m.themeGone(c); got != "" {
-		t.Errorf("%q is there", got)
-	}
-	if err := os.Remove(filepath.Join(filepath.Dir(path), "themes", "sea.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.m.reloadSettings(false); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.m.themeGone(c); got != "sea" {
-		t.Errorf("gone: %q", got)
+	for _, width := range []int{160, 80} {
+		h, path := themesHarness(t, `{"theme":"sea","motion":"off","wheelLines":7}`, map[string]string{"sea": `{"name":"Sea","extends":"nord"}`})
+		h.update(tea.WindowSizeMsg{Width: width, Height: 40})
+		h.press("esc") // out of the list of themes
+		var ms []settings.Move
+		for _, name := range []string{"theme", "motion", "wheelLines"} {
+			ms = append(ms, settings.Move{Name: name})
+		}
+		all, err := settingslog.Make(h.m.settingsFile, h.m.settingsLog, settingslog.Change{Move: ms[0], With: ms[1:]})
+		if err != nil || len(all.With) != 2 {
+			t.Fatal(all, err)
+		}
+		if err := os.Remove(filepath.Join(filepath.Dir(path), "themes", "sea.json")); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.m.reloadSettings(true); err != nil {
+			t.Fatal(err)
+		}
+		h.press("ctrl+z")
+		if !sameFile(t, path, `{"motion":"off","wheelLines":7}`) {
+			t.Errorf("undo wrote %s", readText(t, path))
+		}
+		said := strings.Join(strings.Fields(h.plain()), " ")
+		if want := `Undid all but Theme: "sea" has been deleted`; !strings.Contains(said, want) {
+			t.Errorf("at %d wide it doesn't say %q:\n%s", width, want, h.plain())
+		}
+		// Undoing that undo takes back only what it put back.
+		undo := h.m.settingsPage.moves[0]
+		if undo.Undoes != all.ID {
+			t.Fatalf("the last change is %+v", undo.Change)
+		}
+		h.m.placeUndo(undo.ID)
+		h.press("down") // what it began is done with the next key
+		if !sameFile(t, path, `{}`) {
+			t.Errorf("redo wrote %s", readText(t, path))
+		}
 	}
 }
 

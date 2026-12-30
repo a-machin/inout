@@ -66,6 +66,16 @@ func (h *fakeHost) stop(tab, cwd, float string) {
 	h.notify("claude/stop", params)
 }
 
+// prompt tells Main a prompt was sent to tab's Claude, in the tab's own Claude
+// unless float is given.
+func (h *fakeHost) prompt(tab, text, float string) {
+	params := map[string]any{"tab": tab, "session": "s1", "transcriptPath": transcript(h.t), "prompt": text}
+	if float != "" {
+		params["float"] = float
+	}
+	h.notify("claude/userPromptSubmit", params)
+}
+
 // recordTitle is the title in the .claude.json beside the note, or "".
 func recordTitle(project, note string) string {
 	b, err := os.ReadFile(filepath.Join(notesDir(project), note+".claude.json"))
@@ -279,6 +289,73 @@ func TestNoFlagSameLineTwice(t *testing.T) {
 	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Three", "for_you": "Sign in, please"}))
 	h.stop("t1", project, "")
 	h.wait("the new line's flag", "tab/flag", func(p map[string]any) bool { return p["text"] == "Sign in, please" })
+}
+
+// saysNext makes the next record one with title that asks question.
+func saysNext(t *testing.T, title, question string) {
+	t.Helper()
+	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": title, "for_you": question}))
+}
+
+func TestTheSameQuestionAskedAgainFlagsAgain(t *testing.T) {
+	project := t.TempDir()
+	settings, _ := fakeClaude(t, "")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+	flags := func(what string, want int) {
+		t.Helper()
+		if n := h.count("tab/flag", nil); n != want {
+			t.Fatalf("%d flags %s, want %d", n, what, want)
+		}
+	}
+
+	saysNext(t, "One", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the first record", "One")
+	flags("for the question", 1)
+
+	// The turn's record made again.
+	saysNext(t, "One again", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the first turn's second record", "One again")
+	flags("with the turn's record made twice", 1)
+
+	// A turn begun by something other than the user.
+	for i, prompt := range []string{
+		"", // Claude's own, as when something in the background is done
+		"<task-notification>\n<task-id>b1</task-id>", "Another Claude session sent a message:\nhello",
+		"<cross-session-message from=\"x\">hello</cross-session-message>",
+	} {
+		h.prompt("t1", prompt, "")
+		title := "Notice " + string(rune('a'+i))
+		saysNext(t, title, "Shall I push?")
+		h.stop("t1", project, "")
+		h.rowDetail("the record after a notice", title)
+		flags("after "+prompt, 1)
+	}
+	// Nor is what's asked in the tab's floating terminal.
+	h.prompt("t1", "what is this?", "f1")
+	saysNext(t, "Float", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the record after the float's prompt", "Float")
+	flags("after a prompt in the float", 1)
+
+	// The user answers, and the last turn's record is made again before the
+	// new turn has ended.
+	h.prompt("t1", "not yet", "")
+	saysNext(t, "Refreshed", "Shall I push?")
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+	h.rowDetail("the refreshed record", "Refreshed")
+	flags("for the old turn, with a new one going", 1)
+
+	saysNext(t, "Two", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the second turn's record", "Two")
+	flags("once it's asked again", 2)
+	saysNext(t, "Two again", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the second turn's second record", "Two again")
+	flags("with the second turn's record made twice", 2)
 }
 
 func TestLabelsBackAfterRestart(t *testing.T) {

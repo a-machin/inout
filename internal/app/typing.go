@@ -233,7 +233,7 @@ type keysAt struct {
 	project string
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
-	copying bool       // copy mode has them, whose keys end no program
+	copying bool       // copy mode has them, or the letters (grab.go), whose keys end no program
 	strip   string     // the strip's tab, when it has them in place of tab
 	asks    bool       // A's last key was one that asks for what comes next (enterAsks)
 }
@@ -243,8 +243,8 @@ func (m *Model) keysNow() keysAt {
 		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
 	scope := m.openScope()
 	was.program = m.openTabFloat() != nil || scope != nil ||
-		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
-	was.copying = m.mode == modeCopy
+		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy || m.mode == modeGrab)
+	was.copying = m.mode == modeCopy || m.mode == modeGrab
 	was.asks = m.enterAsks()
 	if m.dockKeys() {
 		was.strip = m.dock.tab
@@ -550,12 +550,12 @@ func (m *Model) typingTick() tea.Cmd {
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
 // by itself, or the shell an agent goes to, is to wait: A is arranging a split,
-// is typing in InOut, in the float that's open or in the session with none, or
-// is on the way somewhere, or to a tab of a float that's still to come. From a
-// plugin's own float or strip its keys are commands, so what it opens for them
-// was asked for and doesn't wait for the typing.
+// picking a letter, typing in InOut, in the float that's open or in the session
+// with none, or on the way somewhere, or to a tab of a float that's still to
+// come. From a plugin's own float or strip its keys are commands, so what it
+// opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.mode == modeArrange || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
+	if m.mode == modeArrange || m.mode == modeGrab || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
 		return true
 	}
 	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {

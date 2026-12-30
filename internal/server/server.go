@@ -161,10 +161,18 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.accept(ln)
 
-	how := stopRestart
+	how, why := stopRestart, ""
 	select {
 	case <-ctx.Done():
+		why = context.Cause(ctx).Error() // which signal it was
 	case how = <-srv.stopping:
+		why = map[int]string{stopRestart: "a window or command asked it to restart",
+			stopShutdown: "InOut is being quit", stopUpdate: "a new build was installed"}[how]
+	}
+	stopped := time.Now()
+	log.Printf("server: stopping: %s", why)
+	if how != stopShutdown {
+		tabs.leaving()
 	}
 	ln.Close()
 	// Every plugin is told to shut down, and has gone, before the tabs are
@@ -178,6 +186,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.DetachAll()
 	}
 	<-restored
+	log.Printf("server: let go of its tabs, %.1f s after it was told to stop", time.Since(stopped).Seconds())
 	srv.close()
 	if srv.upd != nil {
 		// An update stopped part-way kills its build (go and all) before
@@ -747,6 +756,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPluginCalls()
 	s.dropOldCallsLater()
 	s.tellNoted()
+	s.spend.Changed(func(spend.Level) { s.lookAtHeldAgain() })
 	return s
 }
 

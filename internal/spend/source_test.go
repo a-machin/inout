@@ -95,8 +95,7 @@ var reviewed = map[string]spot{
 
 // notAsked are the uses on the list that nothing asks about yet, and why.
 var notAsked = map[Use]string{
-	ForumWake: "holding posts back is being built apart from this, and asks MayWake",
-	Stopped:   "goes out as a forum post, which wakes the main agent whatever the setting is",
+	Stopped: "goes out as a forum post, which wakes the main agent whatever the setting is",
 }
 
 const howTo = `

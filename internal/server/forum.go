@@ -43,12 +43,19 @@ type projectForum struct {
 
 	mu    sync.Mutex // guards marks; held while a post's sessions are woken
 	marks map[string]*tabMarks
+
+	// heldNext is when a held post may next be due (see wakeForHeld): zero is
+	// now. heldReads is how often it has looked, for tests.
+	heldNext  time.Time
+	heldReads int
 }
 
-// tabMarks is the posts one tab has been given, by id.
+// tabMarks is the posts one tab has been given, by id, and those held for it,
+// given since or not (see later.go).
 type tabMarks struct {
 	Delivered []string `json:"delivered,omitempty"`
 	Woken     []string `json:"woken,omitempty"`
+	Held      []string `json:"held,omitempty"`
 }
 
 // forumFor is project's forum, opened the first time it is asked for.
@@ -100,7 +107,7 @@ func (s *Server) addPost(project string, p work.Post, quiet string) (work.Post, 
 		return work.Post{}, err
 	}
 	pf.mu.Lock() // so nobody finds the post before its mark
-	posted, err := pf.forum.Post(p, s.clock())
+	posted, err := pf.forum.Post(p, s.now())
 	if err == nil && quiet != "" {
 		pf.markWoken(quiet, posted.ID)
 	}
@@ -178,23 +185,43 @@ func (s *Server) sayStopped(r store.TabRecord) {
 // wake types a prompt into each session in project that p names and that
 // mayWake allows, and posts "woke <key>" for each. A session it doesn't
 // wake gets p through the hook (pendingPosts), or when A stops looking at
-// it (wakeWaiting).
+// it (wakeWaiting). One with nothing to do about p now isn't woken for it
+// (see later.go).
 func (s *Server) wake(project string, p work.Post) {
 	pf, err := s.forumFor(project)
 	if err != nil {
 		log.Printf("server: can't wake anyone for %s in %s: %v", p.ID, project, err)
 		return
 	}
+	var posts []work.Post // for what p replies to
+	if len(p.Later) > 0 && p.ReplyTo != "" {
+		if posts, err = pf.forum.Read("", ""); err != nil {
+			log.Printf("server: can't read the forum of %s, so %s waits for nobody: %v", project, p.ID, err)
+			p.Later = nil
+		}
+	}
 	pf.mu.Lock()
 	records := projectRecords(s.tabs.List(), project)
 	var woken []store.TabRecord
+	held := false
 	for _, r := range records {
-		if r.Key == "" || !work.Names(p.Affects, r.Key, newestOnWorkstream(records, r.Key)) {
+		newest := newestOnWorkstream(records, r.Key)
+		if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
+			continue
+		}
+		if canHold(posts, r, p, newest) {
+			m := pf.marksOf(r.ID)
+			m.Held = append(m.Held, p.ID)
+			held = true
+			pf.lookBy(s.dueAt(r, p))
 			continue
 		}
 		if s.claimWake(pf, r, p) {
 			woken = append(woken, r)
 		}
+	}
+	if held {
+		pf.save()
 	}
 	pf.mu.Unlock()
 	for _, r := range woken {
@@ -232,7 +259,13 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !work.Names(p.Affects, r.Key, newest) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
+			continue
+		}
+		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
+			if at := s.dueAt(r, p); s.now().Before(at) {
+				pf.lookBy(at)
+			}
 			continue
 		}
 		claimed := s.claimWake(pf, r, p)
@@ -321,7 +354,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.now())
 		if err != nil {
 			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
 			return
@@ -605,15 +638,13 @@ func (s *Server) readUnseen(tab string) ([]work.Post, error) {
 	if err != nil {
 		return nil, err
 	}
-	newest := newestOnWorkstream(projectRecords(s.tabs.List(), rec.ProjectID), rec.Key)
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
+	records := projectRecords(s.tabs.List(), rec.ProjectID)
+	newest := newestOnWorkstream(records, rec.Key)
 	var out []work.Post
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < rec.Created || pf.has(tab, p.ID, false) {
-			continue
-		}
-		if slices.Contains(p.Affects, "all") || (rec.Key != "" && work.Names(p.Affects, rec.Key, newest)) {
+		if p.From.Tab != tab && !pf.has(tab, p.ID, false) && pf.isFor(rec, p, newest) {
 			out = append(out, p)
 		}
 	}
@@ -729,6 +760,20 @@ func projectRecords(tabs []*Tab, project string) []store.TabRecord {
 		}
 	}
 	return out
+}
+
+// isFor reports whether p is one for session r to be given: held for it, or
+// made since it was and naming it. newest is whether r is the newest on its
+// workstream now, which it needn't be still for what was held for it. pf.mu
+// must be held.
+func (pf *projectForum) isFor(r store.TabRecord, p work.Post, newest bool) bool {
+	if pf.heldFor(r.ID, p.ID) {
+		return true
+	}
+	if p.At < r.Created {
+		return false
+	}
+	return slices.Contains(p.Affects, "all") || r.Key != "" && work.Names(p.Affects, r.Key, newest)
 }
 
 // newestOnWorkstream is whether key, a session such as "1B2", is the newest
@@ -912,7 +957,8 @@ func (s *Server) refreshForumFacts(project string) bool {
 // or count, or its to do or doing count, has. It also notes each project's
 // repo for the boards, sees that a repo has one board tab, and tells the
 // windows of settings that changed, theirs and each project's own, and has the
-// theme follow its files and the computer. It stops with the server.
+// theme follow its files and the computer, and wakes sessions for posts that
+// have waited long enough. It stops with the server.
 func (s *Server) watchForums() {
 	if !s.begin() {
 		return
@@ -928,6 +974,9 @@ func (s *Server) watchForums() {
 			}
 			if !p.Archived && s.refreshBoardFacts(p.ID, false) {
 				changed = true
+			}
+			if !p.Archived {
+				s.wakeForHeld(p.ID)
 			}
 		}
 		if changed {

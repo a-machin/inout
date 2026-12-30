@@ -35,6 +35,8 @@ type Job struct {
 	Cwd        string
 	Model      string
 	Claude     string
+	// Turn is which of the turns the user began it's of. Only the notes use it.
+	Turn int
 	// Asked is that the user asked for it, so it goes ahead on low token use.
 	Asked bool
 	// Permit is leave to spend the tokens, which Run needs.

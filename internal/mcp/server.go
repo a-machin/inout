@@ -150,6 +150,7 @@ type (
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text" jsonschema:"the post"`
 		Affects []string `json:"affects,omitempty" jsonschema:"the workstream keys it affects (1B for a workstream, 1B1 for one session, main for the main agent, all for everyone); only main in another project's forum"`
+		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do about it now: they get it at their next turn instead of being woken"`
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the id of the post it answers or follows on from, so it shows under it"`
 		Project string   `json:"project,omitempty" jsonschema:"another project's forum to post to, by its id or name (projects_list has them); this tab's own project when left out"`
 

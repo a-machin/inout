@@ -46,8 +46,11 @@ const (
 	// are still stopped after a usage limit has lifted.
 	CarryOn  Action = "carry-on"
 	CopyMode Action = "copy-mode"
-	Palette  Action = "palette"
-	Zoom     Action = "zoom"
+	// Grab puts a letter on each link, file, branch, commit and command on
+	// screen, to copy it or type it in.
+	Grab    Action = "grab"
+	Palette Action = "palette"
+	Zoom    Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -269,6 +272,7 @@ var labels = map[Action]string{
 	ReloadAllTabs:    "Update all tabs to the newest InOut",
 	CarryOn:          "Carry on stopped sessions",
 	CopyMode:         "Copy mode",
+	Grab:             "Copy a link, file or command by letter",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show both lists",
 	Float:            "Project float",
@@ -354,6 +358,7 @@ var oldLabels = map[Action][]string{
 	PrevTab:          {"Previous tab"},
 	NextPlace:        {"Next in column 1"},
 	PrevPlace:        {"Previous in column 1"},
+	Grab:             {"Grab from the screen"},
 	ReloadTab:        {"Reload tab"},
 	ReloadAllTabs:    {"Reload all tabs"},
 	Zoom:             {"Hide or show the columns", "Zoom"},
@@ -418,7 +423,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Grab, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -536,7 +541,7 @@ var afterPrefix = map[Group][]prefixItem{
 	GroupView: {
 		on("b", "sessions list", FocusList),
 		on("left down up right", "go to an area", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[", "copy mode", CopyMode),
+		on("[ h", "copy, by letter", CopyMode, Grab),
 		on("z", "hide the lists", Zoom),
 		on("v", "side view", SideView),
 	},
