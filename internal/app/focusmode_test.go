@@ -456,3 +456,27 @@ func TestFocusModeTakesDownAHiddenSessionsToast(t *testing.T) {
 		t.Errorf("the key goes to %q", h.m.focused)
 	}
 }
+
+// Focus mode going off with nothing open leaves it so, and once the user has gone
+// somewhere closing a tab goes where it always did, as the server has it.
+func TestFocusModeGoingOffWithNothingOpen(t *testing.T) {
+	h, _ := focusHarness(t)
+	send := func(project string, on *protocol.Focus, tabs []protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: project, FocusMode: on})
+	}
+	three := append(focusTabsList(), protocol.TabInfo{ID: "l3", Name: "Sign out", Kind: "claude", Order: 3, ProjectID: "login", State: "done"})
+	tabs := flagged(three, "l2", 5)
+	on := &protocol.Focus{Project: "recipe", Since: 1}
+	send("recipe", on, tabs)
+	send("recipe", on, tabs[1:])
+	send("recipe", nil, tabs[1:])
+	if h.m.focused != "" {
+		t.Fatalf("leaving it opens %q", h.m.focused)
+	}
+	h.m.SelectTab("l1")
+	send("login", nil, tabs[1:])
+	send("login", nil, tabs[2:])
+	if h.m.focused != "l2" {
+		t.Errorf("with it off, closing one goes to %q, want the next, l2", h.m.focused)
+	}
+}

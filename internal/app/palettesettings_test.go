@@ -248,3 +248,19 @@ func TestASettingThatCostsIsReadFirst(t *testing.T) {
 		}
 	}
 }
+
+// A click on its value in the list goes into it, and turns it over only once it shows.
+func TestAClickOnASettingThatCostsShowsItFirst(t *testing.T) {
+	h, path := themeHarness(t, `{"askClosingQuestions":false}`)
+	h.m.openPlaceOn(settingRow{key: "tokenUse"}.id(), false)
+	id := settingRow{key: "askClosingQuestions"}.id()
+	h.m.placeValueClick(id)
+	if got := fileValue(t, path, "askClosingQuestions"); got != "false" || h.m.settingsPage.sel != id || !h.m.settingsPage.inside {
+		t.Fatalf("the first click left %s in the file, on %q", got, h.m.settingsPage.sel)
+	}
+	h.m.placeValueClick(id)
+	h.update(nil)
+	if got := fileValue(t, path, "askClosingQuestions"); got != "true" {
+		t.Errorf("the second left %s", got)
+	}
+}

@@ -668,13 +668,18 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 
 // placeValueClick is a click on a setting's value in the list. One of two turns
 // over. Any other is gone into, where every choice shows, so that nobody
-// clicks through them to find one.
+// clicks through them to find one. So is one that spends the user's plan, until
+// what it costs shows.
 func (m *Model) placeValueClick(id string) tea.Cmd {
 	p := m.settingsPage
+	read := id == p.sel && m.costShown()
 	if id == p.sel && p.typing() || !m.placeSelect(id) {
 		return nil
 	}
 	r := m.rowNow()
+	if r.costs && !read {
+		return m.placeEnter()
+	}
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil

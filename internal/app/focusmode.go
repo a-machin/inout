@@ -79,7 +79,7 @@ func (m *Model) focusTold(on *protocol.Focus) {
 // for the user is left for them to go to. So is any that waits once it has gone
 // off with nothing open.
 func (m *Model) landsOn(tabs []protocol.TabInfo) []protocol.TabInfo {
-	if m.focusOn == nil && !m.nothing {
+	if m.focusOn == nil && (!m.nothing || m.focused != "") {
 		return tabs
 	}
 	waits := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats))
