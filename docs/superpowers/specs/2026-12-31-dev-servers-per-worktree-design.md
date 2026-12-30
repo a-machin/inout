@@ -30,7 +30,11 @@ SERVERS 2
 
 **What the program is told.** Its port goes in place of `{port}` in the command and address, and is in the variable `PORT`.
 
-**Kept by worktree.** A server's notes and its tab are under `web@<the checkout's path>`. Start, stop and restart are about the worktree the caller is in. A server that was running when its entry was changed from one kind to the other is still found, until it's stopped.
+**Kept by worktree.** A server's notes and its tab are under `web@<the checkout's path>`. Start, stop and restart are about the worktree the caller is in, also from another repo inside it, such as a submodule. That holds for a server all share too, which used to run from the main checkout when asked for there. From outside the project's worktrees, start gives the main checkout's, and stop and restart are refused.
+
+**Turns.** Starts, stops and restarts of one name go one at a time, whichever worktree they're for. So a start can wait some seconds for another worktree's restart.
+
+**Changed kind.** A server that was running when its entry was changed from one kind to the other is still found, until it's stopped.
 
 **A yes** is for the command with `{port}` in it and the real folder, so each worktree's first start asks.
 

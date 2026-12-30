@@ -387,3 +387,18 @@ func TestAServerOfADeletedWorktree(t *testing.T) {
 		return len(w.srv.dev.runsOf(w.project, "web")) == 0
 	})
 }
+
+// A project whose repo has gone doesn't run its server in one around it.
+func TestARepoThatHasGoneIsNotTheOneAroundIt(t *testing.T) {
+	outer := gitRepo(t, "outer")
+	in := filepath.Join(outer, "recipe")
+	if err := os.MkdirAll(in, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := itsCheckout(in); got != "" {
+		t.Errorf("a folder with no repo of its own is taken as %s", got)
+	}
+	if got := itsCheckout(outer); got != sameplace.Real(outer) {
+		t.Errorf("a repo's own checkout is %q", got)
+	}
+}

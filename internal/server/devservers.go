@@ -232,15 +232,20 @@ func (d *devList) turn(project, name string) (done func()) {
 	return one.(*sync.Mutex).Unlock
 }
 
-// runsOf is copies of project's runs of the server name, or of all with "" for
-// either, by port.
+// runsOf is copies of project's runs of the server name, or of all its servers
+// with "", by port.
 func (d *devList) runsOf(project, name string) []devRun {
+	return d.runsWhere(func(of string, r *devRun) bool { return of == project && (name == "" || r.Entry.Name == name) })
+}
+
+// runsWhere is copies of the runs that are wanted, by name and port.
+func (d *devList) runsWhere(want func(project string, r *devRun) bool) []devRun {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []devRun
 	for of, runs := range d.saved.Runs {
 		for _, r := range runs {
-			if (project == "" || project == of) && (name == "" || r.Entry.Name == name) {
+			if want(of, r) {
 				c := *r
 				c.Users = slices.Clone(r.Users)
 				out = append(out, c)
@@ -774,7 +779,16 @@ func (s *Server) devTree(a devAsk) (root string, away, known bool) {
 	if root, known = s.devRoot(a); root != "" || !known {
 		return root, false, known
 	}
-	return checkoutOf(s.devRepo(a.project)), true, true
+	return itsCheckout(s.devRepo(a.project)), true, true
+}
+
+// itsCheckout is repo as checkoutOf has it, "" when it isn't one any more, and
+// not one it's inside.
+func itsCheckout(repo string) string {
+	if root := checkoutOf(repo); root != "" && sameDir(root, repo) {
+		return root
+	}
+	return ""
 }
 
 // devTurn is turn for a's server, whose key may have changed while it waited.
@@ -1034,7 +1048,7 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	others := s.devOthers(r, a.caller, a.user)
 	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root && a.entry.PerWorktree {
 		fmt.Fprintf(&b, "\nThat's another worktree's. \"inout dev start %s\" gives you your own.", a.Name)
-	} else if a.away {
+	} else if a.away && r.Root == a.tree {
 		b.WriteString("\nThis folder isn't in one of the project's worktrees, so that's its main checkout's.")
 	} else if root != "" && r.Root != "" && root != r.Root {
 		fmt.Fprintf(&b, "\nThat isn't your checkout, which is %s (%s), so your changes aren't in it. \"inout dev restart %s\" runs it from yours.", short(root), branchOf(root), a.Name)
@@ -1296,7 +1310,7 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 		return "", "", errSlowGit
 	}
 	if root = cmp.Or(root, s.devRepo(a.project)); a.entry.PerWorktree {
-		root = checkoutOf(root)
+		root = itsCheckout(root)
 	}
 	dir = a.entry.Dir(root)
 	if dir == "" {
@@ -1321,9 +1335,8 @@ func (s *Server) devPortTaken(a devAsk) error {
 	s.dev.mu.Lock()
 	given := s.dev.ports[port]
 	s.dev.mu.Unlock()
-	for _, r := range s.dev.runsOf("", "") { // one starting on a port it was given doesn't answer yet
-		given = given || r.Port == port && s.devLive(r)
-	}
+	// One starting on a port it was given doesn't answer yet.
+	given = given || slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool { return r.Port == port }), s.devLive)
 	if given || s.devTaken(port) {
 		if of := s.devOnPort(port); of != "" {
 			return fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
@@ -1345,7 +1358,7 @@ func (s *Server) devPortKnown(a devAsk, port int) bool {
 		}
 	}
 	s.dev.mu.Unlock()
-	return slices.ContainsFunc(s.dev.runsOf("", ""), func(r devRun) bool { return r.port() == port && s.devLive(r) })
+	return slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool { return r.port() == port }), s.devLive)
 }
 
 // devGivePort is the port a's server is to run on, in the checkout root: its
