@@ -242,6 +242,14 @@ func compareEmulators(a, b *Emulator) string {
 				}
 			}
 		}
+		if sa.hidden.width != sb.hidden.width || len(sa.hidden.rows) != len(sb.hidden.rows) {
+			return fmt.Sprintf("hidden screen %d size differs", i)
+		}
+		for y := range sa.hidden.rows {
+			if la, lb := sa.hidden.rows[y].appendTo(nil), sb.hidden.rows[y].appendTo(nil); !slices.Equal(la, lb) {
+				return fmt.Sprintf("hidden screen %d row %d: %q != %q", i, y, la.String(), lb.String())
+			}
+		}
 		if sa.cur != sb.cur || sa.saved != sb.saved {
 			return fmt.Sprintf("screen %d cursor: %+v != %+v", i, sa.cur, sb.cur)
 		}
@@ -284,6 +292,9 @@ func compareEmulators(a, b *Emulator) string {
 func checkUsedBounds(e *Emulator) string {
 	for i := range e.scrs {
 		scr := &e.scrs[i]
+		if scr != e.scr {
+			continue // it has no cells, see hidden.go
+		}
 		if len(scr.used) != scr.Height() {
 			return fmt.Sprintf("screen %d: %d bounds for %d lines", i, len(scr.used), scr.Height())
 		}

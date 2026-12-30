@@ -750,7 +750,9 @@ func (e *Emulator) registerDefaultCsiHandlers() {
 		switch value {
 		case 0:
 			x, _ := e.scr.CursorPosition()
-			e.tabstops.Reset(x)
+			if x < e.Width() { // InOut patch, as in horizontalTabSet
+				e.tabstops.Reset(x)
+			}
 		case 3:
 			e.tabstops.Clear()
 		default:
