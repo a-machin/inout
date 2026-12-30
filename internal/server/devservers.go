@@ -87,7 +87,7 @@ type devList struct {
 	lists    map[string][]devservers.Entry // each project's, as last read
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
-	shown    sync.Map                      // op and tab -> the entry the user was last asked about
+	shown    sync.Map                      // devAsk.asking -> the entry the user was asked about
 	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
 	saves    int // under mu
@@ -258,6 +258,10 @@ func (s *Server) adoptDev(project string, list []devservers.Entry) {
 		root := checkoutOf(r.Cwd)
 		run := devRun{Tab: r.ID, Entry: e, Root: root, Dir: r.Cwd, Branch: branchOf(root), By: "a session before InOut restarted", At: r.Created}
 		s.dev.mu.Lock()
+		if s.dev.knowsLocked(r.ID) { // it was being started just now
+			s.dev.mu.Unlock()
+			continue
+		}
 		if was := s.dev.saved.Runs[project][e.Name]; was == nil || was.Ended || s.tabs.ended(was.Tab) {
 			if s.dev.saved.Runs[project] == nil {
 				s.dev.saved.Runs[project] = map[string]*devRun{}
@@ -274,6 +278,10 @@ func (s *Server) adoptDev(project string, list []devservers.Entry) {
 func (d *devList) knows(tab string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.knowsLocked(tab)
+}
+
+func (d *devList) knowsLocked(tab string) bool {
 	for _, runs := range d.saved.Runs {
 		for _, r := range runs {
 			if r.Tab == tab {
@@ -460,6 +468,9 @@ type devArgs struct {
 	Name  string            `json:"name,omitempty"`
 	Cwd   string            `json:"cwd,omitempty"`
 	Entry *devservers.Entry `json:"entry,omitempty"` // for dev-add
+	// Call is this run of inout dev's own, so two at once from one session
+	// don't share what the user was shown.
+	Call string `json:"call,omitempty"`
 }
 
 // devReply is what they answer.
@@ -478,6 +489,9 @@ type devAsk struct {
 	user        bool             // the user typed it themselves, in a shell of theirs
 	entry       devservers.Entry // Name's on the list, but for dev-add
 }
+
+// asking is which question a's is.
+func (a devAsk) asking() string { return a.op + " " + a.from + " " + a.Call }
 
 func (s *Server) registerDev() {
 	for op, do := range map[string]func(devAsk) (devReply, error){
@@ -574,7 +588,7 @@ func (s *Server) devYes(a devAsk, why string) error {
 	if !s.hasYes(a.op, a.from) {
 		return needsYes{error: errors.New(why)}
 	}
-	if shown, ok := s.dev.shown.Load(a.op + " " + a.from); !ok || !shown.(devservers.Entry).Same(a.entry) {
+	if shown, ok := s.dev.shown.Load(a.asking()); !ok || !shown.(devservers.Entry).Same(a.entry) {
 		return errChangedMeanwhile
 	}
 	return nil
@@ -906,6 +920,9 @@ func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
 	if end, ok := s.dev.early[run.Tab]; ok { // it has ended already
 		run.Ended, run.Stopped, run.How, run.Last = true, end.Stopped, end.How, end.Last
 		delete(s.dev.early, run.Tab)
+	} else if was := s.dev.saved.Runs[a.project][a.Name]; was != nil && was.Tab == run.Tab && was.Ended {
+		// Another call noted it first (adoptDev), and then it ended.
+		run.Ended, run.Stopped, run.How, run.Last = true, was.Stopped, was.How, was.Last
 	}
 	if s.dev.saved.Runs[a.project] == nil {
 		s.dev.saved.Runs[a.project] = map[string]*devRun{}
@@ -1064,7 +1081,7 @@ func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (que
 		if err != nil {
 			return q, err
 		}
-		s.dev.shown.Store(op+" "+r.ID, a.entry)
+		s.dev.shown.Store(a.asking(), a.entry)
 		in := s.projectWords(a.project)
 		run, had := s.dev.run(a.project, a.Name)
 		var using []string

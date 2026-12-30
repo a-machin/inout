@@ -463,12 +463,17 @@ func TestAYesIsToWhatWasShown(t *testing.T) {
 		}
 	}
 	change("--one")
-	raw, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo})
+	raw, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo, Call: "first"})
 	m := protocol.Message{Op: "dev-start", Caller: w.a, Args: raw}
 	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, raw); err != nil {
 		t.Fatal(err)
 	}
 	change("--two")
+	// Another call of the same session has the user asked about that one.
+	other, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo, Call: "second"})
+	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, other); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.srv.runFor(m, m.Op, raw); err != errChangedMeanwhile {
 		t.Errorf("a yes to --one with --two on the list: %v", err)
 	}
