@@ -94,12 +94,12 @@ func TestManifestParses(t *testing.T) {
 		opens[c.ID] = c.Space + c.List
 	}
 	for id, title := range map[string]string{
-		"notes.picker":  "Notes picker",
+		"notes.picker":  "All notes in this project",
 		"notes.line":    "Add a line to this tab's notes",
 		"notes.refresh": "Refresh Claude's record",
-		"notes.ask":     "Ask a question",
-		"notes.asks":    "Asks",
-		"notes.keep":    "Keep this Ask",
+		"notes.ask":     "Ask a quick question",
+		"notes.asks":    "Your quick questions",
+		"notes.keep":    "Keep this quick question open",
 	} {
 		if titles[id] != title {
 			t.Errorf("command %s is titled %q, want %q", id, titles[id], title)
@@ -123,8 +123,8 @@ func TestManifestParses(t *testing.T) {
 	for k, want := range map[string]key{
 		"prefix O": {"notes.picker", "Project", "all notes"},
 		"prefix E": {"notes.line", "Session", "add a note"},
-		"prefix a": {"notes.ask", "Session", "ask a question"},
-		"prefix A": {"notes.asks", "Session", "asks"},
+		"prefix a": {"notes.ask", "Session", "quick question"},
+		"prefix A": {"notes.asks", "Session", "your questions"},
 	} {
 		if keys[k] != want {
 			t.Errorf("key %s is %+v, want %+v", k, keys[k], want)
@@ -138,10 +138,10 @@ func TestManifestParses(t *testing.T) {
 	}
 
 	want := []pluginapi.Setting{
-		{Key: "record", Title: "Keep a record of each session", About: "After each turn, a small extra Claude reads the session and notes what it's about, its plan and its links. To see them, search InOut for Claude's record.", Type: "bool", Default: true},
-		{Key: "model", Title: "Model that writes the record", About: "The Claude model that writes the record of each session, and writes up the answers in your list of Asks. Sonnet is the bigger model and uses more of your allowance.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
-		{Key: "claude", Title: "Program that writes the record", About: "The Claude program that writes the record of each session and improves a prompt. Leave it empty to use the claude you have. Give only the program, with no options after it.", Type: "text", Runs: true},
-		{Key: "askHours", Title: "Hours before an Ask closes", About: "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
+		{Key: "record", Title: "Keep a record of each session", About: "After each reply, a small extra Claude reads the session and writes a summary of it, with its plan and its links. To see it, search InOut for Claude's record. Nothing is written by itself while InOut's token use is low.", Type: "bool", Default: true},
+		{Key: "model", Title: "Model that writes the record", About: "The Claude model that writes the record of each session, and writes up the answers to your quick questions. Sonnet is the bigger model and uses more of your Claude plan.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		{Key: "claude", Title: "Program that writes the record", About: "Which claude command InOut runs to write the record of each session and to improve a prompt. Leave it empty unless you have more than one. Give only the program, with no options after it.", Type: "text", Runs: true},
+		{Key: "askHours", Title: "Hours before a quick question closes", About: "A quick question (an Ask) goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
 	}
 	if len(m.Settings) != len(want) {
 		t.Fatalf("settings %+v", m.Settings)

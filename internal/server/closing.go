@@ -75,7 +75,7 @@ func (s *Server) closingDue(t *Tab, now time.Time) bool {
 	}
 	quiet := sinceDone(r, now)
 	return quiet >= closingQuiet && quiet < closingLate && sleepable(t, now, closingQuiet) &&
-		!s.isClosing(r.ID) && !s.waits.any(r.ID) && !s.finish.about(r.ID) && !s.stopsNow(r.ProjectID)
+		!s.isClosing(r.ID) && !s.waits.any(r.ID) && !s.finish.about(r.ID) && !s.stopsNow(s.carryProject(r))
 }
 
 // askQuiet asks every session that's due at now. It reads transcripts, so never
@@ -116,7 +116,7 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		return errors.New("is answering them now")
 	case s.isClosing(tab):
 		return errors.New("is closing")
-	case by == byAgent && (s.finish.about(tab) || s.stopsNow(t.Record.ProjectID)):
+	case by == byAgent && (s.finish.about(tab) || s.stopsNow(s.carryProject(t.Record))):
 		return errors.New("has been asked to finish up and stop")
 	case by == byAgent && sinceDone(t.Record, s.now()) >= closingLate:
 		return errors.New("has been quiet for too long, so asking would read its whole conversation again. The user can still ask, from the palette")

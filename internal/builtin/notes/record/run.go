@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,8 @@ type Job struct {
 	Cwd        string
 	Model      string
 	Claude     string
+	// Turn is which of the turns the user began it's of. Only the notes use it.
+	Turn int
 	// Asked is that the user asked for it, so it goes ahead on low token use.
 	Asked bool
 	// Permit is leave to spend the tokens, which Run needs.
@@ -63,6 +66,9 @@ var ErrNoTurn = errors.New("no turn in the transcript")
 func Run(j Job) (any, error) {
 	began := time.Now()
 	turn, ok, err := ReadTurn(j.Reader, j.Transcript)
+	if errors.Is(err, fs.ErrNotExist) { // Claude makes it at the first prompt
+		return nil, ErrNoTurn
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the transcript: %w", err)
 	}

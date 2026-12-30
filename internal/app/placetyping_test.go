@@ -369,7 +369,7 @@ func TestEnterOnNothingKeepsAWrongValue(t *testing.T) {
 
 // The way back for one that's typed, by keyboard: nothing in its box.
 func TestAnEmptiedBoxPutsItBack(t *testing.T) {
-	for label, key := range map[string]string{"Wait before the shortcut list": "keyPopup.delayMs", "Open files to edit with": "edit"} {
+	for label, key := range map[string]string{"Wait before the shortcut list": "keyPopup.delayMs", "Program for editing files": "edit"} {
 		h, path := settingsPageHarness(t, `{"keyPopup": {"delayMs": 500}, "edit": ["code", "-w"]}`)
 		goToRow(t, h, label)
 		h.press("enter", "ctrl+u")
@@ -432,5 +432,33 @@ func TestNoWordTypedInTheListChangesASetting(t *testing.T) {
 	h.press("enter", "u")
 	if v := fileValue(t, path, "motion"); v != "" {
 		t.Errorf("u inside it left %s", v)
+	}
+}
+
+// Space inside a look setting moves Settings aside to show the window, so a
+// sentence typed there goes on in the strip. Only the arrows change one there.
+func TestASentenceTypedOverTheWindow(t *testing.T) {
+	for _, vim := range []bool{true, false} {
+		rows, on := typingRows(t, vim, false)
+		n := 0
+		for _, r := range rows {
+			h, text := on(r.id())
+			if !h.m.placeCanSee(r) || !r.picks() {
+				continue
+			}
+			n++
+			was := text()
+			h.press("enter", "space")
+			if !h.m.settingsPage.aside {
+				t.Fatalf("%s: space didn't show the window", r.id())
+			}
+			typeText(h, "close the useful halls")
+			if text() != was {
+				t.Errorf("%s, vim keys %v: it changed something", r.id(), vim)
+			}
+		}
+		if n < 5 {
+			t.Errorf("only %d settings to see on the window", n)
+		}
 	}
 }

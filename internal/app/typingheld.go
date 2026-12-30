@@ -190,6 +190,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return
 		}
+		if m.mode == modeGrab {
+			if k.String() == "esc" || k.String() == "q" {
+				m.leaveGrab()
+			}
+			return // a letter for something on screen, never the program's
+		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
 			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return

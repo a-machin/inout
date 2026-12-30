@@ -312,6 +312,33 @@ func (s *Server) carryOnStopped() string {
 	return s.saidCarriedOn(tabs, errs)
 }
 
+// carryOnForAgent is carryOnStopped once the user has said yes to an agent. It
+// leaves out what mayCarryOn does.
+func (s *Server) carryOnForAgent() string {
+	tabs, errs := s.carryOnLeft(s.mayCarryOn)
+	if len(tabs) == 0 {
+		return "None carried on: " + s.noneToCarryOn()
+	}
+	return s.saidCarriedOn(tabs, errs)
+}
+
+// mayCarryOn reports whether an agent may have r carried on, which it can't in
+// a project that the user or a budget has asked to stop.
+func (s *Server) mayCarryOn(r store.TabRecord) bool { return !s.stopsNow(s.carryProject(r)) }
+
+// toCarryOn is the sessions carryOnForAgent starts again.
+func (s *Server) toCarryOn() []*Tab {
+	return s.tabsWhere(func(r store.TabRecord) bool { return s.leftStopped(r) && s.mayCarryOn(r) })
+}
+
+// noneToCarryOn is why toCarryOn has none.
+func (s *Server) noneToCarryOn() string {
+	if len(s.tabsWhere(s.leftStopped)) > 0 {
+		return "the sessions that stopped are in projects the user or a budget has asked to stop. The user can start them, with \"Carry on stopped sessions\" in the palette"
+	}
+	return "no session is waiting to be carried on"
+}
+
 // leftStopped reports whether r's Claude stopped as its sign-in failed, or is
 // still stopped at a limit that has lifted.
 func (s *Server) leftStopped(r store.TabRecord) bool {

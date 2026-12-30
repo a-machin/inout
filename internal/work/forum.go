@@ -59,6 +59,9 @@ type Post struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
 	ReplyTo string   `json:"replyTo,omitempty"`
+	// Later is the names in Affects with nothing to do about it now (see
+	// CanWait).
+	Later []string `json:"later,omitempty"`
 	// Summary is the post in a sentence for the user, which is how the forum
 	// lists it; "" for one from an older session (see Headline).
 	Summary string `json:"summary,omitempty"`

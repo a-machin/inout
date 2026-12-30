@@ -312,6 +312,9 @@ func pluginRow(ps protocol.PluginSetting) settingRow {
 		if d, ok := ps.Default.(string); ok {
 			r.def = d
 		}
+		if r.key == "plugins.notes.claude" {
+			r.empty = "your usual claude"
+		}
 	}
 	return r
 }

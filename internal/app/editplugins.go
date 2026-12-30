@@ -111,12 +111,16 @@ func (e *pluginsEditor) Took(m *Model) {
 	for _, one := range m.plugins.Installed {
 		has := slices.ContainsFunc(m.plugins.Settings, func(ps protocol.PluginSetting) bool { return ps.Plugin == one.ID })
 		if name := cmp.Or(one.Name, one.ID); !has && !said[one.ID] {
-			add(pluginItem{name: one.ID}, placeItem{Heading: name, Value: "nothing to set", Entry: settings.Entry{Label: name, About: name + " is installed and has no settings."}})
+			does := ""
+			if one.About != "" {
+				does = strings.TrimSuffix(cleanWhole(one.About), ".") + ". "
+			}
+			add(pluginItem{name: one.ID}, placeItem{Heading: name, Value: "nothing to set", Entry: settings.Entry{Label: name, About: does + "It has nothing to set."}})
 		}
 	}
 	last := placeItem{Heading: "Something else", Value: "›", Entry: settings.Entry{Label: "+ Set something not listed", About: addPluginAbout, Find: "add new"}}
 	if len(m.plugins.Installed) == 0 && len(m.plugins.Settings) == 0 {
-		add(pluginItem{name: "none"}, placeItem{Heading: "No plugins", Value: "none installed", Entry: settings.Entry{Label: "Plugins",
+		add(pluginItem{name: "none"}, placeItem{Heading: "Your plugins", Value: "no plugins yet", Entry: settings.Entry{Label: "Plugins",
 			About: "A plugin is an add-on to InOut. When you have one, what you can set in it is here. Ask Claude in any tab to find or install one."}})
 	}
 	if !ok && len(wrong) > 0 {

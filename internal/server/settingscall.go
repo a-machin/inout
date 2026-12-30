@@ -24,7 +24,6 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -132,7 +131,7 @@ func (c *client) callSettings(m protocol.Message) {
 			if err != nil {
 				return "", err
 			}
-			return c.srv.ask(protocol.Message{Args: raw}, proc.Peer(c.conn), c.ended)
+			return c.srv.ask(protocol.Message{Args: raw}, peerPID(c.conn), c.ended)
 		})
 	})
 }
@@ -173,6 +172,8 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.undoSetting(r, a.Undo, who, ask)
 	case a.Changes:
 		return s.settingChanges(r)
+	case a.Project == "" && a.Clear && a.Name == allSettings:
+		return s.clearSettings(who, ask)
 	case a.Project == "":
 		return s.ownSettings(a, who, ask)
 	}
@@ -502,7 +503,7 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 	if err := s.newMistakes(c); err != nil {
 		return nil, err
 	}
-	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...)); err != nil {
+	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...), false); err != nil {
 		return nil, err
 	}
 	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(), c))
@@ -512,6 +513,97 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 	s.settingsChanged(nil)
 	s.tellSettingsNoted()
 	return s.ownAnswer(c.Name, madeOf(c))
+}
+
+// allSettings is what clear is given in place of a setting's name to put them
+// all back.
+const allSettings = "all"
+
+// clearSettings takes every setting of InOut's own out of the file as one
+// change, which one undo brings back, as the settings page does. One that undo
+// couldn't bring back stays. The user is always asked.
+func (s *Server) clearSettings(who by, ask asker) (any, error) {
+	d, file := s.declared(), settings.Read(s.settingsFile)
+	var names, stay []string
+	add := func(name string) {
+		had := file.Taken(name)
+		now, err := settings.RawValue(s.settingsFile, name)
+		switch {
+		case len(had) == 0 || err != nil || now == nil:
+		case settingslog.Returns(settings.Move{Name: name}, had, d):
+			names = append(names, name)
+		default:
+			stay = append(stay, setupfile.Said(visible(name)))
+		}
+	}
+	for _, v := range settings.List() {
+		if v.Name != "plugins" {
+			add(v.Name)
+		}
+	}
+	raw, err := settings.RawValue(s.settingsFile, "plugins")
+	if err != nil {
+		return nil, err
+	}
+	var plugins map[string]json.RawMessage
+	if raw != nil && json.Unmarshal(raw, &plugins) != nil {
+		stay = append(stay, "plugins")
+	}
+	for _, id := range slices.Sorted(maps.Keys(plugins)) {
+		var its map[string]json.RawMessage
+		if json.Unmarshal(plugins[id], &its) != nil {
+			stay = append(stay, setupfile.Said(visible("plugins."+id)))
+			continue
+		}
+		for _, key := range slices.Sorted(maps.Keys(its)) {
+			if strings.Contains(id+key, ".") { // a name with one can't be said
+				stay = append(stay, setupfile.Said(visible("plugins."+id+"."+key)))
+				continue
+			}
+			add("plugins." + id + "." + key)
+		}
+	}
+	left := ""
+	if len(stay) > 0 {
+		left = "left as they are, as undo couldn't bring them back: " + strings.Join(stay, ", ")
+	}
+	if len(names) == 0 {
+		return nil, errors.New(cmp.Or(left, "every setting is as InOut comes already"))
+	}
+	var moves []settings.Move
+	for _, name := range names {
+		moves = append(moves, settings.Move{Name: name})
+	}
+	if err := s.askSettings(ask, moves, true); err != nil {
+		return nil, err
+	}
+	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(),
+		settingslog.Change{By: who.name, Tab: who.tab, Move: moves[0], With: moves[1:], Declared: d, Backable: true}))
+	if err != nil {
+		return nil, err
+	}
+	s.settingsChanged(nil)
+	s.tellSettingsNoted()
+	made := madeOf(c)
+	for _, more := range []string{fmt.Sprintf("%d put back as InOut comes", len(names)), left} {
+		if more != "" {
+			made.Note = strings.TrimPrefix(made.Note+"; "+more, "; ")
+		}
+	}
+	return ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}, nil
+}
+
+// longestList is how many settings a question gives some lines each. More are
+// run together.
+const longestList = 3
+
+// shortly is an old value cut short, for a question about many. The new one
+// never is, as it's what the user says yes to.
+func shortly(value string) string {
+	if r := []rune(value); len(r) > 30 {
+		return string(r[:30]) + "…"
+	}
+	return value
 }
 
 // ownName is name as the list of InOut's own settings has it, or why it isn't
@@ -566,13 +658,13 @@ func (s *Server) themesThere(to json.RawMessage) error {
 }
 
 // askSettings puts moves, one change, to the user when any is of a setting only
-// they may change. The error is why it isn't to go ahead.
-func (s *Server) askSettings(ask asker, moves []settings.Move) error {
+// they may change, or always. The error is why it isn't to go ahead.
+func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) error {
 	d := s.declared()
 	was := make([]json.RawMessage, len(moves))
-	var parts, wholes []string
+	var parts, wholes, shorts []string
 	var one settings.Setting
-	asks, text, secret := false, false, false // the last two are why it can't be undone
+	asks, text, secret := always, false, false // the last two are why it can't be undone
 	for i, m := range moves {
 		var err error
 		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
@@ -583,7 +675,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 		}
 		asks = asks || settings.AsksFirst(m.Name, m.To)
 		set, known := settings.Named(m.Name)
-		label := visible(m.Name)
+		label := setupfile.Said(visible(m.Name)) // a name in the file can be one too
 		if known {
 			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
 		}
@@ -593,12 +685,25 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
 		}
 		parts, wholes = append(parts, part), append(wholes, whole)
+		if m.To == nil {
+			shorts = append(shorts, label+", now "+shortly(oldValue(d, m.Name, was[i], "InOut's default")))
+		} else {
+			shorts = append(shorts, label+" to "+newValue(d, m.Name, m.To, "InOut's default", false))
+		}
 	}
 	if !asks {
 		return nil
 	}
 	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them",
 		Body: strings.Join(parts, "\n\n"), Whole: strings.Join(wholes, "\n\n")}
+	if len(parts) > longestList {
+		// The window doesn't take a yes to more than it has room for.
+		q.Body = strings.Join(shorts, "; ") + "."
+		if !slices.ContainsFunc(moves, func(m settings.Move) bool { return m.To != nil }) {
+			q.Body = "They'd all go back as InOut comes: " + q.Body
+		}
+		q.Body += " v shows each in full."
+	}
 	if len(parts) == 1 {
 		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"
 		if one.About != "" {
@@ -1035,7 +1140,7 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
 			}
 		}
-		if err := s.askSettings(ask, back); err != nil {
+		if err := s.askSettings(ask, back, false); err != nil {
 			return nil, err
 		}
 	}

@@ -23,9 +23,14 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// errOnlyBoardDeletes is why a delete from anywhere but the board tab is
-// refused.
-var errOnlyBoardDeletes = errors.New("Only the user can delete cards, from the board.")
+var (
+	// errNotItsCard is why a session's delete, restore or move is refused.
+	errNotItsCard = errors.New("only the user, the harness, a main agent or the session that added the card can delete it, bring it back or move it to another project")
+	// errNameTheProject is why the harness's op is refused without one.
+	// board_update has made its own call of what can be done before it gets here.
+	errAlone          = errors.New("nothing was changed: do is leave (not with take), clear-notes (not with notes), delete or restore, and delete, restore and moveTo each need a call of their own, though moveTo can have a column")
+	errNameTheProject = errors.New("the main harness has no board of its own, so name the project (projects_list gives them), or give a card as project-id/b1")
+)
 
 // boardState is a project's card counts as a tabs message says them, with
 // the file's time, size and mode when they were read, so the file is read
@@ -133,6 +138,9 @@ func boardActor(caller string, r store.TabRecord, project string) (board.From, e
 		return board.From{}, errors.New("only the user acts as A")
 	}
 	from := board.From{Tab: r.ID, Key: r.Key, Title: r.Title}
+	if r.ProjectID == "" && r.Title == "" {
+		from.Title = "Main harness"
+	}
 	if project != r.ProjectID && from.Key != "" {
 		from.Key = board.Ref(r.ProjectID, from.Key)
 	}
@@ -141,18 +149,56 @@ func boardActor(caller string, r store.TabRecord, project string) (board.From, e
 
 // boardArgs is what the board ops are sent. A nil field wasn't sent. ID and
 // Project say whose card it is (see boardTarget), and Repo asks board-list
-// for every project of the repo.
+// for every project of the repo, with Archived the archived ones too, or with
+// Deleted the cards that can be brought back.
 type boardArgs struct {
-	Project string  `json:"project"`
-	Repo    bool    `json:"repo"`
-	ID      string  `json:"id"`
-	Title   *string `json:"title"`
-	Notes   *string `json:"notes"`
-	Column  *string `json:"column"`
-	Take    *bool   `json:"take"`
-	Search  string  `json:"search"`
+	Project  string  `json:"project"`
+	Repo     bool    `json:"repo"`
+	Archived bool    `json:"archived"`
+	Deleted  bool    `json:"deleted"`
+	ID       string  `json:"id"`
+	Title    *string `json:"title"`
+	Notes    *string `json:"notes"`
+	Column   *string `json:"column"`
+	Take     *bool   `json:"take"`
+	Search   string  `json:"search"`
+	Do       string  `json:"do"`
+	MoveTo   string  `json:"moveTo"`
 	// Was is what the card said when the change to it was begun.
 	Was *board.Text `json:"was"`
+}
+
+// boardCaller is projectCaller, and the harness as well: it has no project,
+// and names one (see boardTarget). A float over the harness isn't the harness.
+func (s *Server) boardCaller(op, caller string) (store.TabRecord, error) {
+	r, err := s.projectCaller(op, caller)
+	if err == errNotInProject {
+		if top, topErr := s.callerRecord(op, caller); topErr == nil && mainAgent(top, s.mainOf) {
+			return top, nil
+		}
+	}
+	return r, err
+}
+
+// anyCard reports whether an op from tab caller, speaking for r, may be on any
+// card: the board tab's, the harness's or a main agent's own, and not that of
+// a float over one of them.
+func (s *Server) anyCard(caller string, r store.TabRecord) bool {
+	return isBoardTab(caller, r) || caller == r.ID && mainAgent(r, s.mainOf)
+}
+
+// itsCard says why an op from tab caller, speaking for r, may not delete a
+// card, bring it back or move it away: unless anyCard, it has to have added it.
+func (s *Server) itsCard(caller string, r store.TabRecord) func(board.Card) error {
+	return func(c board.Card) error {
+		switch {
+		case s.anyCard(caller, r):
+			return nil
+		case c.By.Tab == "" || c.By.Tab != r.ID && s.tabs.record.Now(c.By.Tab) != r.ID:
+			return errNotItsCard
+		}
+		return nil
+	}
 }
 
 func (s *Server) registerBoardCalls() {
@@ -166,10 +212,11 @@ func (s *Server) registerBoardCalls() {
 				return
 			}
 		}
-		if r, err = s.projectCaller(op, caller); err != nil {
+		if r, err = s.boardCaller(op, caller); err != nil {
 			return
 		}
-		if a.Project, a.ID, err = s.boardTarget(caller, r, a.Project, a.ID); err != nil {
+		old := isBoardTab(caller, r) || op == "board-list"
+		if a.Project, a.ID, err = s.boardTarget(r, a.Project, a.ID, old); err != nil {
 			return
 		}
 		b, err = s.boardFor(a.Project)
@@ -202,15 +249,27 @@ func (s *Server) registerBoardCalls() {
 		return card, nil
 	}
 	s.calls["board-list"] = func(caller string, raw json.RawMessage) (any, error) {
-		a, b, r, err := start("board-list", caller, raw)
+		a, b, _, err := start("board-list", caller, raw)
 		if err != nil {
 			return nil, err
 		}
 		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
 			return nil, fmt.Errorf("unknown column %q", col)
 		}
-		if a.Repo {
-			return s.boardLanes(r.ProjectID, a.Search, str(a.Column), false).Lanes, nil
+		if a.Deleted {
+			if a.Repo || a.Archived {
+				return nil, errors.New("deleted cards are listed one project at a time, so name it in project")
+			}
+			gone, err := b.Deleted(s.clock())
+			if err != nil {
+				return nil, err
+			}
+			return slices.DeleteFunc(append([]board.Gone{}, gone...), func(g board.Gone) bool {
+				return !board.Matches(g.Card, a.Search) || str(a.Column) != "" && g.Column != str(a.Column)
+			}), nil
+		}
+		if a.Repo || a.Archived {
+			return s.boardLanes(a.Project, a.Search, str(a.Column), a.Archived).Lanes, nil
 		}
 		cards, err := b.List(a.Search, str(a.Column))
 		if err != nil {
@@ -233,6 +292,9 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if a.Do != "" || a.MoveTo != "" {
+			return nil, errAlone
+		}
 		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key, Was: a.Was}
 		switch {
 		case a.Take != nil && *a.Take:
@@ -243,6 +305,12 @@ func (s *Server) registerBoardCalls() {
 		case a.Take != nil:
 			none := ""
 			ch.On = &none
+			if !s.anyCard(caller, r) {
+				if who.Key == "" {
+					return nil, errors.New("this tab has no key, so it isn't on a card")
+				}
+				ch.Leaver = who.Key
+			}
 		}
 		card, err := b.Update(a.ID, ch, s.clock())
 		if err != nil {
@@ -259,15 +327,25 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if !isBoardTab(caller, r) {
-			return nil, errOnlyBoardDeletes
-		}
-		if err := b.Delete(a.ID); err != nil {
+		card, err := b.Delete(a.ID, s.itsCard(caller, r), s.clock())
+		if err != nil {
 			return nil, err
 		}
 		s.dropHeld(a.Project, a.ID)
 		s.boardChanged(a.Project)
-		return nil, nil
+		return map[string]any{"deleted": card, "undo": fmt.Sprintf("board_update with id %s and do restore puts it back, for 30 days", board.Ref(a.Project, card.ID))}, nil
+	}
+	s.calls["board-restore"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-restore", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		card, err := b.Restore(a.ID, s.itsCard(caller, r), s.clock())
+		if err != nil {
+			return nil, err
+		}
+		s.boardChanged(a.Project)
+		return card, nil
 	}
 	s.calls["board-send"] = func(caller string, raw json.RawMessage) (any, error) {
 		a, b, r, err := start("board-send", caller, raw)

@@ -10,7 +10,6 @@ package app
 import (
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,9 +62,10 @@ type setupsEditor struct {
 	file    string
 	plan    *setupfile.Plan
 	back    *setupfile.Back
-	full    bool // the roles in full
-	done    bool // what's shown has been done
-	asked   bool // undo has been worked out since it was gone into
+	full    bool               // texts too
+	texts   []setupfile.Change // the files there are to read in full
+	done    bool               // what's shown has been done
+	asked   bool               // undo has been worked out since it was gone into
 
 	parts []setups.Part // what's shown, under intro
 	intro string
@@ -99,7 +99,7 @@ func (e *setupsEditor) say(s string, bad bool) { e.said, e.bad = s, bad }
 
 // show has the room show what would be done, or what has been, from its top.
 func (e *setupsEditor) show(intro string, parts []setups.Part) {
-	e.intro, e.parts, e.top, e.read, e.seen, e.full = intro, parts, 0, 0, false, false
+	e.intro, e.parts, e.texts, e.top, e.read, e.seen, e.full = intro, parts, nil, 0, 0, false, false
 }
 
 // clear goes back to the file's name.
@@ -174,6 +174,11 @@ func (e *setupsEditor) accept(m *Model) {
 			intro = setups.From(plan) + " " + setups.NothingToChange
 		}
 		e.show(intro, setups.Parts(plan))
+		for _, r := range plan.Runs {
+			if r.Text != "" {
+				e.texts = append(e.texts, setupfile.Change{What: r.What, Now: r.Text})
+			}
+		}
 	})
 }
 
@@ -255,6 +260,12 @@ func (e *setupsEditor) look(m *Model) {
 			return
 		}
 		e.back = &back
+		var texts []setupfile.Change
+		for _, f := range back.Texts {
+			if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
+				texts = append(texts, setupfile.Change{What: f.What, Now: setupfile.FileSaid(f.What, f.Now)})
+			}
+		}
 		var parts []setups.Part
 		if len(back.Edited) > 0 {
 			parts = append(parts, setups.Part{Heading: "Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Those changes go too."})
@@ -266,7 +277,11 @@ func (e *setupsEditor) look(m *Model) {
 		if len(back.Unread) > 0 {
 			parts = append(parts, setups.Part{Heading: "In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + "."})
 		}
+		if len(texts) > 0 {
+			parts = append(parts, setups.Part{Heading: "An agent's file says which program to start, and a role's what an agent is told. Press r to read the ones coming back. One that mentions a password, key or token isn't shown, but InOut can miss one."})
+		}
 		e.show("What was here before the last setup was loaded comes back. Nothing has changed yet.", parts)
+		e.texts = texts
 	})
 }
 
@@ -367,14 +382,11 @@ func (e *setupsEditor) lines(m *Model, w int) []string {
 			put(r.String(), "· ", "    ", plain.Foreground(t.Text))
 		}
 	}
-	if e.full && e.plan != nil {
-		for _, r := range e.plan.Runs {
-			if r.Text == "" {
-				continue
-			}
+	if e.full {
+		for _, r := range e.texts {
 			out = append(out, "")
-			put(upperFirst(r.What)+", in full:", "", "", plain.Foreground(t.Muted))
-			for _, l := range strings.Split(strings.TrimSpace(r.Text), "\n") {
+			put(setups.Heading(r.What)+", in full:", "", "", plain.Foreground(t.Muted))
+			for _, l := range strings.Split(strings.TrimSpace(r.Now), "\n") {
 				put(l, "", "", plain.Foreground(t.Text))
 			}
 		}
@@ -382,9 +394,14 @@ func (e *setupsEditor) lines(m *Model, w int) []string {
 	return out
 }
 
-// hasTexts reports whether there are roles to show in full.
-func (e *setupsEditor) hasTexts() bool {
-	return e.plan != nil && slices.ContainsFunc(e.plan.Runs, func(r setupfile.Run) bool { return r.Text != "" })
+// inFull is what r does with the roles a setup brings, or the agents and roles
+// that undoing one puts back.
+func (e *setupsEditor) inFull() string {
+	what := "roles"
+	if e.back != nil {
+		what = "files"
+	}
+	return what + map[bool]string{false: " in full", true: " in short"}[e.full]
 }
 
 func (e *setupsEditor) room(m *Model, w, h int) (d themesRoom) {
@@ -440,8 +457,8 @@ func (e *setupsEditor) room(m *Model, w, h int) (d themesRoom) {
 			words(themeWord{"Read on", "pgdown"}, themeWord{e.no(), "esc"})
 		default:
 			all := []themeWord{{e.yes(), "y"}, {e.no(), "esc"}}
-			if e.hasTexts() {
-				all = append(all, themeWord{map[bool]string{false: "Roles in full", true: "Roles in short"}[e.full], "r"})
+			if len(e.texts) > 0 {
+				all = append(all, themeWord{upperFirst(e.inFull()), "r"})
 			}
 			words(all...)
 		}
@@ -612,7 +629,7 @@ func (e *setupsEditor) readKey(m *Model, k string) bool {
 		}
 		return true
 	case "r":
-		if e.asks() && e.hasTexts() {
+		if e.asks() && len(e.texts) > 0 {
 			at := len(e.lines(m, m.placeLayout().editor(m).W))
 			if e.full = !e.full; e.full {
 				e.top = at // where they start
@@ -672,8 +689,8 @@ func (e *setupsEditor) Hints(m *Model) []Hint {
 			out = append(out, Hint{Key: "⇟", Label: "see the rest first", Press: "pgdown"})
 		}
 		out = append(out, Hint{Key: m.dropMoves(), Label: "scroll"})
-		if e.hasTexts() {
-			out = append(out, Hint{Key: "r", Label: map[bool]string{false: "roles in full", true: "roles in short"}[e.full], Press: "r"})
+		if len(e.texts) > 0 {
+			out = append(out, Hint{Key: "r", Label: e.inFull(), Press: "r"})
 		}
 		return append(out, esc(strings.ToLower(e.no())))
 	case e.shows():

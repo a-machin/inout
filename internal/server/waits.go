@@ -674,7 +674,7 @@ func (s *Server) goesOn(tab string) bool { return time.Now().Before(s.wakeFactsO
 
 // lookAtSession is whether the session w waits for is over.
 func (s *Server) lookAtSession(w wait) (string, bool) {
-	if s.tabs.restarting(w.On) {
+	if s.tabs.startsAgain(w.On) {
 		return "", false // its program is being started again, and it goes on after
 	}
 	t := s.tabs.Get(w.On)

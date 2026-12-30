@@ -62,8 +62,11 @@ const (
 	// palette only.
 	ClosingQuestions Action = "closing-questions"
 	CopyMode         Action = "copy-mode"
-	Palette          Action = "palette"
-	Zoom             Action = "zoom"
+	// Grab puts a letter on each link, file, branch, commit and command on
+	// screen, to copy it or type it in.
+	Grab    Action = "grab"
+	Palette Action = "palette"
+	Zoom    Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -285,38 +288,39 @@ var labels = map[Action]string{
 	NewAgentTab:      "New session, pick the agent",
 	ReopenTab:        "Reopen closed tab",
 	TabHistory:       "Closed tabs",
-	NextTab:          "Next tab",
-	PrevTab:          "Previous tab",
-	NextPlace:        "Next in column 1",
-	PrevPlace:        "Previous in column 1",
+	NextTab:          "Go to the session below",
+	PrevTab:          "Go to the session above",
+	NextPlace:        "Go to the project below",
+	PrevPlace:        "Go to the project above",
 	MoveTabEarlier:   "Move tab up",
 	MoveTabLater:     "Move tab down",
 	CloseTab:         "Close tab",
 	RenameTab:        "Rename tab",
-	ReloadTab:        "Reload tab",
-	ReloadAllTabs:    "Reload all tabs",
+	ReloadTab:        "Update tab to the newest InOut",
+	ReloadAllTabs:    "Update all tabs to the newest InOut",
 	CarryOn:          "Carry on stopped sessions",
 	FocusProject:     "Focus on this project",
 	LeaveFocus:       "Leave focus mode",
 	CarryOnAt:        "Carry on at...",
 	FinishUp:         "Finish up and stop",
 	UsageBudget:      "Set a usage budget",
-	ClosingQuestions: "Ask this session its closing questions",
+	ClosingQuestions: "Ask its closing questions",
 	CopyMode:         "Copy mode",
+	Grab:             "Copy a link, file or command by letter",
 	Palette:          "Command palette",
-	Zoom:             "Hide or show the columns",
+	Zoom:             "Hide or show both lists",
 	Float:            "Project float",
 	GlobalFloat:      "Global float",
 	Detach:           "Leave InOut running, close the window",
 	QuitAll:          "Stop InOut and every tab",
 	Help:             "Help",
 	GoToNeedsYou:     "Go to what needs you",
-	Return:           "Back to where you were",
-	SessionDecisions: "Session decisions",
-	ToggleMotion:     "Toggle motion",
+	Return:           "Back from what needs you",
+	SessionDecisions: "Decisions this session waits on",
+	ToggleMotion:     "Animation on or off",
 	ToggleTheme:      "Toggle light and dark",
 	Themes:           "Themes",
-	ChangeLayout:     "Change layout",
+	ChangeLayout:     "Wide or narrow projects list",
 	Notifications:    "Notifications",
 	Pins:             "Pins",
 	PinCopied:        "Pin copied text",
@@ -330,18 +334,18 @@ var labels = map[Action]string{
 	Harness:          "Project harness",
 	TopHarness:       "Main harness",
 	ProjectPicker:    "Switch project",
-	LastProject:      "Last project",
+	LastProject:      "Back to the last project you were in",
 	MoveTab:          "Move tab to project",
 	Forum:            "Forum",
 	Board:            "Board",
 	Changes:          "Project changes",
 	Timeline:         "Session timeline",
 	ImprovePrompt:    "Improve prompt",
-	FocusLeft:        "Focus the block left",
-	FocusDown:        "Focus the block below",
-	FocusUp:          "Focus the block above",
-	FocusRight:       "Focus the block right",
-	FocusList:        "Go to column 2",
+	FocusLeft:        "Go to the area on the left",
+	FocusDown:        "Go to the area below",
+	FocusUp:          "Go to the area above",
+	FocusRight:       "Go to the area on the right",
+	FocusList:        "Go to the sessions list",
 	ListDown:         "Down",
 	ListUp:           "Up",
 	ListTop:          "Top",
@@ -361,31 +365,86 @@ var labels = map[Action]string{
 	SideView:         "Side view",
 	SplitPane:        "Split with another tab",
 	ArrangePanes:     "Arrange panes",
-	SplitLast:        "Split with the last tab",
-	SplitMain:        "Split with the main agent",
+	SplitLast:        "Split with the tab you were in",
+	SplitMain:        "Split with the project harness",
 	ShellRight:       "New shell on the right",
 	ShellBelow:       "New shell below",
 	ClaudeBeside:     "New Claude beside this",
-	ResizeLeft:       "Move edge left",
-	ResizeDown:       "Move edge down",
-	ResizeUp:         "Move edge up",
-	ResizeRight:      "Move edge right",
-	FillPanel:        "Fill the panel with this pane",
-	TakeOutPane:      "Take this pane out",
-	EvenPanes:        "Make the panes even",
-	LastPane:         "Last pane",
-	SwapPrevious:     "Swap pane before",
-	SwapNext:         "Swap pane after",
-	PrevSession:      "Previous session",
+	ResizeLeft:       "Resize pane: left",
+	ResizeDown:       "Resize pane: down",
+	ResizeUp:         "Resize pane: up",
+	ResizeRight:      "Resize pane: right",
+	FillPanel:        "Show only this pane, or all",
+	TakeOutPane:      "Take this pane out of the split",
+	EvenPanes:        "Make the panes the same size",
+	LastPane:         "Back to the last pane you were in",
+	SwapPrevious:     "Swap with the pane before",
+	SwapNext:         "Swap with the pane after",
+	PrevSession:      "Back to the last session you were in",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
 	Away:             "While you were away",
 }
 
+// oldLabels are the names actions had before, which still find them in the
+// palette and in Settings.
+var oldLabels = map[Action][]string{
+	NextTab:          {"Next tab"},
+	PrevTab:          {"Previous tab"},
+	NextPlace:        {"Next in column 1"},
+	PrevPlace:        {"Previous in column 1"},
+	Grab:             {"Grab from the screen"},
+	ReloadTab:        {"Reload tab"},
+	ReloadAllTabs:    {"Reload all tabs"},
+	Zoom:             {"Hide or show the columns", "Zoom"},
+	Return:           {"Back to where you were"},
+	ToggleMotion:     {"Toggle motion"},
+	ChangeLayout:     {"Change layout"},
+	LastProject:      {"Last project"},
+	FocusLeft:        {"Focus the block left"},
+	FocusDown:        {"Focus the block below"},
+	FocusUp:          {"Focus the block above"},
+	FocusRight:       {"Focus the block right"},
+	FocusList:        {"Go to column 2", "Focus column 2"},
+	SplitLast:        {"Split with the last tab"},
+	SplitMain:        {"Split with the main agent"},
+	ResizeLeft:       {"Move edge left"},
+	ResizeDown:       {"Move edge down"},
+	ResizeUp:         {"Move edge up"},
+	ResizeRight:      {"Move edge right"},
+	FillPanel:        {"Fill the panel with this pane"},
+	TakeOutPane:      {"Take this pane out"},
+	EvenPanes:        {"Make the panes even"},
+	LastPane:         {"Last pane"},
+	SwapPrevious:     {"Swap pane before"},
+	SwapNext:         {"Swap pane after"},
+	PrevSession:      {"Previous session"},
+	NewTab:           {"New tab"},
+	NewAgentTab:      {"New session on an agent"},
+	TabHistory:       {"Tab history"},
+	SessionDecisions: {"Session decisions"},
+	Detach:           {"Detach"},
+	QuitAll:          {"Quit InOut"},
+	// The plugins InOut comes with.
+	"improvements.show": {"Improvements"},
+	"notes.picker":      {"Notes picker"},
+	"notes.ask":         {"Ask a question"},
+	"notes.asks":        {"Asks"},
+	"notes.keep":        {"Keep this Ask"},
+}
+
+// OldLabels is the names a had before.
+func (a Action) OldLabels() []string {
+	if n := a.TabNumber(); n > 0 {
+		return []string{"Go to tab " + strconv.Itoa(n)}
+	}
+	return oldLabels[a]
+}
+
 // Label is the action's name as the popup and the palette show it.
 func (a Action) Label() string {
 	if n := a.TabNumber(); n > 0 {
-		return "Go to tab " + strconv.Itoa(n)
+		return "Go to session " + strconv.Itoa(n)
 	}
 	if l, ok := labels[a]; ok {
 		return l
@@ -399,7 +458,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -426,21 +485,21 @@ var defaultDirect = []struct {
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
 	{NextTab, []string{"ctrl+shift+n"}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
-	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in column 1"},
-	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in column 1"},
+	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in projects"},
+	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in projects"},
 	{MoveTabEarlier, []string{"ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
 	{MoveTabLater, []string{"ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
-	{FocusLeft, []string{"ctrl+shift+h", "ctrl+shift+left"}, "block left"},
-	{FocusDown, []string{"ctrl+shift+j", "ctrl+shift+down"}, "block below"},
-	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
-	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
-	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
-	{ResizeLeft, []string{added("ctrl+alt+h")}, "edge left"},
-	{ResizeDown, []string{added("ctrl+alt+j")}, "edge down"},
-	{ResizeUp, []string{added("ctrl+alt+k")}, "edge up"},
-	{ResizeRight, []string{added("ctrl+alt+l")}, "edge right"},
-	{FillPanel, []string{added("ctrl+alt+f")}, "fill"},
+	{FocusLeft, []string{"ctrl+shift+h", "ctrl+shift+left"}, "area on the left"},
+	{FocusDown, []string{"ctrl+shift+j", "ctrl+shift+down"}, "area below"},
+	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "area above"},
+	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "area on the right"},
+	{FocusList, []string{"ctrl+shift+b"}, "sessions list"},
+	{ResizeLeft, []string{added("ctrl+alt+h")}, "resize left"},
+	{ResizeDown, []string{added("ctrl+alt+j")}, "resize down"},
+	{ResizeUp, []string{added("ctrl+alt+k")}, "resize up"},
+	{ResizeRight, []string{added("ctrl+alt+l")}, "resize right"},
+	{FillPanel, []string{added("ctrl+alt+f")}, "only this pane"},
 	{Palette, []string{"ctrl+alt+p", added("super+k")}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
@@ -483,7 +542,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("g G", "needs you, back", GoToNeedsYou, Return),
 		on(": /", "palette", Palette),
 		on("J K", "step projects", NextPlace, PrevPlace),
-		on("o shift+tab", "projects, last", ProjectPicker, LastProject).as("o ⇧tab"),
+		on("o shift+tab", "projects, back", ProjectPicker, LastProject).as("o ⇧tab"),
 		on("? ,", "help, settings", Help, Settings),
 		on("d Q", "leave, stop all", Detach, QuitAll),
 	},
@@ -497,7 +556,7 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupSession: {
 		on("n p", "next, previous", NextTab, PrevTab),
-		on("tab", "previous session", PrevSession),
+		on("tab", "back to last one", PrevSession),
 		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
 			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9").each(),
 		on("t", "new shell", NewTab),
@@ -507,7 +566,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("X", "clear its notes", ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
-		on("L", "reload tab", ReloadTab),
+		on("L", "update tab", ReloadTab),
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
 		on("i", "its decisions", SessionDecisions),
@@ -515,19 +574,19 @@ var afterPrefix = map[Group][]prefixItem{
 		on("P", "pins", Pins),
 	},
 	GroupView: {
-		on("b", "column 2", FocusList),
-		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[", "copy mode", CopyMode),
-		on("z", "hide columns", Zoom),
+		on("b", "sessions list", FocusList),
+		on("left down up right", "go to an area", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
+		on("[ h", "copy, by letter", CopyMode, Grab),
+		on("z", "hide the lists", Zoom),
 		on("v", "side view", SideView),
 	},
 	GroupSplit: {
 		on("s", "split with a tab", SplitPane),
-		on("- M", "split last, main", SplitLast, SplitMain),
+		on("- M", "last or harness", SplitLast, SplitMain),
 		on(`% "`, "new shell beside", ShellRight, ShellBelow),
 		on("+", "Claude beside", ClaudeBeside),
-		on("F ! =", "fill, out, even", FillPanel, TakeOutPane, EvenPanes),
-		on("; { }", "last pane, swap", LastPane, SwapPrevious, SwapNext),
+		on("F ! =", "only, out, even", FillPanel, TakeOutPane, EvenPanes),
+		on("; { }", "back, swap panes", LastPane, SwapPrevious, SwapNext),
 		on("Z", "arrange panes", ArrangePanes),
 	},
 }
@@ -1126,12 +1185,33 @@ func (km Keymap) menuItems(it prefixItem) []MenuItem {
 var menuNames = map[Action]string{
 	SplitPane:    "split with a tab",
 	SplitLast:    "split, last tab",
-	SplitMain:    "split, main",
+	SplitMain:    "split, harness",
 	ShellRight:   "new shell right",
 	ClaudeBeside: "Claude beside",
-	FillPanel:    "fill the panel",
+	FillPanel:    "only this pane",
 	TakeOutPane:  "take pane out",
 	EvenPanes:    "even panes",
+	LastPane:     "last pane",
+	SwapPrevious: "swap with before",
+	SwapNext:     "swap with after",
+	PrevSession:  "last session",
+	LastProject:  "last project",
+	NextTab:      "next session",
+	PrevTab:      "previous session",
+	NextPlace:    "next in projects",
+	PrevPlace:    "projects, before",
+	ReloadTab:    "update tab",
+	FocusLeft:    "area on the left",
+	FocusRight:   "area at right",
+	FocusDown:    "area below",
+	FocusUp:      "area above",
+	FocusList:    "sessions list",
+	Zoom:         "hide the lists",
+	Return:       "back from there",
+	ResizeLeft:   "resize left",
+	ResizeDown:   "resize down",
+	ResizeUp:     "resize up",
+	ResizeRight:  "resize right",
 }
 
 // ownItem is the menu's line for key k, which does a, by a's own name.

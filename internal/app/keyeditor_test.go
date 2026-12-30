@@ -100,7 +100,7 @@ func TestEveryActionHasARow(t *testing.T) {
 
 func TestSettingAFreeKey(t *testing.T) {
 	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
-	wantSaid(t, "the row", room(h), "Any time ^t", "After ^b t", "change", "none")
+	wantSaid(t, "the row", room(h), "Any time ^t", "After ^b t", "change", "Remove key")
 	h.press("enter")
 	wantSaid(t, "waiting", room(h), "Press the new key for New shell", "It stays ^t until", "Cancel")
 	wantSaid(t, "the bar", h.plain(), "press the new key", "esc cancel")
@@ -247,7 +247,7 @@ func TestNoKeyAndThenOne(t *testing.T) {
 	wantFile(t, path, "keys", `{"new-tab":""}`)
 	h.press("down", "backspace")
 	wantFile(t, path, "keys", `{"new-tab":"noneprefixnone"}`)
-	wantSaid(t, "the row", room(h), "Any time none", "After ^b none", "is now without a key")
+	wantSaid(t, "the row", room(h), "Any time no key", "After ^b no key", "is now without a key")
 	h.press("enter", "T")
 	wantFile(t, path, "keys", `{"new-tab":"noneprefixT"}`)
 }
@@ -545,7 +545,7 @@ func TestTypingAKeyFindsWhatHasIt(t *testing.T) {
 func TestNoKeyWhileWaiting(t *testing.T) {
 	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
 	h.press("enter")
-	clickOn(t, h, "No key", 1)
+	clickOn(t, h, "Remove key", 1)
 	h.update(nil)
 	if editorOf(h).step == keyAsk {
 		h.press("enter")
@@ -640,9 +640,9 @@ func TestAPrefixThatCostsKeysFitsASmallWindow(t *testing.T) {
 	}
 	e := editorOf(h)
 	h.press("esc", "enter", "ctrl+a") // one that sessions use, and two that lose a key
-	e.ask.costs = append(e.ask.costs, "New shell loses ^t. It still has ^a then t.", "Hide or show the columns loses ^⌥z. It still has ^a then z.")
+	e.ask.costs = append(e.ask.costs, "New shell loses ^t. It still has ^a then t.", "Hide or show both lists loses ^⌥z. It still has ^a then z.")
 	text := pageText(t, h)
-	for _, want := range []string{"line", "New shell loses", "Hide or show the columns loses", "Use ^a", "Press a different key", "Leave it as ^b"} {
+	for _, want := range []string{"line", "New shell loses", "Hide or show both lists loses", "Use ^a", "Press a different key", "Leave it as ^b"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -694,12 +694,11 @@ func TestAMistakeInAnotherKeyIsLeft(t *testing.T) {
 
 func TestWaysOutOfWaiting(t *testing.T) {
 	ways := map[string]func(h *harness){
-		"another row": func(h *harness) { clickOn(t, h, "Next tab", 1) },
+		"another row": func(h *harness) { clickOn(t, h, "Go to the session below", 1) },
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
 		"the frame": func(h *harness) {
 			r := h.m.openScope().Inner(h.m) // its top edge is the line above
-			h.update(tea.MouseClickMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
-			h.update(tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+			h.clicked(r.X+5, r.Y-1)
 		},
 		"a heading":  func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
 		"the room":   func(h *harness) { clickOn(t, h, "waiting for a key", 1) },

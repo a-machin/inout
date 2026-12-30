@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -146,19 +147,37 @@ func (s *Server) setProjectAgent(id, agentID, model string) error {
 	return nil
 }
 
+// rolesWhy is err, from roles.List: a line for each file that isn't a role.
+func rolesWhy(err error) string {
+	many, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return setupfile.Said(err.Error())
+	}
+	var lines []string
+	for _, one := range many.Unwrap() {
+		file, _, _ := strings.Cut(one.Error(), ": ")
+		why := roleWhy(strings.TrimSuffix(file, ".md"), one)
+		if !strings.HasPrefix(why, file) {
+			why = file + ": " + why
+		}
+		lines = append(lines, why)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // createdNote is what project-create says beside the ids: what a's agent and
 // model are for, and mainNote.
 func (s *Server) createdNote(role roles.Role, project string, a projectCreateArgs) string {
 	if a.Agent == "" && a.Model == "" {
 		return mainNote(role)
 	}
-	c, err := s.chooseAgent(agent.Pick{}, roles.Role{}, project)
+	c, err := s.chooseForAgent(agent.Pick{}, roles.Role{}, project)
 	if err != nil {
 		return "The project's agent can't be started: " + err.Error()
 	}
-	runs := c.Agent.Name()
+	runs := setupfile.Said(c.Agent.Name())
 	if c.Model != "" {
-		runs += " on " + c.Model
+		runs += " on " + setupfile.Said(c.Model)
 	}
 	return "Sessions started in this project run " + runs + ", unless their role or start_session says otherwise. Its main agent always runs Claude."
 }
@@ -169,7 +188,7 @@ func mainNote(role roles.Role) string {
 	if role.Agent == "" || role.Agent == agent.Default {
 		return ""
 	}
-	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, role.Agent)
+	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, setupfile.Said(role.Agent))
 }
 
 // roleInfo is one role as roles-list gives it.
@@ -248,10 +267,10 @@ func (s *Server) registerHarnessCalls() {
 		if err != nil {
 			// A file that isn't a role is named with why, so the harness
 			// doesn't take its name for free.
-			out.Problems = err.Error()
+			out.Problems = rolesWhy(err)
 		}
 		for _, r := range list {
-			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
+			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: setupfile.Said(r.Description), About: setupfile.Said(r.Describe())})
 		}
 		return out, nil
 	}
@@ -759,7 +778,7 @@ func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) 
 		return "", roles.Role{}, err
 	}
 	if a.Agent != "" || a.Model != "" {
-		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
+		if _, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return "", roles.Role{}, err
 		}
 	}

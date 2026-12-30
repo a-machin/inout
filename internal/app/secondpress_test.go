@@ -444,7 +444,7 @@ func TestAQuickClickOnTheNextLine(t *testing.T) {
 	wide(h)
 	slowClock(h)
 	h.m.placeGroup("Look")
-	x, y := wordCell(t, h, "Projects column")
+	x, y := wordCell(t, h, "Projects list")
 	h.clicked(x, y)
 	first := h.m.settingsPage.sel
 	if h.clickedAgain(x, y+1); h.m.settingsPage.sel == first {
@@ -520,7 +520,7 @@ func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	wide(h)
 	h.m.placeGroup("Look")
-	x, y := wordCell(t, h, "Projects column") // which draws it
+	x, y := wordCell(t, h, "Projects list") // which draws it
 	c := *h.m.canvas.CellAt(x, y)
 	c.Content = "#"
 	h.m.canvas.SetCell(x, y, &c)
@@ -528,7 +528,7 @@ func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
 		t.Errorf("it was drawn again, to say %q", says)
 	}
 	h.press("down")
-	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects column") {
+	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects list") {
 		t.Errorf("after a key it's still what was on screen before: %q", says)
 	}
 }
@@ -876,4 +876,66 @@ func TestAPressOnUndoInThePaletteBeforeSettings(t *testing.T) {
 	}
 	x, y := wordCell(t, h, "Undo the import")
 	h.clicked(x, y)
+}
+
+// A click and then enter, or enter and then a click, is as quick as two of
+// either: the second doesn't answer what the first brought up.
+func TestAClickAndEnterDontAnswerEachOther(t *testing.T) {
+	const text = `{"standingProjects":[{"name":"Ops","prompt":"the password: made-up-1"},{"name":"Lab"}]}`
+	for name, second := range map[string]func(h *harness, x, y int){
+		"click, enter": func(h *harness, x, y int) { h.clicked(x, y); h.update(key("enter")) },
+		"click, enter held": func(h *harness, x, y int) {
+			h.clicked(x, y)
+			for range 5 {
+				h.update(key("enter"))
+			}
+		},
+		"enter, click": func(h *harness, x, y int) {
+			h.press("tab", "tab", "tab", "tab", "tab", "tab", "enter")
+			if !h.m.editorNow().(*standingEditor).sure {
+				t.Fatalf("enter didn't bring the question up:\n%s", h.plain())
+			}
+			h.clickedAgain(x, y)
+		},
+	} {
+		h, path := settingsPageHarness(t, text)
+		wide(h)
+		pass := slowClock(h)
+		goToRow(t, h, "Lab")
+		h.press("enter")
+		pass(time.Second)
+		x, y := wordCell(t, h, "Remove it")
+		second(h, x, y)
+		e, ok := h.m.editorNow().(*standingEditor)
+		if !ok || !e.sure || !strings.Contains(fileValue(t, path, "standingProjects"), "Lab") {
+			t.Errorf("%s: it's gone, or doesn't ask:\n%s", name, h.plain())
+			continue
+		}
+		pass(time.Second)
+		if h.update(key("enter")); strings.Contains(fileValue(t, path, "standingProjects"), "Lab") {
+			t.Errorf("%s: a later enter didn't remove it", name)
+		}
+	}
+}
+
+// The palette closes as an action in it asks something, and the second press of
+// a double click doesn't answer that either, wherever on it that lands.
+func TestADoubleClickInThePaletteDoesntAnswerWhatItAsks(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	pass := slowClock(h)
+	said := false
+	h.clicked(1, 1)
+	h.m.ask("Close Ops?", "It's working.", "close", "keep it", func() tea.Cmd { said = true; return nil })
+	pass(doubleClick - time.Millisecond) // past when its keys work
+	x, y := wordCell(t, h, "y close")
+	h.clickedAgain(x, y)
+	pass(doubleClick - time.Millisecond)
+	if h.clickedAgain(x, y); said || h.m.mode != modeConfirm {
+		t.Fatal("a quick press answered it")
+	}
+	pass(time.Second)
+	if h.clicked(x, y); !said {
+		t.Error("a later press didn't answer it")
+	}
 }

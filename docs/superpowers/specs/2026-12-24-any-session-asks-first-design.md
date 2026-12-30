@@ -28,6 +28,18 @@ Any session can now list roles and read another project's settings, with no ques
 - You're only asked for a program running in the tab the call says it's from.
 - A project with a session working in it still can't be archived, whoever asks.
 
+## Always asked, whoever wants it
+
+Three more actions agents can run (`run_action`, `inout act`), which ask you even when the harness or a main agent makes them, as each reaches into work that's going on:
+
+| Action | The question says |
+| --- | --- |
+| `reload-tab` | The tab, and whether it keeps running or has to restart its program, which cuts off what it's doing |
+| `reload-all-tabs` | The same for all of them, how many there are and how many have to restart |
+| `carry-on` | That "carry on" is typed into every session stopped by a failed sign-in, or by a usage limit that has lifted, with the names of those stopped now |
+
+They do just what your own keys do. A session that stops while the "carry on" question is up is carried on too: the names are how things stand when you're asked, and your yes is to all that are stopped.
+
 ## Not covered
 
 - Typing into a tab the session didn't open, and reading tabs it can't read now. A yes there would be to words that InOut can't judge.

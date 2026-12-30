@@ -1304,8 +1304,8 @@ func TestPaletteKeysShowCmdKSecond(t *testing.T) {
 			t.Errorf("%s: the bar's hint is %+v, want %q", name, got, c.bar)
 		}
 		_, by := helpGroups(helpKeyLines(h.m.keymap, nil, true))
-		if !slices.Contains(by["FLOATS"], helpRow{Keys: c.help, What: "palette"}) {
-			t.Errorf("%s: help lacks %q: %+v", name, c.help, by["FLOATS"])
+		if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: c.help, What: "palette"}) {
+			t.Errorf("%s: help lacks %q: %+v", name, c.help, by["FLOATS (WHAT OPENS OVER THE REST)"])
 		}
 		h.press("ctrl+b", ":")
 		row := slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.action == keys.Palette })

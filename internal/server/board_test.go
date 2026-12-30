@@ -135,39 +135,87 @@ func TestBoardTabActsAsA(t *testing.T) {
 	}
 }
 
-// Only the board tab itself deletes: a session, or a float over the board
-// tab, is refused and the card stays.
-func TestOnlyBoardTabDeletes(t *testing.T) {
+// The board tab deletes any card, and a session one it added. A float over the
+// board tab isn't the board, and another session's card or the user's stays.
+// A deleted card can be brought back by whoever could delete it.
+func TestDeletingAndBringingBack(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab := boardTab(t, ts, dir)
 	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
-	if fail := boardCall(t, srv, "board-add", session, map[string]any{"title": "Keep me"}, nil); fail != "" {
-		t.Fatal(fail)
-	}
-	if fail := boardCall(t, srv, "board-delete", session, map[string]any{"id": "b1"}, nil); fail != "Only the user can delete cards, from the board." {
-		t.Fatalf("a session's delete gave %q", fail)
-	}
+	other, _ := sessionTab(t, ts, dir, "1C1", claude.Done)
 	float, _ := sessionTab(t, ts, dir, "", claude.Done)
 	ts.update(float, func(r *store.TabRecord) bool { r.Claude, r.FloatOf = nil, tab; return true })
-	if fail := boardCall(t, srv, "board-delete", float, map[string]any{"id": "b1"}, nil); fail != "Only the user can delete cards, from the board." {
-		t.Fatalf("a float's delete gave %q", fail)
+	call := func(op, caller, id string, out any) string {
+		t.Helper()
+		return boardCall(t, srv, op, caller, map[string]any{"id": id}, out)
 	}
-	var cards []board.Card
-	if fail := boardCall(t, srv, "board-list", session, map[string]any{}, &cards); fail != "" || len(cards) != 1 {
-		t.Fatalf("after refused deletes: %+v, %q", cards, fail)
+	boardCall(t, srv, "board-add", session, map[string]any{"title": "Its own"}, nil)
+	boardCall(t, srv, "board-add", tab, map[string]any{"title": "The user's"}, nil)
+	for _, c := range []struct{ caller, id string }{{other, "b1"}, {float, "b1"}, {session, "b2"}} {
+		if fail := call("board-delete", c.caller, c.id, nil); fail != errNotItsCard.Error() {
+			t.Errorf("deleting %s gave %q", c.id, fail)
+		}
 	}
-	if fail := boardCall(t, srv, "board-delete", tab, map[string]any{"id": "b1"}, nil); fail != "" {
+	var gone struct {
+		Deleted board.Card
+		Undo    string
+	}
+	if fail := call("board-delete", session, "b1", &gone); fail != "" || gone.Deleted.Title != "Its own" || !strings.Contains(gone.Undo, "do restore") {
+		t.Fatalf("deleted %+v, %q", gone, fail)
+	}
+	if fail := call("board-delete", tab, "b2", nil); fail != "" {
 		t.Fatal(fail)
 	}
-	if fail := boardCall(t, srv, "board-list", session, map[string]any{}, &cards); fail != "" || len(cards) != 0 {
-		t.Fatalf("after delete: %+v, %q", cards, fail)
+	if todo, _ := srv.boardFacts("ab-616"); todo != 0 {
+		t.Errorf("%d still counted", todo)
+	}
+	var kept []board.Gone
+	if fail := boardCall(t, srv, "board-list", other, map[string]any{"deleted": true}, &kept); fail != "" || len(kept) != 2 {
+		t.Fatalf("deleted cards %+v, %q", kept, fail)
+	}
+	for _, c := range []struct{ caller, id string }{{other, "b1"}, {session, "b2"}} {
+		if fail := call("board-restore", c.caller, c.id, nil); fail != errNotItsCard.Error() {
+			t.Errorf("bringing back %s gave %q", c.id, fail)
+		}
+	}
+	var back board.Card
+	if fail := call("board-restore", session, "b1", &back); fail != "" || back.ID != "b1" || back.Title != "Its own" {
+		t.Fatalf("back %+v, %q", back, fail)
+	}
+	if fail := call("board-restore", session, "b1", nil); fail != board.ErrNotDeleted.Error() {
+		t.Errorf("back twice: %q", fail)
+	}
+	if todo, _ := srv.boardFacts("ab-616"); todo != 1 {
+		t.Errorf("%d counted", todo)
+	}
+}
+
+// A session comes off a card it's on, and not off another's.
+func TestSessionLeavesACard(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	on, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	other, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	keyless, _ := sessionTab(t, ts, dir, "", claude.Done)
+	var c board.Card
+	boardCall(t, srv, "board-add", on, map[string]any{"title": "x", "column": "doing"}, &c)
+	for caller, want := range map[string]string{other: "1B1 is on that card, and you're not", keyless: "this tab has no key, so it isn't on a card"} {
+		if fail := boardCall(t, srv, "board-update", caller, map[string]any{"id": c.ID, "take": false}, nil); fail != want {
+			t.Errorf("%q, want %q", fail, want)
+		}
+	}
+	if fail := boardCall(t, srv, "board-update", on, map[string]any{"id": c.ID, "take": false}, &c); fail != "" || c.On != "" {
+		t.Errorf("left %+v, %q", c, fail)
+	}
+	boardCall(t, srv, "board-update", on, map[string]any{"id": c.ID, "take": true}, nil)
+	if fail := boardCall(t, srv, "board-update", boardTab(t, ts, dir), map[string]any{"id": c.ID, "take": false}, &c); fail != "" || c.On != "" {
+		t.Errorf("the board took it off: %+v, %q", c, fail)
 	}
 }
 
 // A tab at the top level has no board.
 func TestBoardTopLevelRefused(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "top")
-	for _, op := range []string{"board-add", "board-list", "board-update", "board-delete", "board-send"} {
+	for _, op := range []string{"board-add", "board-list", "board-update", "board-delete", "board-restore", "board-move", "board-send"} {
 		if fail := boardCall(t, srv, op, ids["top"], map[string]any{"id": "b1", "title": "x"}, nil); fail != errNotInProject.Error() {
 			t.Errorf("%s gave %q", op, fail)
 		}
@@ -1411,6 +1459,7 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 		args []map[string]any
 	}{
 		{"deleted", "board-delete", []map[string]any{{}}},
+		{"moved to another project", "board-move", []map[string]any{{"project": "one"}}},
 		{"moved", "board-update", []map[string]any{{"column": "doing"}}},
 		{"moved and back", "board-update", []map[string]any{{"column": "done"}, {"column": "todo"}}},
 		{"taken", "board-update", []map[string]any{{"take": true}}},
@@ -1418,6 +1467,14 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, ts, tab, main, out := heldServer(t)
+			if tc.op == "board-move" { // to another project of the same repo
+				for _, name := range []string{"AB-616", "One"} {
+					p, err := srv.work.Create(name, "", time.Unix(1, 0))
+					must(t, err)
+					must(t, os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
+					must(t, srv.work.SetRepo(p.ID, "/r"))
+				}
+			}
 			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 			holdsCard(t, srv, tab, card)
 			for _, args := range tc.args {

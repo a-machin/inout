@@ -3,26 +3,26 @@
 │                                                                                                  │
 ╭────────────────────────────────────────────────────────────────────────────╮                     │
 │ GLOBAL                    SESSION                 VIEW                     │                     │
-│ space   main harness      n p  next, previous     b       column 2         │                     │
-│ |       global float      tab  previous session   arrows  focus a block    │                     │
-│ N       notifications     1-9  go to session      [       copy mode        │                     │
-│ w       overview          t    new shell          z       hide columns     │                     │
+│ space   main harness      n p  next, previous     b       sessions list    │                     │
+│ |       global float      tab  back to last one   arrows  go to an area    │                     │
+│ N       notifications     1-9  go to session      [ h     copy, by letter  │                     │
+│ w       overview          t    new shell          z       hide the lists   │                     │
 │ y       catch me up       c    new Claude         v       side view        │                     │
 │ g G     needs you, back   C    new, pick agent                             │                     │
 │ : /     palette           x r  close, rename      SPLIT                    │                     │
 │ J K     step projects     X    clear its notes    s       split with a tab │                     │
-│ o ⇧tab  projects, last    m    move to project    - M     split last, main │                     │
+│ o ⇧tab  projects, back    m    move to project    - M     last or harness  │                     │
 │ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │
-│ d Q     leave, stop all   L    reload tab         +       Claude beside    │                     │
-│ I       improvements      H u  closed, reopen     F ! =   fill, out, even  │                     │
-│                           R Y  record, timeline   ; { }   last pane, swap  │                     │
+│ d Q     leave, stop all   L    update tab         +       Claude beside    │                     │
+│ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
+│                           R Y  record, timeline   ; { }   back, swap panes │                     │
 │ PROJECT                   i    its decisions      Z       arrange panes    │                     │
 │ S       project harness   W    improve prompt                              │                     │
 │ e       notes             P    pins                                        │                     │
 │ f       forum             l    links                                       │                     │
 │ B V     board, changes    E    add a note                                  │                     │
-│ .       its settings      a    ask a question                              │                     │
-│ \       project float     A    asks                                        │                     │
+│ .       its settings      a    quick question                              │                     │
+│ \       project float     A    your questions                              │                     │
 │ O       all notes                                                          │                     │
 │                                                                            │                     │
 │ ctrl+b again sends ctrl+b to the program                                   │                     │

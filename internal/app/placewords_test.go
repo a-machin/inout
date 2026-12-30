@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -115,4 +116,27 @@ func TestAFormSaysWhatEscDoes(t *testing.T) {
 	says("esc cancel")
 	f.on = 1
 	says("esc cancel")
+}
+
+// What a project's setting is without its own is said whole: the button to go
+// back to it moves to a line of its own when the two don't fit on one.
+func TestWhatAProjectHasWithoutItsOwnIsSaidWhole(t *testing.T) {
+	h := projectPage(t, own("sleepAfterHours", float64(6)))
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	goToRow(t, h, "Put sessions to sleep")
+	if got := h.plain(); !strings.Contains(got, "Without it    never, the default") {
+		t.Errorf("cut off:\n%s", got)
+	}
+	clickOn(t, h, "Use main settings", 2)
+	if _, changes := sentFor(h); changes != 1 {
+		t.Errorf("the button asked for %d changes", changes)
+	}
+}
+
+// A plugin's setting nobody has filled in says what happens now.
+func TestTheRecordsProgramSaysWhichRuns(t *testing.T) {
+	r := pluginRow(protocol.PluginSetting{Plugin: "notes", Key: "claude", Type: "text"})
+	if r.empty != "your usual claude" {
+		t.Errorf("it says %q", r.empty)
+	}
 }

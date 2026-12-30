@@ -816,6 +816,8 @@ func (m *Model) placeBack(r settingRow) string {
 		return "use default"
 	case r.usual == r.empty && r.usual != "":
 		return "take it off"
+	case r.key == "repo": // the main settings have none
+		return "use that"
 	}
 	return "use main settings"
 }

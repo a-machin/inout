@@ -139,11 +139,16 @@ type claudeOwner struct {
 	asClaude bool
 	recorded int
 	other    bool // another agent's tab: a Claude it runs isn't the tab's
+	// apart has the programs the user said are in the tab, such as the shell
+	// in a tmux pane.
+	apart *apart
+	tab   string
 }
 
 // ownerLocked is e's claudeOwner. ts.mu must be held.
-func ownerLocked(e *entry) claudeOwner {
-	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv), other: e.tab.Record.Kind == agentKind}
+func (ts *Tabs) ownerLocked(e *entry) claudeOwner {
+	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv), other: e.tab.Record.Kind == agentKind,
+		apart: ts.apart, tab: e.tab.Record.ID}
 	if c := e.tab.Record.Claude; c != nil {
 		o.recorded = c.PID
 	}
@@ -158,11 +163,14 @@ func startedAsClaude(argv []string) bool {
 // startedIn reports whether pid is a Claude started directly in the tab: the
 // tab's program, or, in a tab not started as claude, a child of it (a claude
 // typed in a shell). A claude -p that Claude runs is further down, so isn't.
+// A program the user said is in the tab counts as the tab's program does.
 func (o claudeOwner) startedIn(pid int) bool {
 	if o.other || pid <= 0 || o.program == 0 || !proc.Alive(pid) {
 		return false
 	}
-	return pid == o.program || (!o.asClaude && proc.Parent(pid) == o.program)
+	parent := proc.Parent(pid)
+	return pid == o.program || (!o.asClaude && parent == o.program) ||
+		o.tab != "" && (o.apart.tab(pid) == o.tab || o.apart.tab(parent) == o.tab)
 }
 
 // takes reports whether the tab takes a hook from pid: one started in it,
@@ -187,7 +195,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.mu.Unlock()
 			return false
 		}
-		o := ownerLocked(en)
+		o := ts.ownerLocked(en)
 		tm := en.tab.Term
 		ts.mu.Unlock()
 		if !o.takes(pid) {
@@ -204,7 +212,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.mu.Unlock()
 			return false
 		}
-		if ownerLocked(en) != o || en.tab.Term != tm {
+		if ts.ownerLocked(en) != o || en.tab.Term != tm {
 			ts.mu.Unlock()
 			continue // the tab changed meanwhile (or got a new terminal): ask again
 		}
@@ -480,7 +488,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 	var checks []check
 	for id, e := range ts.tabs {
 		if c := e.tab.Record.Claude; c != nil && c.PID != 0 {
-			checks = append(checks, check{id, ownerLocked(e), c.PID})
+			checks = append(checks, check{id, ts.ownerLocked(e), c.PID})
 		}
 	}
 	if len(checks) == 0 {

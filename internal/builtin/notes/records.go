@@ -43,6 +43,40 @@ var labels = map[string][2]string{
 // its last hook said.
 type session struct{ transcript, cwd string }
 
+// turn counts the turns of a tab's Claude that the user began, and says whether
+// they've sent a prompt since the last one ended.
+type turn struct {
+	n        int
+	prompted bool
+}
+
+// flagged is a line a tab was flagged with, and the turn it was for.
+type flagged struct {
+	line string
+	turn int
+}
+
+// notUsers starts a prompt that isn't the user's: a background task or another
+// session reporting back. Text an agent typed into the tab can't be told from
+// theirs.
+var notUsers = regexp.MustCompile(`^(<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]|Another Claude session sent a message)`)
+
+// prompted is a prompt sent to a tab's Claude. One of the user's makes the next
+// turn to end a new one, so that a question asked again in it flags again. Only
+// once it has ended: until then a record is still of the turn before.
+func (p *plugin) prompted(tab, prompt string) {
+	own := strings.TrimSpace(prompt)
+	if tab == "" || own == "" || conversation.FromInOut(own) || notUsers.MatchString(own) {
+		return
+	}
+	p.recMu.Lock()
+	defer p.recMu.Unlock()
+	if p.turns == nil {
+		p.turns = map[string]turn{}
+	}
+	p.turns[tab] = turn{p.turns[tab].n, true}
+}
+
 // startRecords sets up the record's runs, which end when ctx does.
 func (p *plugin) startRecords(ctx context.Context) {
 	p.ctx = ctx
@@ -106,6 +140,10 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 		p.sessions = map[string]session{}
 	}
 	p.sessions[tab] = session{transcript, cwd}
+	if t := p.turns[tab]; stop && t.prompted {
+		p.turns[tab] = turn{t.n + 1, false}
+	}
+	n := p.turns[tab].n
 	p.recMu.Unlock()
 	// The setting covers ordinary tabs' records; an Ask always gets its
 	// answer card.
@@ -113,7 +151,7 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 		return
 	}
 	if p.spend.Level() == spend.Low {
-		p.askedAloud(tab, transcript)
+		p.askedAloud(tab, transcript, n)
 		return
 	}
 	if j, ok := p.job(tab, transcript, cwd); ok {
@@ -124,7 +162,7 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 // askedAloud flags the tab when Claude's reply ends in a question, once the
 // reply is in the transcript. It's what's left on low of a record's flag, as
 // it takes no model: a question further up isn't seen.
-func (p *plugin) askedAloud(tab, transcript string) {
+func (p *plugin) askedAloud(tab, transcript string, turn int) {
 	time.AfterFunc(settle, func() {
 		if p.ctx.Err() != nil || p.spend.Level() != spend.Low {
 			return
@@ -134,7 +172,7 @@ func (p *plugin) askedAloud(tab, transcript string) {
 			p.log.Printf("looking for a question in tab %s: %v", tab, err)
 			return
 		}
-		p.flag(tab, line)
+		p.flag(tab, line, turn)
 	})
 }
 
@@ -197,8 +235,11 @@ func (p *plugin) job(id, transcript, cwd string) (record.Job, bool) {
 	if !ok {
 		return record.Job{}, false
 	}
+	p.recMu.Lock()
+	turn := p.turns[id].n
+	p.recMu.Unlock()
 	o := p.options()
-	return record.Job{Kind: p.kindOf(id), Tab: id, NotePath: path, Reader: reader(), Transcript: transcript,
+	return record.Job{Turn: turn, Kind: p.kindOf(id), Tab: id, NotePath: path, Reader: reader(), Transcript: transcript,
 		Cwd: cwd, Model: o.Model, Claude: o.Claude}, true
 }
 
@@ -213,7 +254,8 @@ func (p *plugin) kindOf(id string) record.Kind {
 
 // update is one run of the record, on the scheduler's goroutine: written,
 // the tab's label, its flag and the picker follow it. A failure is only
-// logged; no turn in the transcript, or shutting down, isn't one.
+// logged, unless the user asked for the run: then the strip says so. No turn in
+// the transcript, or shutting down, isn't one.
 func (p *plugin) update(j record.Job) error {
 	p.recMu.Lock()
 	if p.ending {
@@ -249,9 +291,16 @@ func (p *plugin) update(j record.Job) error {
 		p.log.Printf("updating tab %s's record: %v", j.Tab, err)
 	}
 	if wrote {
-		p.after(j.Tab, v)
+		p.after(j.Tab, v, j.Turn)
 	}
 	p.doneRefreshing(j.Tab)
+	if j.Asked && err != nil && p.ctx.Err() == nil { // whoever asked is waiting for it
+		if errors.Is(err, record.ErrNoTurn) {
+			p.say(j.Tab, "Nothing to summarise yet: this session hasn't been asked anything")
+		} else {
+			p.say(j.Tab, "The summary wasn't written: "+err.Error())
+		}
+	}
 	return err
 }
 
@@ -284,7 +333,7 @@ func (p *plugin) doneRefreshing(id string) {
 // after shows a record just written: the tab's label, the purple flag with
 // Claude's line for A when Claude should have flagged and didn't, and the
 // picker and badges again.
-func (p *plugin) after(id string, v any) {
+func (p *plugin) after(id string, v any, turn int) {
 	var mark, forYou string
 	switch r := v.(type) {
 	case *record.Dossier:
@@ -294,7 +343,7 @@ func (p *plugin) after(id string, v any) {
 		p.showAnswer(id, r.Answer)
 	}
 	p.label(id, mark)
-	p.flag(id, forYou)
+	p.flag(id, forYou, turn)
 	p.refresh()
 }
 
@@ -306,9 +355,10 @@ func (p *plugin) label(id, mark string) {
 }
 
 // flag lights the tab up with line, unless it's empty, the tab is lit up
-// already (Claude flagged it itself) or it's the line last flagged for the
-// tab.
-func (p *plugin) flag(id, line string) {
+// already (Claude flagged it itself), it's the line last flagged for the tab and
+// the user hasn't begun a turn since, or a later turn has flagged: this one's
+// record was slow.
+func (p *plugin) flag(id, line string, turn int) {
 	line = cleanLook(line)
 	if line == "" {
 		return
@@ -318,12 +368,14 @@ func (p *plugin) flag(id, line string) {
 		return
 	}
 	p.recMu.Lock()
-	same := p.flagged[id] == line
+	now := flagged{line, turn}
+	last := p.flagged[id]
+	same := last == now || turn < last.turn
 	if !same {
 		if p.flagged == nil {
-			p.flagged = map[string]string{}
+			p.flagged = map[string]flagged{}
 		}
-		p.flagged[id] = line
+		p.flagged[id] = now
 	}
 	p.recMu.Unlock()
 	if same {
@@ -356,6 +408,7 @@ func (p *plugin) forgetTab(id string) {
 	p.sched.Forget(id)
 	p.recMu.Lock()
 	delete(p.sessions, id)
+	delete(p.turns, id)
 	delete(p.flagged, id)
 	delete(p.refreshing, id)
 	p.recMu.Unlock()

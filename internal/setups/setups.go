@@ -80,7 +80,7 @@ func From(p setupfile.Plan) string {
 func Runs(runs []setupfile.Run) []Row {
 	var rows []Row
 	for _, r := range runs {
-		rows = append(rows, Row{upperFirst(r.What), r.Does})
+		rows = append(rows, Row{Heading(r.What), r.Does})
 	}
 	return rows
 }
@@ -115,14 +115,14 @@ func Parts(p setupfile.Plan) []Part {
 		if !strings.HasPrefix(f.What, "role ") && f.Now != "" {
 			says += " (" + f.Now + ")"
 		}
-		rows = append(rows, Row{upperFirst(f.What), says})
+		rows = append(rows, Row{Heading(f.What), says})
 	}
 	add("It would change these here:", rows)
 	add("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:", Runs(p.Runs))
 	add("These don't fit here, so what this computer has stays. To get one, put right what's missing and load the file again:", left(p.Left))
 	rows = nil
 	for _, k := range p.Kept {
-		rows = append(rows, Row{upperFirst(k.What), k.Now})
+		rows = append(rows, Row{Heading(k.What), k.Now})
 	}
 	add("These are only set on this computer, and stay:", rows)
 	return out
@@ -130,7 +130,7 @@ func Parts(p setupfile.Plan) []Part {
 
 func left(all []setupfile.Left) (rows []Row) {
 	for _, l := range all {
-		rows = append(rows, Row{upperFirst(l.What), l.Why})
+		rows = append(rows, Row{Heading(l.What), l.Why})
 	}
 	return rows
 }
@@ -233,8 +233,9 @@ func count(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-func upperFirst(s string) string {
-	if s == "" {
+// Heading is s to start a line with. A file's path stays as it's written.
+func Heading(s string) string {
+	if s == "" || strings.Contains(s, "/") && !strings.Contains(s, " ") {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]

@@ -284,12 +284,13 @@ func TestOnlyTheTabItselfHasTheUserAsked(t *testing.T) {
 	_, ts, ids, dial, win := askServer(t)
 	win.greetAsking()
 	raw, _ := json.Marshal(map[string]any{"id": ids["harness"]})
+	callsFrom(t, aProgramApart(t))
 	nc := dial()
 	must(t, protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "close-tab", Caller: ids["agent"], Args: raw}))
 	nc.SetReadDeadline(time.Now().Add(busy))
 	m, err := protocol.NewDecoder(nc).Next()
 	must(t, err)
-	if !strings.Contains(m.Error, "didn't come from a program running in that tab") || ts.Get(ids["harness"]) == nil {
+	if !strings.Contains(m.Error, "can't tell whether this program is running in tab") || ts.Get(ids["harness"]) == nil {
 		t.Errorf("gave %+v", m)
 	}
 }
@@ -402,6 +403,46 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 	askedOnce(t, asked, `Change "agent" in the settings of Kitchen timer?`, "This changes with it: model", "large")
 	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
 	askedOnce(t, asked, `Change "notify" in the settings of Kitchen timer?`, "It would be: false")
+}
+
+// Reloading and carrying on are asked about for the harness too.
+func TestReloadingIsAlwaysAskedAbout(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell")
+	args := actArgs{"action": "reload-tab", "on": ids["bell"]}
+	gen := ts.Get(ids["bell"]).Gen
+	_, asked, fail := yesCall(t, srv, "act", ids["harness"], askNo, args)
+	if fail != "the user said no, so nothing was changed" || ts.Get(ids["bell"]).Gen != gen {
+		t.Fatalf("a no gave %q", fail)
+	}
+	askedOnce(t, asked, "Update bell to the newest InOut?", "keeps running")
+	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Updated bell") || ts.Get(ids["bell"]).Gen == gen {
+		t.Fatalf("a yes gave %q, %q", said, fail)
+	}
+	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, actArgs{"action": "reload-all-tabs"})
+	if fail != "" || !strings.Contains(said, "Updated 2 tabs") {
+		t.Fatalf("all of them gave %q, %q", said, fail)
+	}
+	askedOnce(t, asked, "Update every tab to the newest InOut?")
+}
+
+func TestCarryingOnIsAskedAboutAndTakesInOneThatStopsMeanwhile(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs")
+	args := actArgs{"action": "carry-on"}
+	if _, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); !strings.Contains(fail, "no session is waiting") || len(asked) != 0 {
+		t.Fatalf("with none stopped it gave %q, asked %+v", fail, asked)
+	}
+	withState(ts, ids["bell"], "s-bell", "working")
+	withState(ts, ids["eggs"], "s-eggs", "working")
+	signOut(t, srv, ts, ids["bell"])
+	said, asked, fail := yesCallThen(t, srv, "act", ids["harness"], args, func(questionArgs) string {
+		signOut(t, srv, ts, ids["eggs"])
+		return askYes
+	})
+	askedOnce(t, asked, "Carry on the stopped sessions?", "Stopped now: bell.", `"carry on"`)
+	// Neither has a prompt box here, so both are named as left out.
+	if fail != "" || !strings.Contains(said, "None carried on") || !strings.Contains(said, "bell") || !strings.Contains(said, "eggs") {
+		t.Errorf("gave %q, %q", said, fail)
+	}
 }
 
 // Clearing a project's repo forgets the one worked out from its tabs too, so

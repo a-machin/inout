@@ -2,6 +2,7 @@ package server
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,4 +68,50 @@ func TestAFloatsWaitIsHeldWithItsProject(t *testing.T) {
 	if waitsHeld(srv, float) {
 		t.Error("its wait is still held once its project was let carry on")
 	}
+}
+
+// A forum post that can wait doesn't wake a session in a project that was asked
+// to stop, and wakes it once it's let carry on.
+func TestAHeldPostDoesntWakeAStoppedSession(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	sessionTab(t, ts, dir, "1C1", claude.Working)
+	p := laterPost(t, srv, "One")
+	srv.finishUp()
+	if !srv.stopsNow(forumProject) {
+		t.Fatal("nothing was asked to stop")
+	}
+	after(srv, laterWait+time.Minute)
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, id, out, "its project was asked to stop")
+	srv.finishUndo()
+	after(srv, laterWait+laterLook+2*time.Minute)
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "it to be woken", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+// An agent's carry on leaves out a project that its budget stopped, in the
+// question and after the yes, and says why when that leaves none. The user's
+// own starts them all.
+func TestAnAgentsCarryOnLeavesAStoppedProject(t *testing.T) {
+	srv, ts, _, one, out := budgetServer(t, "85", "now")
+	two, other := sessionTab(t, ts, t.TempDir(), "1C1", claude.Working)
+	signOut(t, srv, ts, one)
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	carryOn := actArgs{"action": "carry-on"}
+	if _, asked, fail := yesCall(t, srv, "act", two, askYes, carryOn); len(asked) != 0 || !strings.Contains(fail, "a budget has asked to stop") {
+		t.Errorf("with only the stopped project's it gave %q, asked %+v", fail, asked)
+	}
+	signOut(t, srv, ts, two)
+	said, asked, fail := yesCall(t, srv, "act", two, askYes, carryOn)
+	askedOnce(t, asked, "Carry on the stopped sessions?", "are left out")
+	if fail != "" || !strings.Contains(said, "Carrying on 1 session") || strings.Contains(asked[0].Body, srv.whichTab(ts.Get(one).Record)) {
+		t.Errorf("gave %q, %q, asked %q", said, fail, asked[0].Body)
+	}
+	eventually(t, busy, "the other project's to carry on", func() bool { return typed(other) == "carry on\n" })
+	if got := typed(out); got != "" {
+		t.Errorf("typed %q into the stopped project's", got)
+	}
+	srv.carryOnStopped()
+	eventually(t, busy, "the user's own to start it", func() bool { return typed(out) == "carry on\n" })
 }

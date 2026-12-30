@@ -40,7 +40,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 	}
 	after := map[string]Action{
 		"t": NewTab, "c": NewClaudeTab, "n": NextTab, "p": PrevTab, "1": GoToTab(1), "9": GoToTab(9),
-		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode,
+		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode, "h": Grab,
 		":": Palette, "/": Palette, "z": Zoom, "d": Detach, "Q": QuitAll,
 	}
 	for k, want := range after {
@@ -774,16 +774,11 @@ func TestKeysPageBindings(t *testing.T) {
 			t.Errorf("Direct(%q) = %q; want nothing", k, a)
 		}
 	}
-	after := map[string]Action{"space": TopHarness, "S": Harness, "c": NewClaudeTab, ":": Palette, "b": FocusList}
+	// b (column 2) is the only prefix route to a block: h takes from the screen.
+	after := map[string]Action{"space": TopHarness, "S": Harness, "c": NewClaudeTab, ":": Palette, "b": FocusList, "h": Grab}
 	for k, want := range after {
 		if got, ok := km.AfterPrefix(k); !ok || got != want {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
-		}
-	}
-	// No prefix route to the blocks but b (column 2), no Home and no dock.
-	for _, k := range []string{"h"} {
-		if a, ok := km.AfterPrefix(k); ok {
-			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
 	}
 	list := map[string]Action{
@@ -929,16 +924,11 @@ func TestKeysPageMap(t *testing.T) {
 		{"space", TopHarness}, {"S", Harness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
 		{"o", ProjectPicker}, {"tab", PrevSession}, {"shift+tab", LastProject}, {":", Palette}, {"/", Palette}, {"?", Help}, {`\`, Float},
 		{"b", FocusList}, {"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
-		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
+		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)}, {"h", Grab},
 	}
 	for _, r := range prefix {
 		if got, ok := km.AfterPrefix(r.key); !ok || got != r.want {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", r.key, got, ok, r.want)
-		}
-	}
-	for _, k := range []string{"h"} {
-		if a, ok := km.AfterPrefix(k); ok {
-			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
 	}
 	list := []struct {

@@ -62,7 +62,7 @@ All of these, looked at again right before typing:
 - Under them, dim: "asked at 15:40 · about 4,000 tokens". That's what the turn used, in tokens of new input by the price ratios above. The record has the counts themselves: read from the cache, written to it, and in the reply. They come from the transcript, read in the background, and only times, counts, the model's name and what kind of line it is are taken. When they can't be read, or the turn went on to other work, nothing shows. For a model other than Opus 5.6 and Sonnet 5.6 only the record has them, as InOut doesn't know its prices.
 - An answer of "nothing" shows no line. If the reply doesn't have the three parts, the whole of it is kept in the record and the block says "Closing answers" with its first line. Nothing is guessed.
 - While it answers, the block says "answering closing questions" and the session still counts as finished everywhere else: no toast, no notification, no purple, and its finish time and last prompt stay as they were. If it uses a tool or asks for something, it's on other work, and that shows as usual.
-- "Ask this session its closing questions" in the palette asks now. Agents can run it with `run_action`, but one asking isn't the user asking, so on low it says it's off.
+- "Ask its closing questions" in the palette asks now. Agents can run it with `run_action`, but one asking isn't the user asking, so on low it says it's off.
 
 ## Keeping the answers
 

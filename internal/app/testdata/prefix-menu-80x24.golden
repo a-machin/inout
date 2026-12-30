@@ -1,21 +1,21 @@
 ╭────────────────────────────────────────────────────────────────────────────╮ ╮
 │ GLOBAL                    PROJECT                 SESSION                  │ │
 │ space   main harness      O    all notes          E       add a note       │ │
-│ |       global float      SESSION                 a       ask a question   │ │
-│ N       notifications     n p  next, previous     A       asks             │ │
-│ w       overview          tab  previous session   VIEW                     │ │
-│ y       catch me up       1-9  go to session      b       column 2         │ │
-│ g G     needs you, back   t    new shell          arrows  focus a block    │ │
-│ : /     palette           c    new Claude         [       copy mode        │ │
-│ J K     step projects     C    new, pick agent    z       hide columns     │ │
-│ o ⇧tab  projects, last    x r  close, rename      v       side view        │ │
+│ |       global float      SESSION                 a       quick question   │ │
+│ N       notifications     n p  next, previous     A       your questions   │ │
+│ w       overview          tab  back to last one   VIEW                     │ │
+│ y       catch me up       1-9  go to session      b       sessions list    │ │
+│ g G     needs you, back   t    new shell          arrows  go to an area    │ │
+│ : /     palette           c    new Claude         [ h     copy, by letter  │ │
+│ J K     step projects     C    new, pick agent    z       hide the lists   │ │
+│ o ⇧tab  projects, back    x r  close, rename      v       side view        │ │
 │ ? ,     help, settings    X    clear its notes    SPLIT                    │ │
 │ d Q     leave, stop all   m    move to project    s       split with a tab │ │
-│ I       improvements      < >  move up, down      - M     split last, main │ │
-│ PROJECT                   L    reload tab         % "     new shell beside │ │
+│ I       suggestions       < >  move up, down      - M     last or harness  │ │
+│ PROJECT                   L    update tab         % "     new shell beside │ │
 │ S       project harness   H u  closed, reopen     +       Claude beside    │ │
-│ e       notes             R Y  record, timeline   F ! =   fill, out, even  │ │
-│ f       forum             i    its decisions      ; { }   last pane, swap  │ │
+│ e       notes             R Y  record, timeline   F ! =   only, out, even  │ │
+│ f       forum             i    its decisions      ; { }   back, swap panes │ │
 │ B V     board, changes    W    improve prompt     Z       arrange panes    │ │
 │ .       its settings      P    pins                                        │ │
 │ \       project float     l    links                                       │ │

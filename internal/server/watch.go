@@ -103,6 +103,9 @@ func (c *client) watch(m protocol.Message) bool {
 	if a.Session == "" {
 		return refuse("give a session")
 	}
+	if err := s.notItsTab(m, c.conn); err != nil {
+		return refuse(err.Error())
+	}
 	rec, err := s.callerRecord("deliveries-watch", m.Caller)
 	if err != nil {
 		return refuse(err.Error())

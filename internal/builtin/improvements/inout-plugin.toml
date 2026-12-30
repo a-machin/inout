@@ -2,7 +2,7 @@ schema = 1
 id = "improvements"
 name = "Improvements"
 version = "0.1.0"
-description = "What each weekly run suggests changing in your instruction files, to accept or reject"
+description = "Shows the weekly suggestions for Claude's instructions, to accept or reject. They're turned on under Setup"
 api = 1
 
 [[spaces]]
@@ -15,11 +15,11 @@ command = ["tab"]
 
 [[commands]]
 id = "improvements.show"
-title = "Improvements"
+title = "Weekly suggestions"
 space = "improvements.tab"
 
 [[keys]]
 key = "prefix I"
 command = "improvements.show"
 group = "Global"
-label = "improvements"
+label = "suggestions"

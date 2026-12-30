@@ -16,13 +16,13 @@
 │         │ Go to what needs you                                                                         ^⇧g │         │
 │         │ Carry on at...                                                                                   │         │
 │         │ Set a usage budget                                                                               │         │
-│         │ Back to where you were                                                                      ^b G │         │
-│         │ Session decisions                                                                           ^b i │         │
-│         │ Toggle motion                                                                                    │         │
+│         │ Back from what needs you                                                                    ^b G │         │
+│         │ Decisions this session waits on                                                             ^b i │         │
+│         │ Animation on or off                                                                              │         │
 │         │ Toggle light and dark                                                                            │         │
-│         │ Change layout                                                                                    │         │
+│         │ Wide or narrow projects list                                                                     │         │
 │         │ Switch project                                                                              ^b o │         │
-│         │ Last project                                                                             ^b ⇧tab │         │
+│         │ Back to the last project you were in                                                     ^b ⇧tab │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

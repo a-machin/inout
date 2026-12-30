@@ -31,15 +31,15 @@ func TestUndoStepsBackThroughTheGroups(t *testing.T) {
 	goToRow(t, h, "Wait before the shortcut list")
 	h.press("right")
 	text := pageText(t, h)
-	wantSaid(t, "the last line", text, "Last changed: Wait before the shortcut list, 300 milliseconds → 400 milliseconds, just now", "Undo", "See all changes")
-	if said := foot(t, h); !strings.Contains(said, "Default 300 milliseconds") || strings.Contains(said, "Before") {
+	wantSaid(t, "the last line", text, "Last changed: Wait before the shortcut list, 300 ms → 400 ms, just now", "Undo", "See all changes")
+	if said := foot(t, h); !strings.Contains(said, "Default 300 ms") || strings.Contains(said, "Before") {
 		t.Errorf("what it was is its default, so that's said once: %q", said)
 	}
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
 		t.Errorf("the first undo left %s", v)
 	}
-	wantSaid(t, "then", pageText(t, h), "Undid Wait before the shortcut list: 300 milliseconds again", "Also undo Notification sound")
+	wantSaid(t, "then", pageText(t, h), "Undid Wait before the shortcut list: 300 ms again", "Also undo Notification sound")
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "notifications.sound"); v != "" {
 		t.Errorf("the second left %s", v)
@@ -130,7 +130,7 @@ func TestSavedButNotUndoable(t *testing.T) {
 func TestChangedHasWhatChanged(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	wide(h)
-	for _, label := range []string{"Animation", "Notification sound", "Vim keys", "Time format", "Projects column", "Mouse wheel speed"} {
+	for _, label := range []string{"Animation", "Notification sound", "Vim keys", "Time format", "Projects list", "Mouse wheel speed"} {
 		goToRow(t, h, label)
 		h.press("right")
 	}
@@ -415,8 +415,8 @@ func TestASettingThatDoesNothingSaysWhy(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"notify": false, "improvements": {"enabled": false}}`)
 	wide(h)
 	for label, why := range map[string]string{
-		"Notification sound":           "does nothing while \"Desktop notifications\" is off",
-		"Time for weekly improvements": "does nothing while \"Weekly improvements\" is off",
+		"Notification sound":          "does nothing while \"Desktop notifications\" is off",
+		"Time for weekly suggestions": "does nothing while \"Weekly suggestions for instructions\" is off",
 	} {
 		goToRow(t, h, label)
 		wantSaid(t, label, foot(t, h), why)
@@ -603,9 +603,9 @@ func sameFile(t *testing.T, path, want string) bool {
 func TestPuttingEverythingBackLosesNothing(t *testing.T) {
 	const rest = `"keys": {"new-tab": "ctrl+n"}, "wheelLines": 5, "motion": "off", "notify": false`
 	for _, c := range []struct{ name, stays, key, named string }{
-		{"a password in one of InOut's own", `"edit": ` + madeUpEdit, "edit", "Open files to edit with"},
-		{"a key under an old name's case", `"Edit": ` + madeUpEdit, "Edit", "Open files to edit with"},
-		{"the same setting twice", `"view": ["env", "API_KEY=made-up-3f9a1c"], "view": ["less"]`, "view", "Open files to read with"},
+		{"a password in one of InOut's own", `"edit": ` + madeUpEdit, "edit", "Program for editing files"},
+		{"a key under an old name's case", `"Edit": ` + madeUpEdit, "Edit", "Program for editing files"},
+		{"the same setting twice", `"view": ["env", "API_KEY=made-up-3f9a1c"], "view": ["less"]`, "view", "Program for reading files"},
 		{"a plugin's text", `"plugins": {"notes": {"claude": "Qwerty-1"}}`, "plugins", "notes.claude"},
 		{"a plugin's that doesn't fit", `"plugins": {"notes": {"askHours": 900}}`, "plugins", "notes.askHours"},
 		{"one of a plugin that isn't here", `"plugins": {"gone": {"token": "Qwerty-1"}}`, "plugins", "gone.token"},
@@ -669,7 +669,7 @@ func TestPuttingEverythingBackGoesByTheFileAsItIs(t *testing.T) {
 func TestPuttingEverythingBackWithNothingThatCanGo(t *testing.T) {
 	file := `{"edit": ` + madeUpEdit + `}`
 	h, path := settingsPageHarness(t, file)
-	wantSaid(t, "the row", resetRow(t, h).about, "nothing to put back", "Not Open files to edit with")
+	wantSaid(t, "the row", resetRow(t, h).about, "nothing to put back", "Not Program for editing files")
 	h.m.placeGroup(groupChanged)
 	h.m.placeSelect(settingRow{key: resetKey}.id())
 	if said := foot(t, h); strings.Contains(said, "Put them all back") {
@@ -686,7 +686,7 @@ func TestPuttingEverythingBackWithNothingThatCanGo(t *testing.T) {
 func TestTheBarOffersNoUndoOfWhatIsntKept(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"edit": `+madeUpEdit+`}`)
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	goToRow(t, h, "Open files to edit with")
+	goToRow(t, h, "Program for editing files")
 	h.press("enter", "ctrl+u")
 	typeText(h, "nano")
 	h.press("enter")

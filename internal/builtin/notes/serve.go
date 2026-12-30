@@ -24,7 +24,7 @@ import (
 const apiLevel = 1
 
 // subscriptions are the events the built-in asks for in initialize.
-var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed", "window/focus", "claude/sessionStart", "claude/stop"}
+var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed", "window/focus", "claude/sessionStart", "claude/userPromptSubmit", "claude/stop"}
 
 // clock is the time lines and blocks are stamped with. Swapped by tests.
 var clock = time.Now
@@ -108,7 +108,8 @@ type plugin struct {
 	// Guarding the fields after it.
 	recMu      sync.Mutex
 	sessions   map[string]session // each tab's Claude's transcript, as its last hook said
-	flagged    map[string]string  // the line last flagged for each tab
+	turns      map[string]turn    // each tab's last turn the user began
+	flagged    map[string]flagged // the line last flagged for each tab
 	refreshing map[string]bool    // tabs showing refreshing in the strip
 	running    int                // runs going now
 	ending     bool               // InOut is stopping: no run starts
@@ -220,6 +221,16 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 		p.forgetTab(in.ID)
 		p.closed(in.ID)
 		p.refreshSoon()
+	case "claude/userPromptSubmit":
+		var in struct {
+			Tab    string `json:"tab"`
+			Prompt string `json:"prompt"`
+			Float  string `json:"float"`
+		}
+		json.Unmarshal(params, &in)
+		if in.Float == "" {
+			p.prompted(in.Tab, in.Prompt)
+		}
 	case "claude/sessionStart", "claude/stop":
 		var in struct {
 			Tab        string `json:"tab"`
@@ -299,6 +310,10 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 func (p *plugin) command(id, tab, text, source, pick string) {
 	switch id {
 	case "notes.line":
+		if line := strings.Join(strings.Fields(text), " "); line != "" {
+			p.addLine(tab, line)
+			return
+		}
 		p.askLine(tab)
 	case "notes.selection":
 		p.addSelection(tab, text, source)
@@ -487,6 +502,11 @@ func (p *plugin) answered(input, id, text, pick string, cancelled bool) {
 	if !line || cancelled || strings.TrimSpace(text) == "" {
 		return
 	}
+	p.addLine(id, text)
+}
+
+// addLine adds text to tab id's notes as a line of its own.
+func (p *plugin) addLine(id, text string) {
 	path, ok := p.notesPath(id)
 	if !ok {
 		return

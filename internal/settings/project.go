@@ -96,7 +96,7 @@ var projectOnly = []Setting{
 		About: "A sentence or two, shown under the project's name. Each new session in the project is given it too, so it knows what the work is.",
 		Find:  "about description summary purpose"},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
-		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project InOut makes for each code repo, the repo's heading is coloured instead.",
+		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project a repo gets when you add a main agent to it, the repo's heading is coloured instead.",
 		Find:  "mark label tag"},
 	{Name: "weekBudget", Label: "Stop at a share of the week", Kind: Number, Max: 100, Step: 5, Unit: "% of the week", Zero: "no budget", Applies: Now, def: 0,
 		About: "Once this much of your weekly Claude usage is gone, this project's sessions stop. The figure is for your whole account, whichever project used it.",

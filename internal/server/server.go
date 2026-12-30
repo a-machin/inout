@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -174,10 +175,18 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.accept(ln)
 
-	how := stopRestart
+	how, why := stopRestart, ""
 	select {
 	case <-ctx.Done():
+		why = context.Cause(ctx).Error() // which signal it was
 	case how = <-srv.stopping:
+		why = map[int]string{stopRestart: "a window or command asked it to restart",
+			stopShutdown: "InOut is being quit", stopUpdate: "a new build was installed"}[how]
+	}
+	stopped := time.Now()
+	log.Printf("server: stopping: %s", why)
+	if how != stopShutdown {
+		tabs.leaving()
 	}
 	ln.Close()
 	// Every plugin is told to shut down, and has gone, before the tabs are
@@ -192,6 +201,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.DetachAll()
 	}
 	<-restored
+	log.Printf("server: let go of its tabs, %.1f s after it was told to stop", time.Since(stopped).Seconds())
 	srv.close()
 	if srv.upd != nil {
 		// An update stopped part-way kills its build (go and all) before
@@ -397,6 +407,7 @@ type Server struct {
 	notTold       *client // the last window to save, which isn't told of its own save
 	notToldAt     time.Time
 	themed        themeState
+	themeFilesMu  sync.Mutex // held through a themes call
 	// computerLight asks the computer whether it's light, and computerFiles
 	// are where it keeps that; tests have their own.
 	computerLight func() (light, ok bool)
@@ -450,6 +461,9 @@ type Server struct {
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
 	calls map[string]callHandler
+	// callsBy are the calls that go by which program made them too, by its pid,
+	// 0 when it isn't known.
+	callsBy map[string]func(caller string, pid int, args json.RawMessage) (any, error)
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
@@ -680,6 +694,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
 		calls:          map[string]callHandler{},
+		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
@@ -780,11 +795,14 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerFindCalls()
-	s.calls["act"] = s.act
+	s.callsBy["act"] = s.act
+	s.registerAlwaysAsked()
+	s.calls["themes"] = s.themesCall
 	s.calls["usage"] = s.usageGiven
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
+	s.registerPinCalls()
 	s.registerSessionNotesCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
@@ -793,6 +811,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPluginCalls()
 	s.dropOldCallsLater()
 	s.tellNoted()
+	s.spend.Changed(func(spend.Level) { s.lookAtHeldAgain() })
 	return s
 }
 
@@ -832,12 +851,12 @@ func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	c, err := s.chooseForAgent(pick, roles.Role{}, project)
 	if err != nil {
 		return nil, err
 	}
 	if a.Kind == "claude" && !isClaude(c.Agent) {
-		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", setupfile.Said(c.Agent.Name()))
 	}
 	return &c, nil
 }
@@ -1016,6 +1035,9 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 // run does what call m asks, and gives its answer.
 func (s *Server) run(m protocol.Message) (any, error) {
 	h, ok := s.calls[m.Op]
+	if by := s.callsBy[m.Op]; by != nil {
+		h, ok = func(caller string, args json.RawMessage) (any, error) { return by(caller, m.PID, args) }, true
+	}
 	if !ok {
 		return nil, fmt.Errorf("the server doesn't know the call %q", m.Op)
 	}
