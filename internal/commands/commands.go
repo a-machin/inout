@@ -1,0 +1,333 @@
+// Package commands is a project's short list of commands worth keeping, with
+// the parts that change as blanks, kept in commands.json beside its forum.
+package commands
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const (
+	MaxName = 60  // characters
+	MaxText = 500 // characters
+	Most    = 50  // in one project
+)
+
+var (
+	// ErrChanged is for a command that's no longer what the user was looking at.
+	ErrChanged = errors.New("that command has just been changed or removed, so nothing was done to it. Open it again to see what it is now")
+	// ErrTaken is for a new one with a name there is already.
+	ErrTaken = errors.New("there's already a command with that name")
+)
+
+// Command is one of them. Times are unix seconds, 0 for never.
+type Command struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Text string `json:"text"` // one line, its blanks as {name}
+	// By is the session that wrote Text, "" for the user, and New that the user
+	// hasn't used it since.
+	By  string `json:"by,omitempty"`
+	New bool   `json:"new,omitempty"`
+	// Was is what Text was before a session changed it, and WasBy who wrote that.
+	Was   string `json:"was,omitempty"`
+	WasBy string `json:"wasBy,omitempty"`
+	Saved int64  `json:"saved"`
+	Used  int64  `json:"used,omitempty"`
+	// Ran is when it last ended, as far as InOut knows, and Failed how.
+	Ran    int64 `json:"ran,omitempty"`
+	Failed bool  `json:"failed,omitempty"`
+}
+
+// ---- blanks ----
+
+// Part is a piece of a command: words as they are, or a blank by its name.
+type Part struct {
+	Text  string
+	Blank bool
+}
+
+// blank is a word in curly brackets. What the shell and other programs use the
+// brackets for isn't one: ${HOME}, stash@{0}, {{.Name}}, {a,b}, {}, { print }.
+var blank = regexp.MustCompile(`\{[a-z][a-z0-9_-]*(?: [a-z0-9_-]+)*\}`)
+
+// Parts is text in pieces.
+func Parts(text string) []Part {
+	var out []Part
+	from := 0
+	for _, m := range blank.FindAllStringIndex(text, -1) {
+		if m[0] > 0 && strings.IndexByte("$@{", text[m[0]-1]) >= 0 || m[1] < len(text) && text[m[1]] == '}' {
+			continue
+		}
+		if m[0] > from {
+			out = append(out, Part{Text: text[from:m[0]]})
+		}
+		out = append(out, Part{Text: text[m[0]+1 : m[1]-1], Blank: true})
+		from = m[1]
+	}
+	if from < len(text) {
+		out = append(out, Part{Text: text[from:]})
+	}
+	return out
+}
+
+// Blanks are the names of text's blanks, each once, in the order they come.
+func Blanks(text string) []string {
+	var out []string
+	for _, p := range Parts(text) {
+		if p.Blank && !slices.Contains(out, p.Text) {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+// Fill is text with values in its blanks, as they are but for spaces at their
+// ends. One with nothing for it stays as it's written.
+func Fill(text string, values map[string]string) string {
+	var b strings.Builder
+	for _, p := range Parts(text) {
+		switch v := strings.TrimSpace(values[p.Text]); {
+		case !p.Blank:
+			b.WriteString(p.Text)
+		case v != "":
+			b.WriteString(v)
+		default:
+			b.WriteString("{" + p.Text + "}")
+		}
+	}
+	return b.String()
+}
+
+// ---- the list ----
+
+// Ask is a command to save: a new one, or with an ID a change by the user to
+// the one whose text they saw was From.
+type Ask struct {
+	ID, From   string
+	Name, Text string
+	// Agent is that a session asks, called By. Replace lets it change the one
+	// with that name.
+	Agent   bool
+	By      string
+	Replace bool
+}
+
+// Tidy is a with its name and text as they'd be kept, or why they can't be.
+func (a Ask) Tidy() (Ask, error) {
+	a.Name, a.Text = strings.Join(strings.Fields(a.Name), " "), strings.TrimSpace(a.Text)
+	if a.Name == "" {
+		return a, errors.New("it needs a name")
+	}
+	if a.Text == "" {
+		return a, errors.New("there's no command to save")
+	}
+	return a, allowed(a.Name, a.Text)
+}
+
+// allowed is why a command can't be kept as it is, nil when it can. What can't
+// be seen is refused, as the user has to be able to read all of what they copy.
+func allowed(name, text string) error {
+	unseen := func(r rune) bool { return !unicode.IsPrint(r) }
+	switch {
+	case utf8.RuneCountInString(name) > MaxName:
+		return fmt.Errorf("a name is at most %d characters", MaxName)
+	case utf8.RuneCountInString(text) > MaxText:
+		return fmt.Errorf("a command is at most %d characters. A longer one is better as a script", MaxText)
+	case strings.ContainsAny(text, "\r\n"):
+		return errors.New("it has to be one line. && joins two commands")
+	case !utf8.ValidString(name) || !utf8.ValidString(text) || strings.ContainsFunc(name+text, unseen):
+		return errors.New("it has a character in it that can't be seen")
+	case name == "" || text == "":
+		return errors.New("it's empty")
+	}
+	return nil
+}
+
+// Store is a project's list. It's safe for concurrent use, but only one process
+// should write the file.
+type Store struct {
+	path string
+	mu   sync.Mutex
+}
+
+// file is commands.json. Next is the next id to give out.
+type file struct {
+	Next     int       `json:"next"`
+	Commands []Command `json:"commands"`
+}
+
+// Open is the list in projectDir, which need not have a file yet.
+func Open(projectDir string) *Store {
+	return &Store{path: filepath.Join(projectDir, "commands.json")}
+}
+
+// List is every command, in the order they were saved.
+func (s *Store) List() ([]Command, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	return f.Commands, err
+}
+
+// Save adds a's command, or changes one.
+func (s *Store) Save(a Ask, now time.Time) (Command, error) {
+	a, err := a.Tidy()
+	if err != nil {
+		return Command{}, err
+	}
+	var out Command
+	err = s.change(func(f *file) error {
+		same := slices.IndexFunc(f.Commands, func(c Command) bool { return strings.EqualFold(c.Name, a.Name) })
+		at := same
+		switch {
+		case a.ID != "":
+			if at = find(f, a.ID, a.From); at < 0 {
+				return ErrChanged
+			}
+			if same >= 0 && same != at {
+				return ErrTaken
+			}
+		case same >= 0 && !(a.Agent && a.Replace):
+			return ErrTaken
+		case same < 0:
+			if len(f.Commands) >= Most {
+				return fmt.Errorf("there are %d already, which is the most a project keeps. Remove one first", Most)
+			}
+			out = Command{ID: "c" + strconv.Itoa(f.Next), Name: a.Name, Text: a.Text, By: a.By, New: a.Agent, Saved: now.Unix()}
+			f.Next++
+			f.Commands = append(f.Commands, out)
+			return nil
+		}
+		c := &f.Commands[at]
+		if a.Agent {
+			if c.Text != a.Text {
+				if !c.New { // else what the user knew is in Was, if they knew one
+					c.Was, c.WasBy = c.Text, c.By
+				}
+				c.New = true
+			}
+		} else {
+			c.Name, c.New, c.Was, c.WasBy = a.Name, false, "", ""
+		}
+		if c.Text != a.Text {
+			c.Text, c.By, c.Saved, c.Ran, c.Failed = a.Text, a.By, now.Unix(), 0, false
+		}
+		out = *c
+		return nil
+	})
+	return out, err
+}
+
+// PutBack undoes a session's change to command id, whose text the user saw is
+// from.
+func (s *Store) PutBack(id, from string, now time.Time) error {
+	return s.at(id, from, func(c *Command) error {
+		if c.Was == "" {
+			return errors.New("there's nothing to put back")
+		}
+		*c = Command{ID: c.ID, Name: c.Name, Text: c.Was, By: c.WasBy, Saved: now.Unix(), Used: c.Used}
+		return nil
+	})
+}
+
+// Used notes that the user has used command id as from.
+func (s *Store) Used(id, from string, now time.Time) error {
+	return s.at(id, from, func(c *Command) error {
+		c.Used, c.New, c.Was, c.WasBy = now.Unix(), false, "", ""
+		return nil
+	})
+}
+
+// Went notes how command id, as from, ended.
+func (s *Store) Went(id, from string, ok bool, now time.Time) error {
+	return s.at(id, from, func(c *Command) error {
+		c.Ran, c.Failed = now.Unix(), !ok
+		return nil
+	})
+}
+
+// Remove takes command id, whose text the user saw is from, off the list.
+func (s *Store) Remove(id, from string) error {
+	return s.change(func(f *file) error {
+		i := find(f, id, from)
+		if i < 0 {
+			return ErrChanged
+		}
+		f.Commands = slices.Delete(f.Commands, i, i+1)
+		return nil
+	})
+}
+
+func (s *Store) at(id, from string, do func(*Command) error) error {
+	return s.change(func(f *file) error {
+		i := find(f, id, from)
+		if i < 0 {
+			return ErrChanged
+		}
+		return do(&f.Commands[i])
+	})
+}
+
+func find(f *file, id, from string) int {
+	return slices.IndexFunc(f.Commands, func(c Command) bool { return c.ID == id && c.Text == from })
+}
+
+// change has do change the list, and writes it unless do gives an error. A file
+// that can't be read is never written over.
+func (s *Store) change(do func(*file) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
+	if err := do(&f); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	return store.WriteFile(s.path, append(data, '\n'))
+}
+
+// read is the file, without any command that couldn't have been saved: another
+// program may have written it.
+func (s *Store) read() (file, error) {
+	f := file{Next: 1}
+	data, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return f, nil
+	}
+	if err == nil && len(data) > 0 {
+		err = json.Unmarshal(data, &f)
+	}
+	if err != nil {
+		log.Printf("commands: can't read %s: %v", s.path, err)
+		return file{}, fmt.Errorf("the project's list of commands can't be read: %s", s.path)
+	}
+	for _, c := range f.Commands {
+		if n, err := strconv.Atoi(strings.TrimPrefix(c.ID, "c")); err == nil {
+			f.Next = max(f.Next, n+1)
+		}
+	}
+	f.Commands = slices.DeleteFunc(f.Commands, func(c Command) bool {
+		return allowed(c.Name, c.Text) != nil || c.Was != "" && allowed(c.Name, c.Was) != nil || strings.ContainsFunc(c.By+c.WasBy, unicode.IsControl)
+	})
+	return f, nil
+}
