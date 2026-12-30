@@ -25,6 +25,8 @@ const (
 	MaxName = 60  // characters
 	MaxText = 500 // characters
 	Most    = 50  // in one project
+
+	MostTyped = 2000 // characters of one that's typed, with its blanks filled
 )
 
 var (

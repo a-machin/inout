@@ -726,10 +726,11 @@ func shellReady(t *Tab) bool {
 // dir, and never enters it: that's theirs to do. It waits for the prompt, so
 // that nothing the shell starts with takes the letters as an answer, and types
 // nothing in another folder or after something of theirs. Then it says so, with
-// ask, the message that asked for the shell.
-func (c *client) typeAtPrompt(ask, tab, dir, command string) {
+// ask, the message that asked for the shell. can says whether a command can be
+// typed at all, and typed is called once it has been.
+func (c *client) typeAtPrompt(ask, tab, dir, command string, can func(string) bool, typed func()) {
 	s := c.srv
-	if !goes.Typable(command) {
+	if !can(command) {
 		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as a shell could run something else than it reads as"})
 		return
 	}
@@ -760,6 +761,7 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 				} else {
 					in.saidQuiet = false
 					in.waitFrom(time.Now())
+					typed()
 				}
 			}) {
 				not(notTakingInput)

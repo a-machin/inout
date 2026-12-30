@@ -29,6 +29,7 @@ import (
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/shellmarks"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
@@ -204,6 +205,8 @@ type Tabs struct {
 	// holdInput has what's typed in a tab wait until the func it returns is
 	// called. The server sets it; nil in tests without one.
 	holdInput func(id string) (release func())
+	// shellRan is told each command a tab's shell starts, and again as it ends.
+	shellRan func(id string, run shellmarks.Run)
 
 	mu        perflog.Mutex
 	tabs      map[string]*entry

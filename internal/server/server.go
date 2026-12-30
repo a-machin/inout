@@ -576,8 +576,9 @@ type Server struct {
 	projectSet      map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
-	boardMu sync.Mutex
-	boards  map[string]*board.Board
+	commands savedCommands // each project's saved commands (commands.go)
+	boardMu  sync.Mutex
+	boards   map[string]*board.Board
 	// boardRepo (under factsMu too) is the repo each project was last seen in.
 	boardState map[string]boardState
 	boardRepo  map[string]string
@@ -826,6 +827,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onReopening(s.carryMarks)
 	tabs.onArchived(s.projectArchived)
 	tabs.holdInput = s.holdInput
+	tabs.shellRan = s.commandRan
 	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(func(id string) {
@@ -842,6 +844,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerReport()
 	s.registerTests()
 	s.registerGoes()
+	s.registerCommands()
 	s.registerWaits()
 	s.registerInChat()
 	s.waits.load()

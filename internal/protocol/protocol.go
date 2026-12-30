@@ -108,6 +108,11 @@ const (
 	// From the server it's every set, when that changes, or with an ID the
 	// answer to what the window asked.
 	TypeGoes = "goes"
+	// TypeCommands is about a project's saved commands, in Commands. From a
+	// window it asks for what Commands.Do says, and the server's answer with
+	// that ID has the list as it then is. In a new message for a shell, Commands
+	// says which saved command its Text was filled from.
+	TypeCommands = "commands"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -587,6 +592,9 @@ type Message struct {
 
 	// finish-up, from the server.
 	Finish *Finish `json:"finish,omitempty"`
+	// Commands goes with a commands message, and with a new one that types a
+	// saved command.
+	Commands *Commands `json:"commands,omitempty"`
 	// Goes goes with a goes message.
 	Goes *Goes `json:"goes,omitempty"`
 	// carry-at, from the server.
@@ -2010,4 +2018,42 @@ type Go struct {
 	Picture []string `json:"picture,omitempty"`
 	Run     string   `json:"run,omitempty"`
 	Reply   string   `json:"reply,omitempty"`
+}
+
+// What a window asks about a project's saved commands.
+const (
+	CommandsList    = "list"
+	CommandsSave    = "save"     // Name and Text, a new one or, with CommandID, a change
+	CommandsRemove  = "remove"   // CommandID
+	CommandsPutBack = "put-back" // CommandID, as it was before a session changed it
+	CommandsUsed    = "used"     // CommandID, which the user has copied
+)
+
+// Commands is what a window asks about a project's saved commands, or is told.
+// From is the text the user saw of the one with CommandID: nothing is done to
+// one that has changed since. Why is why the server didn't do it.
+type Commands struct {
+	Do        string         `json:"do,omitempty"`
+	Project   string         `json:"project,omitempty"`
+	CommandID string         `json:"commandId,omitempty"`
+	From      string         `json:"from,omitempty"`
+	Name      string         `json:"name,omitempty"`
+	Text      string         `json:"text,omitempty"`
+	List      []SavedCommand `json:"list,omitempty"`
+	Why       string         `json:"why,omitempty"`
+}
+
+// SavedCommand is one of them (internal/commands). By is the session that wrote
+// it, "" for the user, New that the user hasn't used it since, and Was what it
+// was before that. Times are unix seconds, 0 for never.
+type SavedCommand struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Text   string `json:"text"`
+	By     string `json:"by,omitempty"`
+	New    bool   `json:"new,omitempty"`
+	Was    string `json:"was,omitempty"`
+	Used   int64  `json:"used,omitempty"`
+	Ran    int64  `json:"ran,omitempty"` // when it last ended, as far as is known
+	Failed bool   `json:"failed,omitempty"`
 }
