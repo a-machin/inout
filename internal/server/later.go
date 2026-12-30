@@ -45,7 +45,7 @@ func canHold(posts []work.Post, r store.TabRecord, p work.Post, newest bool) boo
 	if i := slices.IndexFunc(posts, func(q work.Post) bool { return q.ID == p.ReplyTo }); i >= 0 {
 		to = posts[i]
 	}
-	return p.CanWait(r.Key, newest, to)
+	return p.CanWait(r.ID, r.Key, newest, to)
 }
 
 // heldFor is whether post was held for tab, given since or not. pf.mu must be
@@ -135,9 +135,10 @@ func (s *Server) lookAtHeldAgain() {
 
 // laterNames checks that every name in later is one affects names, as one that
 // isn't is most likely a slip, and its session would be woken after all.
-func laterNames(later, affects []string) error {
-	for _, l := range later {
-		if !slices.Contains(affects, l) && !work.Names(affects, l, true) {
+func laterNames(records []store.TabRecord, later, affects []string) error {
+	to := laterFor(records, affects)
+	for i, r := range laterFor(records, later) {
+		if l := later[i]; !slices.Contains(affects, l) && !slices.Contains(to, r) && !work.Names(to, r, true) {
 			return fmt.Errorf("later names %q, which isn't in affects: it's for those in affects with nothing to do about the post now", l)
 		}
 	}
