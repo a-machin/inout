@@ -163,10 +163,11 @@ func TestConfigSaysWhatsHarmless(t *testing.T) {
 // back without what may be a password in them.
 func TestUndoAsksWithoutThePasswordsInAFile(t *testing.T) {
 	r := newConfigRun(t)
-	r.write(filepath.Join(r.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Mine.\n---\nBe kind.\nAPI key: Madeup-1\n")
+	r.write(filepath.Join(r.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Mine.\n---\nAPI key: Madeup-1\n")
+	r.write(filepath.Join(r.computer.ConfigDir, "roles", "kind.md"), "---\nname: kind\ndescription: Mine.\n---\nBe kind.\n")
 	r.write(filepath.Join(r.computer.ConfigDir, "agents", "helper.json"), `{"name": "Helper", "command": ["x", "--token", "Madeup-2"],}`)
 	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1,
-		"roles": {"critic": ["---", "name: critic", "description: Theirs.", "---", "Be blunt."]},
+		"roles": {"critic": ["---", "name: critic", "description: Theirs.", "---", "Be blunt."], "kind": ["---", "name: kind", "description: Theirs.", "---", "Be blunt."]},
 		"agents": {"helper": {"name": "Helper", "command": ["y"]}}}`)
 	r.tab = "t1"
 	asked := inWindow(t, "yes")

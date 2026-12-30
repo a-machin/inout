@@ -917,3 +917,25 @@ func TestAClickAndEnterDontAnswerEachOther(t *testing.T) {
 		}
 	}
 }
+
+// The palette closes as an action in it asks something, and the second press of
+// a double click doesn't answer that either, wherever on it that lands.
+func TestADoubleClickInThePaletteDoesntAnswerWhatItAsks(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	pass := slowClock(h)
+	said := false
+	h.clicked(1, 1)
+	h.m.ask("Close Ops?", "It's working.", "close", "keep it", func() tea.Cmd { said = true; return nil })
+	pass(doubleClick - time.Millisecond) // past when its keys work
+	x, y := wordCell(t, h, "y close")
+	h.clickedAgain(x, y)
+	pass(doubleClick - time.Millisecond)
+	if h.clickedAgain(x, y); said || h.m.mode != modeConfirm {
+		t.Fatal("a quick press answered it")
+	}
+	pass(time.Second)
+	if h.clicked(x, y); !said {
+		t.Error("a later press didn't answer it")
+	}
+}
