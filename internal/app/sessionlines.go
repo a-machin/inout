@@ -529,9 +529,16 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
+	// In a short block it gives way: its rows are never cut, and what the
+	// session asks would be.
+	rows := testRows
+	if h < 10 {
+		rows = 1
+	}
+	asks := t.NeedsYou != "" || t.Look != ""
+	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < 10) {
 		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
-		for i, r := range wrapTo(label+ran, w, testRows) {
+		for i, r := range wrapTo(label+ran, w, rows) {
 			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
 				head = append(head, styledLine{{text: label, style: muted}, {text: rest, style: text}})
 				continue

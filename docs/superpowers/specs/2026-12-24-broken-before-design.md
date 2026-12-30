@@ -42,7 +42,7 @@ It never says a failure is fine, never runs a test again by itself, and the run 
 
 **`scripts/test -base <package> -run <test>`** runs the test on that commit in a worktree of its own in the temporary folder, always at the same path so Go's one build cache is used again, and removes it. It takes its turn like any other run. Its result is kept.
 
-**The Session block** shows the line under the state once the session isn't working: `Tests at 14:02: TestSaveDraft failed, and passes without its change`. testkeep sends it to InOut as the `tests` call. The next run in that tab replaces it, and one that passes clears it.
+**The Session block** shows the line under the state once the session isn't working: `Tests at 14:02: TestSaveDraft failed, and passes without its change`. testkeep sends it to InOut as the `tests` call. The next run in that tab replaces it, and one that passes clears it. In a block of under 10 rows it's one row, and it goes while the session asks something, so the question is never pushed out.
 
 ## What it may cost
 
