@@ -10,7 +10,7 @@ On a new machine (Mac or Linux), with `git` and Go 1.26 or newer installed, one 
 git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
 ```
 
-That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see [Updates](#updates)). If `go` isn't found it stops before building and says how to get it (`brew install go`).
+That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see [Updates](#updates)). If `go` isn't found it stops before building and says where to get it.
 
 The line works once. After that the folder is there, and git stops with "already exists": run `inout update` for a newer release, or `~/.local/share/inout/source/scripts/setup` to finish an install that stopped part way.
 
@@ -39,13 +39,13 @@ What happened is in `update.log` and `update.json` in the state folder. With "In
 
 ### Taking InOut out
 
-This deletes your projects, notes and settings in InOut. Your repos and your Claude conversations aren't touched. Do it before you remove Claude Code, as step 2 needs it.
+This deletes your projects, notes and settings in InOut. Your repos and your Claude conversations stay. Do it before you remove Claude Code, as step 1 needs it.
 
-1. In InOut, press `ctrl+b` then `Q`. It asks, then stops InOut and every tab.
-2. Run `inout setup --uninstall`, which takes InOut's hooks and MCP server out of Claude Code. On Linux, `inout setup --undo-emoji-font` takes out the font setting if you had it added.
-3. Delete `~/.local/bin/inout`, and `inout.old` beside it if it's there.
-4. Delete `~/.local/share/inout` and `~/.config/inout`. Delete `~/.claude/decisions` too, unless you want to keep what your sessions asked and what you answered.
-5. If setup added `~/.local/bin` to your shell's file and nothing else uses it, take that line out. Delete `.nvim/fterm` in the repos you used, and any worktrees InOut made beside them that you've finished with (`git worktree list` names them).
+1. Run `inout setup --uninstall`, which takes InOut's hooks and MCP server out of Claude Code, then lists what's left and where. On Linux, `inout setup --undo-emoji-font` takes out the font setting if you had it added.
+2. Copy out anything you want to keep from `~/.config/inout` and `~/.local/share/inout`, such as your notes and projects.
+3. In InOut, press `ctrl+b` then `Q`. It asks, then stops InOut and every tab.
+4. Delete `~/.local/bin/inout`, `inout.old` beside it, `~/.local/share/inout` and `~/.config/inout`. Delete `~/.claude/decisions` too, unless you want to keep what your sessions asked and what you answered.
+5. If setup added `~/.local/bin` to your shell's file and nothing else uses it, take that line out. Remove any worktrees InOut made beside your repos that you've finished with (`git worktree list` names them).
 
 ### Linux
 

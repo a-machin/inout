@@ -51,7 +51,7 @@ Some terminals keep a few of the direct keys for themselves. The ones after `ctr
 
 - **Claude Code's settings.** Setup adds hooks to `~/.claude/settings.json`, without asking first, which tell InOut what each session is doing, and an MCP server called `inout`, which lets a session use InOut. Your other settings and hooks stay as they are.
 - **Its own folders.** Settings are in `~/.config/inout`, and decisions your sessions put to you are in `~/.claude/decisions`. Tabs, projects and logs are in `~/.local/share/inout`, with a copy of what's said in your sessions so you can search it, and a history of your instruction files such as `CLAUDE.md`. All of it stays on your computer.
-- **Your repos.** Notes and session summaries go in `.nvim/fterm/notes` in each repo, which shows in `git status`.
+- **Your repos.** Notes and summaries are kept out of them. InOut makes a worktree and a branch when you or an agent asks for a session to have its own.
 - **How Claude behaves.** Claude's own question box is turned down in InOut's tabs, and its questions go in the Decisions tab instead. `inout plugin off decisions` puts that back. Claude is also refused `pkill` and `killall`, which can stop your other sessions.
 - **Updates.** It looks for a new release every six hours and installs it. "Install updates automatically" in Settings turns that off.
 

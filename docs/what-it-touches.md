@@ -34,7 +34,7 @@ These are written later:
 
 ### In your repos
 
-- A tab's note, and the summary InOut keeps of a Claude session, go in `.nvim/fterm/notes` in the repo's main checkout. That's only a folder's name: you don't need Neovim. That folder shows in `git status`. Add `.nvim/fterm/` to your ignore file, or `git add -A` picks it up. Outside a repo it goes in the folder the tab is in.
+- A tab's note, and the summary InOut keeps of a Claude session, go in `~/.local/share/inout/tab-notes`, not in the repo. Only a repo that already has a `.nvim/fterm/notes` folder, from InOut before the first release, goes on using that one.
 - When a session is started in a worktree of its own, InOut makes the worktree beside the repo, with a new branch. Trying a job several ways makes two to four. They stay until you delete them.
 
 InOut never pushes, pulls or commits in your repos by itself. Your agents may.

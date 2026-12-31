@@ -13,7 +13,7 @@ The ones you'd run yourself. `inout help <command>` has each one's flags. What C
 | `inout version` | Prints the version |
 | `inout keys` | Shows what key names the terminal sends for each key you press, which is useful for `keys` in settings |
 | `inout config save`, `load`, `undo` | Move your setup to another computer (see [Moving a setup to another computer](settings.md#moving-a-setup-to-another-computer)) |
-| `inout setup` | Sets up Claude Code, or says which other agents it found, and on Linux emoji and copying. `--uninstall` takes Claude Code's part out and `--undo-emoji-font` the emoji one. `inout install-claude` is another name for it |
+| `inout setup` | Sets up Claude Code, or says which other agents it found, and on Linux emoji and copying. `--uninstall` takes Claude Code's part out and says how to remove the rest, and `--undo-emoji-font` the emoji one. `inout install-claude` is another name for it |
 | `inout update` | Installs a new release. `--check` only looks, and `--undo` goes back to the build before |
 | `inout plugin install`, `list`, `remove`, `off`, `on`, `doctor` | Manage plugins (see [Using plugins](using-plugins.md)) |
 | `inout perf` | Says when InOut was slow, and why (see [When it's slow](troubleshooting.md)) |
@@ -41,7 +41,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout goto <id>` | Takes the window you last typed in to that tab. An agent's waits for what you're typing, as `inout act` does |
 | `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act resize-pane 4 --side wider`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. One that takes you somewhere waits while you're typing, and for a line you've left half typed or a question that's up where your keys are, so that the rest doesn't go to another session. After six seconds it gives up and tells the agent why. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](settings.md#asking-an-agent-to-change-a-setting)) |
-| `inout notes-path` | Prints this tab's notes file (under `.nvim/fterm/notes/` in the repo), making it if needed |
+| `inout notes-path` | Prints this tab's notes file (under `tab-notes/` in the state folder), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
 `inout mcp` gives Claude the tools below rather than commands to remember. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked.

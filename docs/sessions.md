@@ -425,7 +425,7 @@ When a save fails, or a Claude writes to the same file:
 
 ### A tab's note
 
-A tab's note is a file in `.nvim/fterm/notes/` in the repo. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
+A tab's note is a file in InOut's own folder, `~/.local/share/inout/tab-notes/`, where each repo has a folder. A repo's worktrees share its folder. If you move or rename a repo, its new notes start in a new folder and the old ones stay where they were. A repo that has notes in `.nvim/fterm/notes`, from before the first release, goes on using that. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
 
 | Key | Does |
 | --- | --- |
