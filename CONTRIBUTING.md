@@ -27,9 +27,9 @@ dir=$(scripts/throwaway new)
 scripts/throwaway run "$dir" inout
 ```
 
-Press `ctrl+b` then `?` for help, and search it with `/`, `then the`, enter. There's your change.
+Press `ctrl+b` then `?` for help, and search it with `/`, `then the`, enter. There's your change. Put the line back when you've seen it, as a test looks for those words.
 
-`scripts/throwaway new` builds your checkout each time. A Claude started in a throwaway isn't signed in, as its home is empty. `scripts/throwaway run --real-home "$dir" inout` gives it yours. `list` shows what runs from a throwaway, `stop` stops that and nothing else, and `remove` stops it and deletes the folder. Never use `pkill` or `killall` for this: what they match can be your own sessions.
+`scripts/throwaway new` builds your checkout each time. A throwaway starts with desktop notifications, session summaries, weekly suggestions and updates off, so to try one of those turn it on in its Settings. A Claude started in a throwaway isn't signed in, as its home is empty. `scripts/throwaway run --real-home "$dir" inout` gives it yours. `list` shows what runs from a throwaway, `stop` stops that and nothing else, and `remove` stops it and deletes the folder. Never use `pkill` or `killall` for this: what they match can be your own sessions.
 
 ## Tests
 
@@ -43,6 +43,7 @@ make test
 
 The first runs one package. The second runs the tests with either word in their name: keep the brackets round the whole pattern, and check that the count it ends with isn't 0. The third runs everything, which takes a long time, as `internal/server` alone can take 25 minutes on a busy machine.
 
+- On Linux the tests need a C compiler such as gcc, for Go's race detector.
 - `scripts/test -base ./internal/app -run '^TestName$'` runs one test without your change, to see whether it failed before it.
 - Twice a day, when nothing is building, it deletes what Go's build cache on your computer hasn't used for 12 hours, other projects' files too. `INOUT_TEST_TRIM=off` stops that.
 - `make lint` runs `go vet`.
@@ -51,7 +52,7 @@ The first runs one package. The second runs the tests with either word in their 
 
 ## Running your own build every day
 
-`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never updates itself. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits.
+`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never updates itself. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits. The first time, run `~/.local/bin/inout setup` after it, which connects Claude Code and checks your `PATH`.
 
 ## Where things are
 
@@ -68,6 +69,8 @@ The first runs one package. The second runs the tests with either word in their 
 | `internal/builtin` | The plugins InOut comes with |
 | `plugins/tally` | An example plugin. [plugins.md](docs/plugins.md) says how to write one |
 | `docs` | The pages people read. In-app help shows most of them |
+
+In code comments, A is the person using InOut.
 
 ## What a change needs
 

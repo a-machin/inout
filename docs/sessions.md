@@ -14,7 +14,7 @@ A Claude tab is one opened with the prefix (`ctrl+b`) then `c`, or a tab where y
 | `‖` | Paused: you stopped it with `esc` |
 | `◷38m` | Its turn is over and it's waiting for something, which InOut wakes it for (see [Waiting for a thing](#waiting-for-a-thing)) |
 | `✓` | Finished its turn |
-| `✦` | It flagged itself for you (see below) |
+| `✦` | It flagged itself for you (see [Notifications](#notifications)) |
 | `◆` | It's waiting for you to answer a decision |
 
 Other marks: `↻` before a name is a tab on an older build of InOut, `✎` is a session with a note of its own, `◧` is a tab in a split, and `◫` in a session's title is a side view that isn't showing.
@@ -95,11 +95,11 @@ The arrows move, `enter` or a click goes to the row's session, and `esc` or the 
 
 An entry counts as read once you've been to its session, and the 🔔 button counts the unread ones. With the buttons along the top off, or in a window under 28 rows, a 🔔 row shows in the Everything block instead when something is new.
 
-The global float has a Decisions tab after Notifications, unless you've turned the decisions plugin off (`inout plugin off decisions`): the ◆ row in the Everything block and the prefix then `D` open it, and `D` does from the decisions strip that `ctrl+shift+d` opens. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back.
+The global float has a Decisions tab after Notifications, unless you've turned the decisions plugin off (`inout plugin off decisions`): the ◆ row in the Everything block and the prefix then `D` open it, and `D` does from the decisions strip that `ctrl+shift+d` opens. It's where you read and answer what your sessions have asked, and its row says how many are waiting. Pick an option with its number and press `enter` to send it. `u` takes an answer back for a few seconds, `t` asks Claude about the decision, and `esc` goes back. [The Decisions page](../internal/builtin/decisions/README.md) has every key. An answer you've half typed is still there when you come back.
 
 The prefix then `I` (or "Weekly suggestions" in the palette) opens the global float on what the latest weekly run suggests changing in your instruction files (CLAUDE.md, skills, memory, roles and settings): a short summary, then a diff. The up and down arrows move between changes, and with shift between files (with vim keys on, `j` and `k`, and `J` and `K`, do too). `a` accepts a change and `r` rejects it, `A` and `R` do the rest of the file, and `E` accepts everything left except changes that can run something on your machine: either settings file, a skill's scripts, and a skill's hooks or allowed tools. When the session brings back something on lines where you rejected a change before, it says so, and only `a` accepts it. These only mark: `enter` then `y` writes the accepted ones to your files as one commit. `s` goes to the session that made the changes, which knows the one you were on, and `ctrl+|` comes back. While the weekly run is off, the tab and the notice when a run finishes say so, and `M` in the tab turns it on once you've said yes.
 
-The prefix then `H` (or "Closed tabs" in the palette) lists the tabs that closed lately in a pop-up at the top of the terminal, newest first: when each closed (the time today, "yesterday", else the day and month), its emoji and name, and its folder. The arrows (or `j`/`k` with vim on) move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs". See Closed tabs under Moving around for what comes back.
+The prefix then `H` (or "Closed tabs" in the palette) lists the tabs that closed lately in a pop-up at the top of the terminal, newest first: when each closed (the time today, "yesterday", else the day and month), its emoji and name, and its folder. The arrows (or `j`/`k` with vim on) move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs". See [Closed tabs](window.md#closed-tabs) for what comes back.
 
 When no window is on the tab, or InOut is behind another app, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. Its title has the session's project. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound, when it's quiet and whether clicking one goes to its session, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
 
@@ -138,6 +138,8 @@ An agent's session has a row in the Session block that says how much it decides 
 | The easy ones | It settles what's easy to undo, such as a file's name |
 | All but what's hard to undo | It asks only about things like deleting old data |
 | Everything it can | It settles anything that stays on this computer. It still asks before a push, a pull request, a deploy or a message to somebody |
+
+A project starts on "The easy ones", and its sessions follow it unless you give one its own.
 
 | When it's stuck on you | What that means |
 | --- | --- |
@@ -230,7 +232,7 @@ Real work is ten minutes or more, with a file changed or a commit made. Main age
 
 Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
 
-**What it costs.** It's asked while the conversation is still cached, which lasts an hour, and never later: not after the Mac has slept through it, and not when Claude Code is using its five-minute cache or InOut can't tell. These are estimates, in input-token equivalents, by Claude's published prices.
+**What it costs.** It's asked while the conversation is still cached, which lasts an hour, and never later: not after the computer has slept through it, and not when Claude Code is using its five-minute cache or InOut can't tell. These are estimates, in input-token equivalents, by Claude's published prices.
 
 | | Typical session |
 |---|---|
@@ -313,7 +315,7 @@ At that time it starts the sessions that finished up and stopped, for you or for
 
 The Session block says "Carrying on at 18:00". Pick the action again to change it: a new time, `usage` or `off`. `off` in one project, with a time set from the top level, leaves just that project out.
 
-**It doesn't wake your Mac.** If the Mac is asleep or InOut is closed at the time, the sessions start once it's back, one time only, and it says it was late.
+**It doesn't wake your computer.** If it's asleep or InOut is closed at the time, the sessions start once it's back, one time only, and it says it was late.
 
 It never lifts a budget: a project still stopped by one stays stopped, and it says so. A budget from a week that has ended doesn't count.
 
@@ -325,7 +327,7 @@ A session that needs something to happen first runs `inout wait` and ends its tu
 
 | Command | Wakes it when |
 | --- | --- |
-| `inout wait main offline-mode --for 60m` | the branch, or a commit, is in `main` on this Mac (`--into` names another branch) |
+| `inout wait main offline-mode --for 60m` | the branch, or a commit, is in `main` on this computer (`--into` names another branch) |
 | `inout wait session 3 --for 2h` | that session finishes or stops part way, or the command in that shell ends |
 | `inout wait check --says MERGED --unless CLOSED --for 4h -- gh pr view 41 --json state` | the answer has that word. It looks once a minute, and only runs `gh` commands that read |
 | `inout wait time 15:00` (or `20m`) | then |
@@ -425,7 +427,7 @@ When a save fails, or a Claude writes to the same file:
 
 ### A tab's note
 
-A tab's note is a file in InOut's own folder, `~/.local/share/inout/tab-notes/`, where each repo has a folder. A repo's worktrees share its folder. If you move or rename a repo, its new notes start in a new folder and the old ones stay where they were. A repo that has notes in `.nvim/fterm/notes`, from before the first release, goes on using that. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
+A tab's note is a file in InOut's own folder, `~/.local/share/inout/tab-notes/`, where each repo has a folder. A repo's worktrees share its folder. If you move or rename a repo, its new notes start in a new folder and the old ones stay where they were. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
 
 | Key | Does |
 | --- | --- |

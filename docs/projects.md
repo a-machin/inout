@@ -92,7 +92,7 @@ Going to it from another project leaves the sessions list on that project, so it
 
 ### Roles
 
-A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`plugins` for the Claude Code plugins left on, `label` for the tab). Every role is a full agent: InOut doesn't take tools away, so a role's prompt says what it must not do. `tools`, `disallowedTools`, `inout.mcp` and `inout.skills` are accepted in older role files and ignored. InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
+A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`plugins` for the Claude Code plugins left on, `label` for the tab). Every role is a full agent: InOut doesn't take tools away, so a role's prompt says what it must not do. `tools`, `disallowedTools`, `inout.mcp` and `inout.skills` in a role file are ignored. InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
 
 | Role | For |
 | --- | --- |

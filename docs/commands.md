@@ -13,6 +13,7 @@ The ones you'd run yourself. `inout help <command>` has each one's flags. What C
 | `inout version` | Prints the version |
 | `inout keys` | Shows what key names the terminal sends for each key you press, which is useful for `keys` in settings |
 | `inout config save`, `load`, `undo` | Move your setup to another computer (see [Moving a setup to another computer](settings.md#moving-a-setup-to-another-computer)) |
+| `inout usage` | Run from your Claude Code status line script, so InOut knows how much of your week is gone (see [A usage budget](sessions.md#a-usage-budget)) |
 | `inout setup` | Sets up Claude Code, or says which other agents it found, and on Linux emoji and copying. `--uninstall` takes Claude Code's part out and says how to remove the rest, and `--undo-emoji-font` the emoji one. `inout install-claude` is another name for it |
 | `inout update` | Installs a new release. `--check` only looks, and `--undo` goes back to the build before |
 | `inout plugin install`, `list`, `remove`, `off`, `on`, `doctor` | Manage plugins (see [Using plugins](using-plugins.md)) |

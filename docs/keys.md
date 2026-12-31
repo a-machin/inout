@@ -4,7 +4,7 @@ Every key InOut comes with.
 
 ## Keys
 
-Direct keys work on their own. Anything else you type goes to the tab's program, so InOut never takes a key from Claude or your editor.
+Direct keys work on their own, and InOut takes them before the tab's program sees them. Everything else you type goes to the program. To send it a direct key, press the prefix (`ctrl+b`) and then that key, or change InOut's key in Settings.
 
 Four keys are translated on their way to a tab. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set yourself wins over all of this.
 
@@ -94,7 +94,7 @@ These go to the program when the session isn't in a split. The first four do too
 
 ### cmd keys in iTerm2 and Warp
 
-A terminal can keep a cmd key for itself, and then InOut never sees it. `ctrl+alt+p` and the keys after the prefix work in every terminal: the prefix then `:` for the palette, and the prefix then `J` and `K` for next and previous in the projects list. To use `cmd+k`, `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` as well, try the steps below. They come from each terminal's own documentation, and we haven't tried them.
+A terminal can keep a cmd key for itself, and then InOut never sees it. `ctrl+alt+p` and the keys after the prefix work in every terminal: the prefix then `:` for the palette, and the prefix then `J` and `K` for next and previous in the projects list. To use `cmd+k`, `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` as well, try the steps below. They're from each terminal's own documentation and haven't been tested.
 
 In iTerm2, go to Settings > Profiles > Keys > Key Mappings and add one mapping for each key: click "+", press the key, choose the action "Send Escape Sequence" and type the text from this table. iTerm2 sends the ESC character before it, so leave that out.
 
@@ -104,7 +104,7 @@ In iTerm2, go to Settings > Profiles > Keys > Key Mappings and add one mapping f
 | `cmd+ctrl+shift+n` | `[110;14u` |
 | `cmd+ctrl+shift+p` | `[112;14u` |
 
-The iTerm2 page we read doesn't say whether a mapping wins over a menu shortcut on the same key.
+If iTerm2 has a menu shortcut on the same key, that may win over the mapping.
 
 In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key, in Settings > Keyboard shortcuts. Warp's documentation doesn't say whether it passes cmd keys on to the program, so the three keys may still not reach InOut.
 
@@ -125,7 +125,7 @@ These, and the keys named in the rest of these pages, are the ones InOut comes w
 | `w` | Overview, full screen; again to close |
 | `y` | Catch me up, full screen; again to close |
 | `g` | Go to what needs you |
-| `G` | Back from what needs you, to where you were before, or from a go to [its card](sessions.md#several-goes-at-one-job) |
+| `G` | Back from what needs you, to where you were before. When you're comparing [several goes at one job](sessions.md#several-goes-at-one-job), back to their card |
 | `:` or `/` | Command palette |
 | `J` / `K` | Step projects: next / previous in the projects list |
 | `o` | Switch project |

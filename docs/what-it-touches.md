@@ -27,14 +27,14 @@ These are written later:
 ### Its own folders
 
 - `~/.config/inout` has your settings, themes, roles and agents, and the list of plugins.
-- `~/.local/share/inout` has everything else: tabs, projects, notes, the forum and board, logs, and a copy of what was said in your sessions, for search. That copy has passwords and keys taken out where InOut spots them. Notes, forum posts and decisions are kept as they were written.
+- `~/.local/share/inout`, which these pages call the state folder, has everything else: tabs, projects, notes, the forum and board, logs, and a copy of what was said in your sessions, for search. That copy has passwords and keys taken out where InOut spots them. Notes, forum posts and decisions are kept as they were written.
 - `~/.local/share/inout/instructions.git` is a history of your instruction files, kept on your computer: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, your skills and Claude's memory files, and InOut's roles and settings. InOut looks for changes every five minutes, so the weekly suggestions can be undone. It does this with weekly suggestions off, too. Files that look like secrets are left out by their names, and values in settings files that could be secrets are blanked. The other files are kept as they are, so a password in your `CLAUDE.md` stays in the history.
 
 `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` move the two folders.
 
 ### In your repos
 
-- A tab's note, and the summary InOut keeps of a Claude session, go in `~/.local/share/inout/tab-notes`, not in the repo. Only a repo that already has a `.nvim/fterm/notes` folder, from InOut before the first release, goes on using that one.
+- A tab's note, and the summary InOut keeps of a Claude session, go in `~/.local/share/inout/tab-notes`, not in the repo. If a repo already has a `.nvim/fterm/notes` folder, InOut keeps that repo's notes there instead.
 - When a session is started in a worktree of its own, InOut makes the worktree beside the repo, with a new branch. Trying a job several ways makes two to four. They stay until you delete them.
 
 InOut never pushes, pulls or commits in your repos by itself. Your agents may.

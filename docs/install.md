@@ -31,9 +31,9 @@ A build updates itself when its version is exactly a release tag (`v0.1.0`, not 
 
 The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`.
 
-It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute, no plugin's pop-up is open and InOut isn't waiting for an answer from you. Tabs keep running. A toast says "InOut updated to v0.1.1", or "InOut v0.1.1 didn't build, so this one stays" and which log says why if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs stay on the old build until you update them, with the prefix then `L`.
+It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute, no plugin's pop-up is open and InOut isn't waiting for an answer from you. Tabs keep running. A toast says "InOut updated to v0.1.1", or "InOut v0.1.1 didn't build, so this one stays" and which log says why if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs stay on the old build until you update them, with the prefix (`ctrl+b`) then `L`.
 
-What happened is in `update.log` and `update.json` in the state folder. With "Install updates automatically" off in Settings, none of this happens by itself, and a release already installed waits for it to be on again, or for `inout restart`. Turned on again, InOut looks at its next six-hourly check.
+What happened is in `update.log` and `update.json` in InOut's state folder, `~/.local/share/inout`. With "Install updates automatically" off in Settings, none of this happens by itself, and a release already installed waits for it to be on again, or for `inout restart`. Turned on again, InOut looks at its next six-hourly check.
 
 `inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on your own build it asks y/n first when there's a clone to update from, and otherwise says how to make one.
 
@@ -82,6 +82,6 @@ To start one view again by hand, go to it and press the prefix then `L`: a forum
 
 While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something, or when no session is open. InOut says so when it drops something. `ctrl+c` leaves.
 
-When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Once the window is open, going to a tab that isn't back yet moves it to the front, and everything you type for it, enter included, is kept until it is.
+When the server starts and has to start tabs' programs again (after a restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Once the window is open, going to a tab that isn't back yet moves it to the front, and everything you type for it, enter included, is kept until it is.
 
 A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once. So does one reopened from Closed tabs.

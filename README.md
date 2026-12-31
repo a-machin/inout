@@ -15,7 +15,7 @@ It's for you if you run more than one agent at a time and lose track of which on
 
 ## Install
 
-You need a Mac or Linux, `git`, and [Go](https://go.dev/dl/) 1.26 or newer. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. Windows isn't supported.
+You need a Mac or Linux, `git`, and [Go](https://go.dev/dl/) 1.26 or newer. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. With no agent on the computer, the install ends by saying setup isn't finished. InOut is installed all the same: run `inout`, or `~/.local/bin/inout` if your shell can't find it. Windows isn't supported.
 
 ```
 git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
@@ -25,7 +25,7 @@ This builds InOut, puts it at `~/.local/bin/inout` and connects it to Claude Cod
 
 ## Your first five minutes
 
-1. Run `inout`. With Claude Code installed it opens the **main harness**: a Claude you can ask to start work, or about any session. With none, the window is empty and says which keys open something.
+1. Run `inout`. With Claude Code installed it opens the **main harness**: a Claude you can ask to start work, or about any session. If it asks you to sign in or to trust its folder, answer it there. With no Claude Code, the window is empty and says which keys open something.
 2. Press `ctrl+t` for a shell, `cd` to a repo of yours and run `claude`, as you would anywhere.
 3. `ctrl+b` is the prefix, as in tmux: press it, let go, then press another key. Try `ctrl+b` then `c`, which opens another Claude. Wait after `ctrl+b` and a list of every key pops up.
 4. Go through what's open with `ctrl+b` then `n` or `p`, or click one in the list. When one needs you, its row turns purple, and `ctrl+b` then `g` goes there.
@@ -71,10 +71,10 @@ InOut runs as you, and so does every agent in it. It guards against an agent's m
 
 ## Known limits
 
-- This is a first release, used mostly on a Mac so far. It's built for Linux too, but this release hasn't been fully tested there.
+- This is a first release, used mostly on a Mac so far. It's built for Linux too, but this release hasn't been tested there.
 - Main agents, summaries and weekly suggestions work only with Claude Code.
 - It wants a wide window: 140 columns shows everything. Under that the projects list gets narrower, under 120 both lists become a thin strip, and under 86 only the session shows.
-- Codex doesn't pick up its conversation after a restart unless you [add a hook](docs/agents.md).
+- Codex support is written from Codex's own documentation and help, and hasn't been tried in a real session. It doesn't pick up its conversation after a restart unless you [add a hook](docs/agents.md).
 
 ## More
 
