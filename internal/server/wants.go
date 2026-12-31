@@ -73,6 +73,7 @@ var callWants = map[string]string{
 	"wait":               "wait for something, for the session",
 	"carry-on":           "have stopped sessions carry on",
 	"closing-questions":  "ask a session its closing questions",
+	"loose-ends":         "record what it left undone",
 	"finish-up":          "ask every session to finish up and stop",
 	"finish-up-undo":     "have sessions that were finishing up carry on",
 	"dev-list":           "list a project's dev servers",
