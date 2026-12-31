@@ -63,31 +63,36 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"passphrase:\ncorrect horse battery\nEnd":   "passphrase:\n[redacted]\nEnd",
 		"credentials: hunter22":                     "credentials: [redacted]",
 		"- **Credentials:** sam hunter22":           "- **Credentials:** [redacted]",
-		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": [redacted], "port": 80}`,
+		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": "[redacted]", "port": 80}`,
 		"{\"credentials\": {\n  \"user\": \"sam\",\n  \"value\": \"hunter22\"\n},\n\"port\": 80}": "{\"credentials\": [redacted]\n,\n\"port\": 80}",
 		"run --access-key '{hunter22'":   "run --access-key '[redacted]'",
 		`run --access-key "hunter22 and`: `run --access-key "[redacted]`,
 		// Nothing in these says it's a password but the name.
-		"credentials: swordfish":                                         "credentials: [redacted]",
-		"- **Credentials:** sam swordfish":                               "- **Credentials:** [redacted]",
-		"db_credential: sam swordfish":                                   "db_credential: [redacted]",
-		"private_key: correct horse battery":                             "private_key: [redacted]",
-		"passphrase: correct horse. battery staple":                      "passphrase: [redacted]",
-		`{"passphrase2": "swordfish"}`:                                   `{"passphrase2": [redacted]}`,
-		`{"passphrase for prod": "swordfish"}`:                           `{"passphrase for prod": [redacted]}`,
-		`run --credentials '{"user": "sam", "pass": "swordfish"}' --now`: "run --credentials '[redacted]' --now",
-		"AUTH='{swordfish' run":                                          "AUTH='[redacted]' run",
-		"a:\n  credentials: |\n    sam\n\n    swordfish\n  port: 80":     "a:\n  credentials: [redacted]\n  port: 80",
-		"private_key: {hunter22":                                         "private_key: [redacted]",
-		"credentials: 4411, hunter22":                                    "credentials: [redacted]",
-		`Credentials: "sam" "hunter22"`:                                  "Credentials: [redacted]",
-		`credentials: null, "hunter22"`:                                  "credentials: [redacted]",
-		"secret: [{password: {value: swordfish}}]":                       "secret: [redacted]",
-		"secret: [password=swordfish]":                                   "secret: [redacted]",
-		"secret: {token [swordfish}":                                     "secret: [redacted]",
-		"Token: [see below\r\nOne\r\n\r\nTwo":                            "Token: [redacted] (and 1 more line, up to an empty one)\n\r\nTwo",
-		"Token: [see below\nOne\n \t\nTwo":                               "Token: [redacted] (and 1 more line, up to an empty one)\n \t\nTwo",
-		"Token: [see below\nOne\nTwo\n":                                  "Token: [redacted] (and 2 more lines, up to an empty one)\n",
+		"credentials: swordfish":                                                        "credentials: [redacted]",
+		"- **Credentials:** sam swordfish":                                              "- **Credentials:** [redacted]",
+		"db_credential: sam swordfish":                                                  "db_credential: [redacted]",
+		"private_key: correct horse battery":                                            "private_key: [redacted]",
+		"passphrase: correct horse. battery staple":                                     "passphrase: [redacted]",
+		`{"passphrase2": "swordfish"}`:                                                  `{"passphrase2": [redacted]}`,
+		`{"passphrase for prod": "swordfish"}`:                                          `{"passphrase for prod": [redacted]}`,
+		`run --credentials '{"user": "sam", "pass": "swordfish"}' --now`:                "run --credentials '[redacted]' --now",
+		"passphrase:\n```\nswordfish\n```\nEnd":                                         "passphrase:\n[redacted]\nEnd",
+		"credentials: ```\nswordfish\n```\nEnd":                                         "credentials: [redacted]\nEnd",
+		"db_credential: hunter22, swordfish":                                            "db_credential: [redacted]",
+		"- credentials: |\n    token: [\n      swordfish\n    ]\n    maple\n  port: 80": "- credentials: [redacted]\n  port: 80",
+		`{"password": "{hunter22", "port": 80}`:                                         `{"password": "[redacted]", "port": 80}`,
+		"AUTH='{swordfish' run":                                                         "AUTH='[redacted]' run",
+		"a:\n  credentials: |\n    sam\n\n    swordfish\n  port: 80":                    "a:\n  credentials: [redacted]\n  port: 80",
+		"private_key: {hunter22":                                                        "private_key: [redacted]",
+		"credentials: 4411, hunter22":                                                   "credentials: [redacted]",
+		`Credentials: "sam" "hunter22"`:                                                 `Credentials: "[redacted]"`,
+		`credentials: null, "hunter22"`:                                                 "credentials: [redacted]",
+		"secret: [{password: {value: swordfish}}]":                                      "secret: [redacted]",
+		"secret: [password=swordfish]":                                                  "secret: [redacted]",
+		"secret: {token [swordfish}":                                                    "secret: [redacted]",
+		"Token: [see below\r\nOne\r\n\r\nTwo":                                           "Token: [redacted] (and 1 more line, up to an empty one)\n\r\nTwo",
+		"Token: [see below\nOne\n \t\nTwo":                                              "Token: [redacted] (and 1 more line, up to an empty one)\n \t\nTwo",
+		"Token: [see below\nOne\nTwo\n":                                                 "Token: [redacted] (and 2 more lines, up to an empty one)\n",
 	} {
 		got, lines := WithoutSecrets(text)
 		if got != want || len(lines) != 1 {
@@ -143,11 +148,20 @@ func TestWithoutSecretsCountsLinesPastSecretsAndKeys(t *testing.T) {
 	}
 }
 
+func TestWithoutSecretsTakesAllLinesOfOneInQuotes(t *testing.T) {
+	key := "-----BEGIN PRIVATE" + " KEY-----\nswordfish\nmaple\n-----END PRIVATE" + " KEY-----"
+	for _, text := range []string{"private_key: \"swordfish\nmaple\"\nEnd", "private_key: \"" + key + "\"\nEnd", "private_key: new one " + key + "\nEnd"} {
+		if got, _ := WithoutSecrets(text); strings.Contains(got, "swordfish") || strings.Contains(got, "maple") || !strings.HasSuffix(got, "\nEnd") {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+}
+
 func TestWithoutSecretsKeepsWhatIsAfterOne(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"private_key": [12, 44, 201], "port": 80}`:     `{"private_key": [redacted], "port": 80}`,
 		`{"credentials_ttl": 3600, "port": 80}`:          `{"credentials_ttl": [redacted], "port": 80}`,
-		`credentials: ["hunter22"] and more words`:       `credentials: [redacted] and more words`,
+		`passwords: ["hunter22"] and more words`:         `passwords: [redacted] and more words`,
 		"credentials: hunter22\r\nnext\r\n":              "credentials: [redacted]\r\nnext\r\n",
 		"passwords:\n  {\n  'a': 'hunter22',\n  }\nnext": "passwords:\n  [redacted]\nnext",
 		"passwords: [\n  hunter22\n\nThe next paragraph": "passwords: [redacted] (and 1 more line, up to an empty one)\n\nThe next paragraph",
@@ -164,6 +178,8 @@ func TestWithoutSecretsIsQuickOnOddText(t *testing.T) {
 	for name, text := range map[string]string{
 		"names in names":     strings.Repeat(`{"password":`, 80000),
 		"many on a line":     strings.Repeat(`"credential": "x", `, 50000),
+		"many of nothing":    strings.Repeat(`"credential": null, `, 50000),
+		"brackets in quotes": strings.Repeat("pass='['\n", 100000),
 		"brackets":           strings.Repeat("[{", 500000),
 		"names and brackets": strings.Repeat("a=[", 300000),
 		"one bracket closed": strings.Repeat("pass=[", 170000) + "]",
