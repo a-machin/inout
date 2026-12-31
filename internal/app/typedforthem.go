@@ -24,6 +24,9 @@ import (
 // Any enter since makes the answer an old one, wherever it went, as it may be
 // held too. commandsDue looks after each update whether to ask again, so
 // nothing has to remember to.
+//
+// The enter that goes says it was read (Key.Read), and the server drops one that
+// doesn't, so a window it hasn't told of the command can't run it either.
 
 const (
 	// repeatWithin is the longest a Mac waits before a held key repeats, and a
@@ -84,7 +87,7 @@ type readLate struct{ n int }
 
 // isEnter reports whether a key enters what's at a prompt.
 func isEnter(code rune, mod uv.KeyMod) bool {
-	return code == uv.KeyEnter || code == uv.KeyKpEnter || mod == uv.ModCtrl && (code == 'j' || code == 'm')
+	return protocol.Key{Code: code, Mod: int(mod)}.Enters()
 }
 
 // mayBeHeld reports whether k is an enter that may be the last one, still down:
@@ -96,10 +99,14 @@ func (m *Model) mayBeHeld(k string) bool {
 
 // commandComing is the server about to type a command in tab.
 func (m *Model) commandComing(ask, tab string) {
+	m.keepToRead(tab, &typedForThem{ask: ask, since: m.now()})
+}
+
+func (m *Model) keepToRead(tab string, c *typedForThem) {
 	if m.toRead == nil {
 		m.toRead = map[string]*typedForThem{}
 	}
-	m.toRead[tab] = &typedForThem{ask: ask, since: m.now()}
+	m.toRead[tab] = c
 	if !m.termAnswers {
 		// Whether it answers is known by the time that matters: one that's stuck
 		// then would look like one that never does.
@@ -116,17 +123,31 @@ func (m *Model) question(tab string, tick int) tea.Cmd {
 		tea.Tick(repeatWithin, func(time.Time) tea.Msg { return readLate{n} }))
 }
 
-// commandTyped is the server typing it.
+// commandTyped is the server typing it, or, with no ask, saying that one it
+// typed before is still to be read: any window that goes to the tab is told.
 func (m *Model) commandTyped(ask, tab, text string) {
-	if c := m.toRead[tab]; c != nil {
-		c.typed, c.since, c.text = true, m.now(), withoutSpaces(text)
-		c.text = c.text[max(0, len(c.text)-lookedFor):]
+	c := m.toRead[tab]
+	if ask == "" && c != nil && c.typed {
+		return // known, and it may have been read by now
+	}
+	if c == nil && ask == "" {
+		// What's there now may be it already, and with no text it isn't known.
+		m.keepToRead(tab, &typedForThem{since: m.now(), typed: true, text: endOf(text), shows: text == ""})
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(showsWithin, func(time.Time) tea.Msg { return showsTick{} }))
+	} else if c != nil {
+		c.typed, c.since, c.text = true, m.now(), endOf(text)
 		c.before = m.timesShown(tab, c.text)
 		m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(showsWithin, func(time.Time) tea.Msg { return showsTick{} }))
 	}
 	if ask != "" && ask == m.savedAsk {
 		m.savedForm = nil // what was filled in isn't needed again
 	}
+}
+
+// endOf is what's looked for on the screen of a command.
+func endOf(text string) string {
+	s := withoutSpaces(text)
+	return s[max(0, len(s)-lookedFor):]
 }
 
 func withoutSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
@@ -245,6 +266,7 @@ func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
 	c.typed = true // the server never said
 	enter := key != nil && isEnter(key.Code, uv.KeyMod(key.Mod))
 	if enter && c.ready && m.enters == c.enters+1 {
+		key.Read = true
 		delete(m.toRead, tab)
 		return false
 	}

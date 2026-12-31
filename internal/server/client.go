@@ -91,6 +91,7 @@ type client struct {
 	takesChanges bool
 	takesAsks    bool      // its hello said it shows InOut's own questions
 	takesActs    bool      // and that it does what an agent asks of it (act.go)
+	marksRead    bool      // it marks an enter with Read, from its hello
 	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
@@ -388,6 +389,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
+		c.marksRead = m.MarksRead
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
@@ -438,6 +440,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
+			if c.unread(id, *m.Key) {
+				return
+			}
 			c.srv.tabs.keyed(id)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
@@ -2092,6 +2097,7 @@ func (c *client) runView(v *view) {
 	var lastWheel, lastMouse, lastMotion bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
+	c.tellToRead(v.tab)
 	for {
 		select {
 		case <-v.stop:

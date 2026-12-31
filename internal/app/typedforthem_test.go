@@ -392,3 +392,109 @@ func TestACommandNotDrawnIsntRead(t *testing.T) {
 		t.Error("one under a column that's slid out counts as in view")
 	}
 }
+
+// besideTheCommand is a window that asked for nothing, on another tab than "o",
+// where the server has a command for the user to read.
+func besideTheCommand(t *testing.T) (h *harness, clock *time.Time, show func(tab string)) {
+	t.Helper()
+	h = commandsWindow(t)
+	clock = clocked(h)
+	answer(h)
+	h.m.termAnswers = true
+	show = func(tab string) {
+		t.Helper()
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Project: "p", Projects: h.m.projects, Focused: tab})
+		if tab == "o" {
+			h.server(protocol.Message{Type: protocol.TypeTyped, Tab: tab, Text: "rm -rf cache/old"})
+		}
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: tab, Focused: tab, Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
+		if h.m.termID() != tab {
+			t.Fatalf("the window is on %q", h.m.termID())
+		}
+	}
+	for _, tab := range h.m.allTabs {
+		if tab.ID != "o" {
+			show(tab.ID)
+			break
+		}
+	}
+	return h, clock, show
+}
+
+// markedEnter presses enter, and reports whether it went, marked as read.
+func markedEnter(t *testing.T, h *harness) bool {
+	t.Helper()
+	h.srv.take()
+	h.update(key("enter"))
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey {
+			if !m.Key.Read {
+				t.Error("it went without its mark")
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// Held in the palette, as it takes a second window to the shell.
+func TestAHeldEnterInAnotherWindowDoesntRunACommand(t *testing.T) {
+	h, clock, _ := besideTheCommand(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "open one")
+	h.update(key("enter"))
+	if h.m.termID() != "o" || h.m.shell.float != nil {
+		t.Fatalf("the palette took the window to %q", h.m.termID())
+	}
+	h.server(protocol.Message{Type: protocol.TypeTyped, Tab: "o", Text: "rm -rf cache/old"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Focused: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
+	for i := range 40 {
+		if *clock = clock.Add(40 * time.Millisecond); markedEnter(t, h) {
+			t.Fatalf("repeat %d went to the shell", i)
+		}
+	}
+	if !strings.Contains(h.m.notice, "holding down") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("a new one did nothing: %q", h.m.notice)
+	}
+}
+
+// Nothing was held, so the first enter there runs it.
+func TestACalmEnterInAnotherWindowRunsACommand(t *testing.T) {
+	h, clock, show := besideTheCommand(t)
+	*clock = clock.Add(time.Minute)
+	show("o")
+	waited(h, clock, readFor, true)
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// The server dropped an enter and has restarted, so it can't say what the
+// command is. It's on the screen by then.
+func TestACommandTheServerCantSayAnyMore(t *testing.T) {
+	h, clock, show := besideTheCommand(t)
+	show("o")
+	delete(h.m.toRead, "o")
+	h.server(protocol.Message{Type: protocol.TypeTyped, Tab: "o"})
+	if markedEnter(t, h) {
+		t.Fatal("one went at once")
+	}
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// Told again, a window doesn't start again.
+func TestTellingAWindowTwiceChangesNothing(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	h.server(protocol.Message{Type: protocol.TypeTyped, Tab: "o", Text: "rm -rf cache/old"})
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}

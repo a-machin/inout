@@ -377,6 +377,9 @@ const (
 	// ID the ask's, and TypeTyped that Text is being typed now. They go to the
 	// window that asked, which keeps the user's keys from that shell until the
 	// command has been on screen. An info with the same ID says it wasn't typed.
+	// While nobody has entered or cleared it, a window that goes to the tab, or
+	// whose enter there was dropped (Key.Read), gets a TypeTyped too, with no ID,
+	// and no Text when the server has restarted since.
 	TypeTyping = "typing"
 	TypeTyped  = "typed"
 	TypeReply  = "reply" // the answer to a call
@@ -618,6 +621,9 @@ type Message struct {
 	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
+	// MarksRead, in hello, says the window marks an enter with Key.Read. One
+	// that doesn't has only the server's short wait after a command is typed.
+	MarksRead bool `json:"marksRead,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -1910,6 +1916,15 @@ type Key struct {
 	Code    rune   `json:"code,omitempty"`
 	Shifted rune   `json:"shifted,omitempty"`
 	Base    rune   `json:"base,omitempty"`
+	// Read, on an enter, says it was pressed after a command typed for the user
+	// in that tab was read in this window. Without it, it doesn't run one.
+	Read bool `json:"read,omitempty"`
+}
+
+// Enters reports whether k enters what's at a prompt.
+func (k Key) Enters() bool {
+	mod := uv.KeyMod(k.Mod) &^ (uv.ModCapsLock | uv.ModNumLock)
+	return k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter || mod == uv.ModCtrl && (k.Code == 'j' || k.Code == 'm')
 }
 
 // KeyFrom converts an uv.Key. Key repeat is not carried.

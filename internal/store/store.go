@@ -140,6 +140,10 @@ type TabRecord struct {
 	// DraftLeft is a Draft that is only text a session left there without
 	// Enter, with nothing of A's in it.
 	DraftLeft bool `json:"draftLeft,omitempty"`
+	// ToRead is that a command InOut typed there for the user hasn't been
+	// entered or cleared. It is saved without the command, as what was filled in
+	// may be a password.
+	ToRead bool `json:"toRead,omitempty"`
 	// Sent is that the last line entered in the tab was typed by a session or a
 	// plugin, not by A. It is saved, as the line can run on through a restart.
 	Sent bool `json:"sent,omitempty"`
