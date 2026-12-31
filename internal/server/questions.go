@@ -82,7 +82,7 @@ var (
 	// what hides it.
 	secretHere = regexp.MustCompile(secretWord + `('[^']*'|"[^"]*"|[^:?›'"])*[:?›]\s*(\[(input is )?hidden\])?[\s*•●▪]*$`)
 	// secretBox is a box or a step with something secret as its heading.
-	secretBox = regexp.MustCompile(`^\s*[┌╭◆].*` + secretWord[len("(?i)"):])
+	secretBox = regexp.MustCompile(`^\s*[┌╭◆].*` + secretWord)
 	// hiddenTyping is a row with nothing on it but what hides what's typed.
 	hiddenTyping = regexp.MustCompile(`^[\s*•●▪_]*$`)
 )
