@@ -75,7 +75,7 @@ func (m *Model) syncStuckBox() {
 // session or a shell in it esc is the program's.
 func (m *Model) escCloses() bool {
 	if f := m.openScope(); f != nil {
-		return f.page(m) != nil || f.noClaude(m) || f.missing(m) != ""
+		return f.page(m) != nil || f.noClaude(m) || f.tab == "" // or its program is still to come
 	}
 	return m.openSpaceFloat() != nil || m.shell.float != nil && m.openTabFloat() == nil
 }

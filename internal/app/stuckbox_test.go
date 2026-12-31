@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -136,6 +137,48 @@ func TestTheBoxWaitsForATour(t *testing.T) {
 		if !boxUp(h) {
 			t.Errorf("it didn't come once the %s had closed", name)
 		}
+	}
+}
+
+// Esc is a session's or a shell's own, and closes the rest.
+func TestWhichFloatsEscCloses(t *testing.T) {
+	h, _ := boxHarness(t)
+	for _, c := range []struct {
+		name string
+		f    Float
+		want bool
+	}{
+		{"the notes", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeNotes, tab: "x"}, true},
+		{"the forum", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeForum, tab: "x"}, true},
+		{"the board", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeBoard, tab: "x"}, true},
+		{"Settings", &scopeFloat{scope: GlobalFloat, on: settingsTab}, true},
+		{"a main agent", &scopeFloat{scope: ProjectFloat, project: "p1", on: "harness", tab: "x"}, false},
+		{"one still starting", &scopeFloat{scope: GlobalFloat, on: "harness", ask: "h1"}, true},
+		{"a plugin's space", &spaceFloat{}, true},
+		{"no float", nil, false},
+	} {
+		h.m.shell.float = c.f
+		if got := h.m.escCloses(); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// Only the session the keys are in is being answered, not one seen beside it.
+func TestAStuckSessionInAnotherPaneDoesntHoldTheBox(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].Stuck, tabs[1].Stuck = nil, nil
+	h := cardHarness(t, 200, 50, tabs)
+	h.clock()
+	if why := h.m.SplitBeside("c", "d", layout.SideRight); why != "" {
+		t.Fatal(why)
+	}
+	tabs = stuckTabs()
+	tabs[0].WhenStuck, tabs[1].Stuck = settings.StuckBox, nil
+	tabs[2].Stuck = &protocol.Stuck{ID: "three", At: 50, Flag: "Plug in the kiln"}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if !boxUp(h) || h.m.confirm.stuckTab != "a" {
+		t.Errorf("no box about a:\n%s", h.plain())
 	}
 }
 

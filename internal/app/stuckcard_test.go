@@ -641,4 +641,22 @@ func TestAMessageTheCardSaysLeavesTheOneShowing(t *testing.T) {
 	if !strings.Contains(h.plain(), "Run the tests?") {
 		t.Errorf("c's message has gone:\n%s", h.plain())
 	}
+	h.server(protocol.Message{Type: protocol.TypeToast, Tab: "a", Name: "Decisions", Text: "Which colour the bell should be"})
+	if !strings.Contains(h.plain(), "Run the tests?") {
+		t.Errorf("a plugin's word on a's decision took its place:\n%s", h.plain())
+	}
+}
+
+// With no other message up, it doesn't come up late either, as a menu takes the
+// card's place.
+func TestFinishedDoesntComeLate(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].State = "working"
+	h := cardHarness(t, 160, 45, tabs)
+	tabs = stuckTabs()
+	tabs[0].Since = 105
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if h.m.toast != nil {
+		t.Errorf("%q is kept for later", h.m.toast.line)
+	}
 }
