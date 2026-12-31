@@ -108,11 +108,15 @@ Six areas can have the keys: Everything and Projects (the projects list), the se
 | `esc` / `q` | In a list, back to the session |
 | `ctrl+shift+b` | Go to the sessions list. In a window too narrow for the columns, slide the projects list out over the terminal, and again to put it away |
 
+**Going to a project.** Pick one in the palette, the project picker or search, click it in the projects list, or press the last project key, and the keys go to what it opens: the session you were on there, or its forum if that's what comes up. So you can type straight away. The bottom bar shows the key for its sessions list until you do: `ctrl+shift+b`, or `ctrl+shift+h` in a window too narrow to show the list (with the lists hidden by `ctrl+b` then `z`, press that first). A project with nothing open puts the keys in its sessions list.
+
+In the projects list itself, the moves and `1`-`9` keep the keys there, and `enter` goes on to the sessions list. Where the window has no room for the sessions list, a click on a project brings it out, with the keys in it.
+
 ### In the projects and sessions lists
 
 | Key | Action |
 | --- | --- |
-| `enter` | On a project, go into the sessions list; on a session, go to it in the terminal; on a repo's heading, go into its own project, or add one; on any other heading, fold it. A click does the same, but on a repo's arrow it folds |
+| `enter` | On a project, go on to the sessions list; on a session, go to it in the terminal; on a repo's heading, go into its own project, or add one; on any other heading, fold it. A click does the same, but on a repo's arrow it folds, and on a project it gives the keys to what opens (see above) |
 | `1`-`9` | Go to the row with that number. In the projects list, `1` is the main harness and `2` to `9` are projects. In the sessions list they're sessions |
 | `space` | Fold or unfold a repo or a group (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (it opens in the projects list, see Moving around) |
@@ -705,12 +709,12 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 | `down` / `ctrl+n` / `ctrl+j` | Next result |
 | `up` / `ctrl+p` / `ctrl+k` | Previous result |
 | `tab` / `shift+tab` | The first result of the next / previous group (going round) |
-| `enter` | Go to the highlighted result and close search: into the sessions list for a project, the terminal for a session, the project's forum for a post (a click does the same) |
+| `enter` | Go to the highlighted result and close search: into what it opens for a project, the terminal for a session, the project's forum for a post (a click does the same) |
 | `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new shell opened with `ctrl+t`, for example) |
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Before you type, the sessions you were on last come first (RECENT), then a few things you can do with what's open, each with its key: THIS SESSION has its changes, its timeline, split, rename and close, and on a shell, a project's harness or the top level it has what fits there. Type to search, and it lists matches in five groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below), ACTIONS, each with its key beside it, and SETTINGS (below). A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board", its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s project settings". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Before you type, the sessions you were on last come first (RECENT), then a few things you can do with what's open, each with its key: THIS SESSION has its changes, its timeline, split, rename and close, and on a shell, a project's harness or the top level it has what fits there. Type to search, and it lists matches in five groups: PROJECTS (go into one, and type in what it opens), SESSIONS of every project (open one), HISTORY (below), ACTIONS, each with its key beside it, and SETTINGS (below). A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board", its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s project settings". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -1292,8 +1296,8 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |
 | `inout tab reopen [<n or id>]` | Reopens one: the last, or the one with that number or id |
-| `inout goto <id>` | Takes the window you last typed in to that tab |
-| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act resize-pane 4 --side wider`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
+| `inout goto <id>` | Takes the window you last typed in to that tab. An agent's waits for what you're typing, as `inout act` does |
+| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act resize-pane 4 --side wider`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. One that takes you somewhere waits while you're typing, and for a line you've left half typed or a question that's up where your keys are, so that the rest doesn't go to another session. After six seconds it gives up and tells the agent why. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (under `.nvim/fterm/notes/` in the repo), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
@@ -1322,7 +1326,7 @@ Which tabs a session may touch:
 | `notifications_list` | anyone | Reads your notifications |
 | `agents_list` | anyone | The agents a session can be started on, with their models |
 | `pins` | anyone; harness and main agents for any tab | Lists, adds, opens, removes and restores a tab's pins |
-| `goto_tab` | anyone | Takes your window to a tab, when you ask |
+| `goto_tab` | anyone | Takes your window to a tab, when you ask, once you aren't in the middle of typing |
 | `run_action` | anyone | Runs one of InOut's own actions, or a plugin's command, by name, when you ask, as `inout act` does |
 | `notes_path` | anyone | The path of its tab's notes file |
 | `start_session` | anyone | Starts a session in a role under the caller, on Claude or another agent, in its project, with a first prompt, key and title, in a folder or a new git worktree |

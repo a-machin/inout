@@ -70,6 +70,23 @@ func TestTheBoxWaitsForTyping(t *testing.T) {
 	}
 }
 
+// With nothing else happening in the window, something still brings it.
+func TestTheBoxIsWokenForWhenTypingStops(t *testing.T) {
+	h, step := boxHarness(t)
+	h.m.Focus(BlockTerminal)
+	h.press("h", "e")
+	h.m.typingTicking = false
+	boxNow(h)
+	if boxUp(h) || !h.m.typingTicking {
+		t.Fatalf("a box %v, and on its way to wake the window %v", boxUp(h), h.m.typingTicking)
+	}
+	step(typingFor + time.Second)
+	h.update(typingOverMsg{})
+	if !boxUp(h) {
+		t.Error("it didn't come")
+	}
+}
+
 func TestDismissingTheBox(t *testing.T) {
 	h, step := boxHarness(t)
 	boxNow(h)

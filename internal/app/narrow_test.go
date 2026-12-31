@@ -130,7 +130,7 @@ func TestStripClicks(t *testing.T) {
 	if h.m.project != "ab616" {
 		t.Errorf("the click went to %q, want ab616", h.m.project)
 	}
-	wantFocusAt(t, h, "a click on a project", BlockList)
+	wantFocusAt(t, h, "a click on a project", BlockTerminal)
 }
 
 // With more projects than rows, the arrow at the end they're past says so,
