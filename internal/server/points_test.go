@@ -64,6 +64,64 @@ func TestPointsLeaveAVeryLongMessageAlone(t *testing.T) {
 	}
 }
 
+// It may have had numbers of its own, so bare ones in the reply can be about it.
+func TestPointsAreNotTickedByTheReplyToAVeryLongMessage(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(hisPrompt("1. the header\n2. the footer\n3. the logo\n\n" + strings.Repeat("and more of the log\n", pointsRead/20+1)))
+	hook(itsReply("1. Done"))
+	if got := listsOf(lists()); got != "A* - - -" {
+		t.Fatalf("after bare numbers: %q", got)
+	}
+	hook(itsReply("Point A1: done"))
+	if got := listsOf(lists()); got != "A* done - -" {
+		t.Errorf("after one by name: %q", got)
+	}
+}
+
+// While a slow reply is read, no tool's hook waits for it, and a message of the
+// user's counts from when it came: what the session raises after that is new.
+func TestPointsWaitForNoMoreThanTheyNeed(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	now := time.Now().Add(time.Hour)
+	srv.mu.Lock()
+	srv.clock = func() time.Time { return now }
+	srv.mu.Unlock()
+	done := srv.tabs.onePointsEvent(id) // as while a reply is read
+	free := make(chan struct{})
+	go func() { defer close(free); srv.points(id, claude.Event{Name: "PreToolUse"}, false) }()
+	select {
+	case <-free:
+	case <-time.After(5 * time.Second):
+		t.Error("a tool's hook waited")
+	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		srv.points(id, hisPrompt("1. the header\n2. the footer\n3. the logo"), false)
+	}()
+	noted := func() bool { return srv.tabs.Get(id).Record.Claude.UserPromptAt.Equal(now) }
+	for range 300 {
+		if noted() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !noted() {
+		t.Error("his message wasn't noted until the reply had been read")
+	}
+	if n := len(lists()); n != 1 {
+		t.Errorf("%d lists before the reply had been read, want 1", n)
+	}
+	done()
+	<-read
+	if n := len(lists()); n != 2 {
+		t.Errorf("%d lists after it, want 2", n)
+	}
+}
+
 func TestPointsAreTickedOffByTheReply(t *testing.T) {
 	_, hook, lists := pointsTab(t, false)
 	note := hook(hisPrompt(threeThings))

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -38,25 +39,42 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	if e.AgentID != "" {
 		return ""
 	}
+	his, now := false, time.Time{}
+	switch e.Name {
+	case "UserPromptSubmit":
+		now = s.clock()
+		// Noted before any wait: it answers what the session has raised so
+		// far, and nothing it raises later.
+		if his = s.tabs.isHis(tab, e.Prompt); his {
+			s.userPrompted(tab, now)
+		}
+	case "Stop", "StopFailure", "Interrupt", "SessionStart":
+	default:
+		return "" // a tool's hook, say, which waits for nothing here
+	}
 	defer s.tabs.onePointsEvent(tab)()
 	switch e.Name {
 	case "UserPromptSubmit":
 		answering := s.tabs.turn(tab, true)
-		his := s.tabs.isHis(tab, e.Prompt)
 		s.tabs.messageSent(tab, e.Prompt, his)
 		if !his {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
-		now := s.clock()
-		s.userPrompted(tab, now)
 		var list points.List
-		ok := len(e.Prompt) <= pointsRead
-		if ok {
+		read := len(e.Prompt) <= pointsRead
+		ok := false
+		if read {
 			list, ok = points.Split(e.Prompt)
 		}
 		if !ok {
-			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList {
+				lists = nextMessage(lists, false)
+				if !read { // it may have numbers of its own, which a reply can mean
+					lists = onlyNamed(lists, false, false)
+				}
+				return lists
+			})
 			return ""
 		}
 		made := protocol.PointList{ID: strconv.FormatInt(now.UnixNano(), 36), At: now.Unix(),
