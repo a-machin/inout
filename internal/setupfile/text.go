@@ -20,8 +20,9 @@ const takenOut = "[redacted]"
 var givenSecret = onUse(`(?i)((?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth|_pwd|_pat)=)("[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|[^\s"'-][^\s"']*|-[^\s-][^\s"']*)|(://[^/\s:@]*:)([^/\s@{]+)@|()(\bsk-[a-z0-9_-]{8,})`)
 
 // somewhere is what's written where a password would go, and says none. One with
-// a number, a comma or a default in it could be the password.
-const somewhere = `<[^>\n]*>|\$[A-Za-z_]\w*|\$\{\w+\}|\$\([^)\n]*\)?|\{\{?[^{}"'\d,:]*\}?\}|\[[^\]"'\d,]*\]`
+// a number, a comma or a default in it could be the password, and one with a
+// bracket or a name in it could hold one.
+const somewhere = `<[^>\n]*>|\$[A-Za-z_]\w*|\$\{\w+\}|\$\([^)\n]*\)?|\{\{?[^{}\["'\d,:=]*\}?\}|\[[^\[\]{"'\d,:=]*\]`
 
 var (
 	placeholder = regexp.MustCompile(`^["']?(?:<[^>]*|` + somewhere + `)["']?[.,;)]?$`)
@@ -59,7 +60,7 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 			if i > 0 {
 				at = min(at+fewer, to-1)
 			}
-			if line == goneLine {
+			if strings.TrimSuffix(line, "\r") == goneLine {
 				continue
 			}
 			before := was[at]
@@ -204,11 +205,14 @@ func (h *holder) held(at int) (n int, closed bool) {
 	if end, ok := h.closes[at]; ok {
 		return end + 1 - at, true
 	}
-	if n := strings.Index(text, "\n\n"); n >= 0 {
-		return n, false
+	if n := emptyLine().FindStringIndex(text); n != nil {
+		return n[0], false
 	}
 	return len(strings.TrimRight(text, "\r\n")), false
 }
+
+// emptyLine is one, however lines end, or one with only spaces.
+var emptyLine = onUse(`\n[ \t\r]*\n`)
 
 // goneLine is at the start of a line that went with what was on the one before.
 const goneLine = "\x00"
