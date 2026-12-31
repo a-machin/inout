@@ -99,6 +99,11 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"empty in quotes":    "'--auth \"a ",
 		"programs in quotes": "'mysql -p\"-",
 		"curl in quotes":     "'curl -u \"",
+		"arrows and commas":  "pass->,,,,",
+		"arrows, names":      "pass->,a,b",
+		"curls":              "curl -u a ",
+		"joined":             "--password 'a'\\''",
+		"empty, open":        "password=\"\"\"\n",
 		"in fences":          "password:\n```\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -146,6 +151,15 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"run --password Zq7,zebra7:x1 --now", "run --token ab12;zebra7=ef56= x",
 		"password = \"\"\"\n" + lines + "\"\"\"", "password: \"" + lines + "\"", "SIGNING_KEY='" + lines + "'", "--password \"" + lines + "\"", "password:\n```\n" + lines + "```",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
+		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
+		"curl -d 'a;b' -u sam:zebra7 https://x.example", `curl -d "a&b" --user=sam:zebra7 https://x.example`, `["curl", "-u", "sam:zebra7"]`,
+		`--password 'ab'\''zebra7' x`, `--password "ab"'c zebra7' x`, `--password "ab"\""c zebra7" x`, "--password 'ab'-zebra7", "password=[abc]-zebra7", `--password 'ab'"'"'c zebra7' x`,
+		"--api-key 0a1b2c3d4e5f60718293a4b5c6d7e8f9-1234abcd-zebra7", "the key is 0a1b2c3d4e5f60718293a4b5c6d7e8f9-zebra7", "password=[redacted]-zebra7", "password=[redacted]/zebra7",
+		`Secret=;Password="correct horse zebra7";Server=db`, "password =\ntoken = zebra7", "DB_PASSWORD=\nDB_TOKEN=zebra7\n", "api_key:\npassword = zebra7",
+		`["mysql","--password","zebra7"]`, `"[\"mysql\",\"--password\",\"zebra7\"]"`, `{"arg": "--password=a zebra7"}`, "--password=Zq7,zebra7:x1 --now",
+		`Cookie: a="b"; session=zebra7`, `curl -H 'Cookie: a="b"; session=zebra7' x`, `{"Cookie": "a=b; session=zebra7"}`,
+		"Credentials: \"sam\" \"zebra7\"", "password: \"sam\" \"zebra7\"", "PGPASS:\n- zebra7", "PGPASS:\n  - abc1\n  - zebra7\nnext: 1",
+		"authorization: {\n  a: zebra7\n}", "authorization: [\n  abc1,\n  zebra7\n]", "Authorization:\n  - Basic zebra7", "PGPASS: {\n  a: zebra7\n}",
 		"mysql -p$zebra7 db", "curl -u sam:$zebra7 https://x.example", "postgres://sam:$zebra7@db", "https://sam:$zebra7@example.com",
 	} {
 		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
@@ -188,7 +202,7 @@ func TestRedactKeepsWhatComesAfter(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"command":"curl -H 'Authorization: Bearer abcdefgh1' https://x.example && make test","timeout":5}`:   `{"command":"curl -H 'Authorization: [redacted]' https://x.example && make test","timeout":5}`,
 		`{"command":"curl -H \"Authorization: Bearer abcdefgh1\" https://x.example && make test","timeout":5}`: `{"command":"curl -H \"Authorization: [redacted]\" https://x.example && make test","timeout":5}`,
-		`{"command":"curl -H 'Cookie: sid=abc1' https://x.example","timeout":5}`:                               `{"command":"curl -H 'Cookie: sid=[redacted]' https://x.example","timeout":5}`,
+		`{"command":"curl -H 'Cookie: sid=abc1' https://x.example","timeout":5}`:                               `{"command":"curl -H 'Cookie: [redacted]=[redacted]' https://x.example","timeout":5}`,
 		`{"command":"echo 'password: abc' && ls -la","timeout":5}`:                                             `{"command":"echo 'password: [redacted]' && ls -la","timeout":5}`,
 		`{"command":"echo password: 'abc","timeout":5,"z":"more"}`:                                             `{"command":"echo password: '[redacted]","timeout":5,"z":"more"}`,
 		`curl -d '{"note":"password: abc1","b":1}' https://x.example`:                                          `curl -d '{"note":"password: [redacted]","b":1}' https://x.example`,
@@ -196,6 +210,12 @@ func TestRedactKeepsWhatComesAfter(t *testing.T) {
 		`curl -d '{"note":"password: abc1\"def2","b":1}' https://x.example`:                                    `curl -d '{"note":"password: [redacted]","b":1}' https://x.example`,
 		`{"command":"PGPASSWORD=abc1 psql -h db -c 'select 1' && make test"}`:                                  `{"command":"PGPASSWORD=[redacted] psql -h db -c 'select 1' && make test"}`,
 		`{"msg":"token=abc123 accepted for user sam","b":1}`:                                                   `{"msg":"token=[redacted] accepted for user sam","b":1}`,
+		`{"text":"DB_PASS:\nabc1\nNext","b":1}`:                                                                `{"text":"DB_PASS:\n[redacted]\nNext","b":1}`,
+		`bash -c "PGPASSWORD=abc1 psql -h db"`:                                                                 `bash -c "PGPASSWORD=[redacted] psql -h db"`,
+		`docker run -e "PASSWORD=abc 1x" soup`:                                                                 `docker run -e "PASSWORD=[redacted]" soup`,
+		"curl https://x.example -u \"sam:abc1\ndef2\"":                                                         "curl https://x.example -u \"sam:[redacted]\n[redacted]\"",
+		"curl https://x.example && docker run -u 1000:1000 soup":                                               "curl https://x.example && docker run -u 1000:1000 soup",
+		`{"password": {"type": "string", "default": "abc1"}}`:                                                  `{"password": {[redacted]}}`,
 		"password:\r\nswordfish\r\nx":                                                                          "password:\r\n[redacted]\r\nx",
 	} {
 		if got := Redact(text); got != want {
@@ -233,10 +253,31 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		"--- PASS: ExampleFoo2 (0.00s)", "    --- PASS: FuzzFoo/seed#0 (0.00s)", "PASS: build42 done", `{"key": "ctrl+k1"}`, "SO_PEERCRED = 0x1022",
 		`[{"name":"API_TOKEN","value":""},{"name":"PORT","value":"80"}]`, `<input type="password" name="password" value="">`,
 		"use sha256 for the token", "use build42 as the token source", "PR1234 is the password reset change", "token bucket4j limits",
+		"if token == \"\":\n    stop()\nx = \"\"", `<input name="password" value=""/>`,
+		"Password:\nYou set this one yourself before the first run, as it isn't kept anywhere we can read.",
+		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
 		if got := Redact(text); got != text {
 			t.Errorf("%q becomes %q", text, got)
+		}
+	}
+}
+
+// Wherever a long one is cut to look at its start, all of it goes.
+func TestRedactTakesALongOneWhole(t *testing.T) {
+	for _, size := range []int{900, 3900, 5000, 9000} {
+		for off := 0; off < 24; off++ {
+			pad := strings.Repeat("p", off)
+			for name, text := range map[string]string{
+				"yaml":     "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
+				"fence":    "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"one line": "password=" + pad + strings.Repeat("zebra7.", size/7),
+			} {
+				if got := Redact(text); strings.Contains(got, "zebra7") {
+					t.Fatalf("%s of %d, %d further on: %d left", name, size, off, strings.Count(got, "zebra7"))
+				}
+			}
 		}
 	}
 }

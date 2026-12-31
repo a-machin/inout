@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,8 +152,8 @@ func TestRedactShapes(t *testing.T) {
 // Settings files write one in lists, objects and brackets too, some not closed.
 func TestRedactSettings(t *testing.T) {
 	all := 0
-	for _, name := range []string{"password", "passwd", "pass", "passphrase", "passwords", "password_list", "secret_values", "token", "secret", "secrets", "credential", "credentials", "db_credential", "private_key", "privateKey", "private-key", "api_key", "access-key", "auth", "my_pat", "db_pwd"} {
-		for _, shape := range []string{"%s: %s", "%s:\n%s", "%s=%s", "%s = %s", "--%s %s", "--%s=%s", `"%s": %s`, `{"a": 1, "%s": %s, "b": 2}`, "{\n  \"%s\":\n  %s\n}"} {
+	for _, name := range []string{"password", "passwd", "pass", "passphrase", "passwords", "password_list", "secret_values", "token", "secret", "secrets", "credential", "credentials", "db_credential", "private_key", "privateKey", "private-key", "api_key", "access-key", "auth", "my_pat", "db_pwd", "authorization", "PGPASS", "creds", "signing-key", "bearer", "logon", "log-in", "sign-in", "pin"} {
+		for _, shape := range []string{"%s: %s", "%s:\n%s", "%s=%s", "%s = %s", "--%s %s", "--%s=%s", `"%s": %s`, `{"a": 1, "%s": %s, "b": 2}`, "%s: {\n  a: %s\n}", "%s: [\n  abc,\n  %s\n]", "%s:\n  - abc\n  - %s\nb: 1", "%s:\n- %s", "{\n  \"%s\":\n  %s\n}"} {
 			for _, value := range []string{"hunter22", `"hunter22"`, "'hunter22'", "'{hunter22'", "{hunter22", `"hunter22`, "-hunter22", "[hunter22", `["x", "hunter22"]`, `{"x": "hunter22"}`, `"x hunter22"`, "['x', 'hunter22']", "[x, hunter22]", "[12, 44, hunter22]", "${X:-hunter22}", "{\n  \"x\": \"hunter22\",\n}", "{\n  // one\n  \"x\": \"hunter22\"\n"} {
 				all++
 				text := fmt.Sprintf(shape, name, value)
@@ -191,5 +192,52 @@ func TestRedactKeepsTheDocs(t *testing.T) {
 	}
 	if len(gone) > 5 || lines < 1000 {
 		t.Errorf("%d of %d lines changed:\n%s", len(gone), lines, strings.Join(gone, "\n"))
+	}
+}
+
+// Whatever else changes, Redact never shows what the check InOut had first hid.
+// Random texts are put together from the parts people write one with, and each has
+// a made-up secret in two halves with something between them.
+func TestRedactShowsNothingTheFirstHid(t *testing.T) {
+	parts := func(s string) []string { return strings.Split(s, "·") }
+	names := parts(`password·"password"·DB_PASS·token·"apiKey"·**Password**·--password·--token·Authorization·Cookie: sid·curl -u sam·mysql -p·docker login -p ·sshpass -p ·the password is·secret_key·"name": "TOKEN", "value"·| Password |·bearer·IDENTIFIED BY`)
+	links := parts("=·: · = ·:· := · ·=\"·\": \"·='·: '·\": '·:\n  ·: `·=\\\"·\\\": \\\"·==·:** · (prod): ·: |\n  ·=[·: {·://sam:·=>·->")
+	signs := parts("·&·$·[·]·{·}·(·)·<·>·\"·'·`·\\·\\n·\\\"·,·;·:·=·==·|·#·--·/·.· ·!·${·$(·{{·}}·],·\"}·''·\"\"·\\\\·@·-·\t·\r\n·\x01·é·'\\''·, b=·;c=")
+	ends := parts("·\"·'·`·\\\"· next·\" next·' next·\n·\nnext line·\"}·\"]}·\",\"b\":2}·, b· && make test·|·@db/soup·</password>")
+	starts := parts("·ok ·# ·- ·  ·export ·{·say \"·it's '·https://x.example/a?b=1 ·user: sam\n")
+	random := rand.New(rand.NewPCG(7, 7))
+	any := func(of []string) string { return of[random.IntN(len(of))] }
+	hid := 0
+	for range 20000 {
+		text := any(starts) + any(names) + any(links) + any(signs) + "QWa1" + any(signs) + "QWb2" + any(ends)
+		if random.IntN(3) == 0 {
+			text += any(signs) + any(names) + any(links) + "QWc3" + any(ends)
+		}
+		first, now := firstRedact(text).text, Redact(text)
+		for _, half := range []string{"QWa1", "QWb2", "QWc3"} {
+			if !strings.Contains(text, half) || strings.Contains(first, half) {
+				continue
+			}
+			if hid++; strings.Contains(now, half) {
+				t.Fatalf("%q\nwas  %q\nis   %q", text, first, now)
+			}
+		}
+		if strings.Count(now, "\n") != strings.Count(text, "\n") {
+			t.Fatalf("%q has another number of lines: %q", text, now)
+		}
+	}
+	if hid < 13000 {
+		t.Errorf("the first check hid only %d halves, so this says little", hid)
+	}
+	// Words are hidden too, but for those that say nothing.
+	for text, want := range map[string]string{
+		"password=soup":       "password=[redacted]",
+		"password=null":       "password=null",
+		"token: <your token>": "token: <your token>",
+		"Password:\nSet it yourself in the shop's own settings, as nobody else can.": "Password:\nSet it yourself in the shop's own settings, as nobody else can.",
+	} {
+		if got := Redact(text); got != want {
+			t.Errorf("%q becomes %q, not %q", text, got, want)
+		}
 	}
 }

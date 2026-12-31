@@ -88,6 +88,7 @@ const (
 	toArgument               // --password x: the same, whatever comes before the space
 	toSentence               // password: x y: to the end of the sentence or the line
 	toLine                   // a header: to the end of the line
+	toEnd                    // the same, whatever quotes are in it: Cookie: a="b"; c=d
 )
 
 var (
@@ -105,14 +106,14 @@ var (
 // the quotes it's inside. A quote of its own isn't part of it.
 func value(text string, at int, before *quotes, how extent) (start, end int) {
 	mark, inner := before.mark, before.inner
-	if quote := opens().FindString(text[at:min(at+8, len(text))]); quote != "" {
+	if quote := opens().FindString(text[at:min(at+8, len(text))]); quote != "" && how != toEnd {
 		n := closes(text, at+len(quote), quote)
 		if n >= 0 && mark != "" && !strings.Contains(quote, mark) && scan(text[:n], at+len(quote), mark, "", toLine) < min(n, lineEnd(text, at)) {
 			n = -1 // no further than the text it's in
 		}
 		if n >= 0 {
-			if goesOn(text, n+len(quote)) { // 'a'b, as a shell joins them
-				return at + len(quote), scan(text, n+len(quote), mark, inner, toSpace)
+			if next := n + len(quote); goesOn(text, next) || len(quote) == 1 && another(text, next, mark, inner) {
+				return at + len(quote), joined(text, next, mark, inner)
 			}
 			return at + len(quote), n
 		}
@@ -133,24 +134,79 @@ func value(text string, at int, before *quotes, how extent) (start, end int) {
 // spaced says whether a space ends it.
 func (how extent) spaced() bool { return how == toSpace || how == toArgument }
 
-// firstLook gives look the text only a little way past at, and all of it when
-// what it finds goes on to there and wanted says it's a secret. Without that,
-// text with many that aren't would be read to its end at each.
+// firstLook gives look the text only a little way past at first, and all of it
+// when wanted says what it found is a secret. Without that, text with many that
+// aren't would be read to its end at each. Nothing found is looked for further
+// on, as """ and what's in it may not close so soon.
 func firstLook(text string, at int, look func(text string) (start, end int), wanted func(start, end int) bool) (start, end int, ok bool) {
-	far := min(len(text), at+farthestClose+100) // so one in quotes over lines is seen to close
-	start, end = look(text[:far])
-	if start >= end || !wanted(start, end) {
+	for _, far := range []int{at + 5*weakLine, at + farthestClose + 100} {
+		far = min(far, len(text))
+		if start, end = look(text[:far]); start < end {
+			if wanted(start, end) {
+				break
+			}
+			if far == len(text) || strings.IndexByte("[{", text[at]) < 0 { // what's in brackets can start with something else
+				return start, end, false
+			}
+		}
+		if far == len(text) {
+			break
+		}
+	}
+	if start >= end {
 		return start, end, false
 	}
-	if end == far && far < len(text) {
-		start, end = look(text)
+	if from, to := look(text); from < to && (to > end || from > start) {
+		start, end = from, to
 	}
 	return start, end, true
 }
 
 // goesOn says whether a value goes on at at, right after a quote or a bracket.
 func goesOn(text string, at int) bool {
-	return wordAt(text, at) || at < len(text) && strings.IndexByte("!@#$%^~_", text[at]) >= 0
+	return wordAt(text, at) || at < len(text) && (strings.IndexByte("!@#$%^~_", text[at]) >= 0 || strings.IndexByte("-+=/.", text[at]) >= 0 && wordAt(text, at+1))
+}
+
+// another says whether a shell would join what's in quotes at at to the value
+// that has just closed: 'a'"b", 'a'\”b'. mark and inner are open round both.
+func another(text string, at int, mark, inner string) bool {
+	if at+1 >= len(text) || mark != "" && shuts(text, at, mark) || inner != "" && shuts(text, at, inner) {
+		return false
+	}
+	if text[at] == '\\' && mark != `"` || strings.HasPrefix(text[at:], `\\'`) {
+		at++
+	}
+	return (text[at] == '\'' || text[at] == '"') && at+1 < len(text) && strings.IndexByte(" \t\r\n,;:)}]", text[at+1]) < 0
+}
+
+// joined is where a value that a shell joins ends, at being right after the
+// first quote in it that closed.
+func joined(text string, at int, mark, inner string) int {
+	from, closed := at, true
+	for at < len(text) {
+		c := text[at]
+		switch {
+		case mark != "" && shuts(text, at, mark), inner != "" && shuts(text, at, inner), strings.IndexByte(" \t\r\n", c) >= 0:
+			return trimEnd(text, from, at)
+		case closed && !goesOn(text, at) && !another(text, at, mark, inner):
+			return at
+		case mark == "" && jsonGoesOn(text, at):
+			return at
+		case strings.HasPrefix(text[at:], `\\'`):
+			at, closed = at+3, false
+		case c == '\\' && at+1 < len(text) && text[at+1] != '\n':
+			at, closed = at+2, false
+		case c == '\'' || c == '"':
+			n := closes(text, at+1, string(c))
+			if n < 0 {
+				return scan(text, at, mark, inner, toSpace)
+			}
+			at, closed = n+1, true
+		default:
+			at, closed = at+1, false
+		}
+	}
+	return len(text)
 }
 
 // scan is where the value at at ends, inside the quotes mark and inner.
@@ -172,13 +228,13 @@ func scan(text string, at int, mark, inner string, how extent) int {
 			continue
 		}
 		switch {
-		case mark == "" && jsonGoesOn(text, end):
+		case mark == "" && how != toEnd && jsonGoesOn(text, end):
 			return end
 		case (c == ' ' || c == '\t') && how.spaced():
 			return trimEnd(text, at, end)
 		case c == '.' && how == toSentence && end > at && end+1 < len(text) && text[end+1] == ' ':
 			return end
-		case how != toLine && how != toArgument && end > at && strings.IndexByte("&;,", c) >= 0 && anotherOne().MatchString(text[end:min(end+80, len(text))]):
+		case (how == toSpace || how == toSentence) && end > at && strings.IndexByte("&;,", c) >= 0 && anotherOne().MatchString(text[end:min(end+80, len(text))]):
 			return end
 		}
 	}
@@ -248,7 +304,11 @@ func held(text string, at int) (start, end int, ok bool) {
 
 // already says whether what's at at has been taken out, all of it.
 func already(text string, at int) bool {
-	return strings.HasPrefix(text[at:], redacted) && !wordAt(text, at+len(redacted))
+	if !strings.HasPrefix(text[at:], redacted) {
+		return false
+	}
+	at += len(redacted)
+	return !wordAt(text, at) && !(at < len(text) && strings.IndexByte("-+=/_@#$%^~", text[at]) >= 0 && wordAt(text, at+1))
 }
 
 // gone is what's put in place of value. It has as many lines as value had, as
@@ -357,6 +417,53 @@ func below(text string, at int) (start, end int, ok bool) {
 	return at, end, len(strings.Fields(line)) <= 8 || strongly(line)
 }
 
+// bracketed says whether what starts at at is in [] or {} or a list.
+func bracketed(text string, at int) bool {
+	before := strings.TrimRight(text[max(0, at-20):at], " \t")
+	return before != "" && strings.IndexByte("[{-*+", before[len(before)-1]) >= 0
+}
+
+// listMark is what's before an item of a list.
+var listMark = onUse(`^[-*+][ \t]+`)
+
+// listed is the items of a list, at being where the first one's text starts. Of
+// a list that's in sentences, only a first one that looks like a password is.
+func listed(text string, at int) (start, end int) {
+	if _, to, ok := held(text, at); ok {
+		end = lineEnd(text, to)
+	} else if end = lineEnd(text, at); len(strings.Fields(text[at:end])) > 2 {
+		item := text[at:end]
+		if !loosely(item) {
+			return at, at
+		}
+		return at, end
+	}
+	for next := end; next < len(text); {
+		if text[next] == '\r' {
+			next++
+		}
+		next++
+		if next > len(text) {
+			break
+		}
+		line := text[next:lineEnd(text, next)]
+		item := strings.TrimLeft(line, " \t")
+		mark := listMark().FindString(item)
+		if mark == "" {
+			break
+		}
+		if _, to, ok := held(text, next+len(line)-len(item)+len(mark)); ok {
+			next = lineEnd(text, to)
+		} else if len(strings.Fields(item)) <= 3 {
+			next += len(line)
+		} else {
+			break
+		}
+		end = next
+	}
+	return at, end
+}
+
 // indented is the lines from at that are indented, or empty, which is a YAML
 // block's text.
 func indented(text string, at int) (start, end int) {
@@ -443,11 +550,7 @@ var shortFlag = onUse(`^-[A-Za-z]$`)
 
 // redactAt takes out the value that starts where each match of re ends, when
 // gives says so of it.
-func redactAt(text string, re *regexp.Regexp, how extent, gives func(value string, quoted bool) bool) string {
-	if !re.MatchString(text) {
-		return text
-	}
-	var out strings.Builder
+func redactAt(text string, re *regexp.Regexp, how extent, gives func(value string, quoted bool) bool) (cuts []span) {
 	from, in := 0, &quotes{text: text}
 	for _, m := range re.FindAllStringIndex(text, -1) {
 		if m[1] < from || m[1] >= len(text) {
@@ -458,15 +561,27 @@ func redactAt(text string, re *regexp.Regexp, how extent, gives func(value strin
 		if mark, since := in.nearest(); mark != "" && shortFlag().MatchString(text[since:m[1]]) {
 			how = toLine // "-px y"
 		}
-		start, end, ok := firstLook(text, m[1], func(text string) (int, int) { return value(text, m[1], in, how) },
+		start, end, ok := firstLook(text, m[1], func(text string) (int, int) {
+			if how == toLine && strings.Contains(text[m[0]:m[1]], "\n") {
+				if mark := listMark().FindString(text[m[1]:]); mark != "" {
+					if start, end := listed(text, m[1]+len(mark)); start < end {
+						return start, end
+					}
+				}
+			}
+			if how == toLine {
+				if start, end, ok := held(text, m[1]); ok {
+					return start, end
+				}
+			}
+			return value(text, m[1], in, how)
+		},
 			func(start, end int) bool { return !already(text, start) && gives(text[start:end], start > m[1]) })
 		if !ok {
 			continue
 		}
-		out.WriteString(text[from:start])
-		out.WriteString(gone(text[start:end]))
+		cuts = append(cuts, span{start, end, gone(text[start:end])})
 		from = end
 	}
-	out.WriteString(text[from:])
-	return out.String()
+	return cuts
 }

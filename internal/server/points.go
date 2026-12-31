@@ -23,6 +23,10 @@ const (
 	pointStart     = 100 // characters of a point in the tab list
 	pointSaid      = 400 // characters kept of what a session says of one
 	pointNoted     = 30  // characters of a point said again to the session
+
+	// A longer message isn't split. The hook waits a second for the answer, and
+	// taking the secrets out of a very long one could take more than that.
+	pointsRead = 32 << 10
 )
 
 // points takes a hook event from tab's Claude. For a message with several
@@ -44,7 +48,11 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		}
 		now := s.clock()
 		s.userPrompted(tab, now)
-		list, ok := points.Split(e.Prompt)
+		var list points.List
+		ok := len(e.Prompt) <= pointsRead
+		if ok {
+			list, ok = points.Split(e.Prompt)
+		}
 		if !ok {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })
 			return ""

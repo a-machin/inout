@@ -3,6 +3,7 @@ package record
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -58,27 +59,31 @@ func hasSecret(name, value string, literal bool) bool {
 // weakName is a name that can be many things, so it's what it's given that says:
 // pass: 12 of 12, pin: the tab, login: sam / x.
 var (
-	weakName = onUse(`(?i)^(?:pass|pw|login|log[_-]in|auth)$|(?:^|[_-])creds?$|credential|api[ _-]?key|tokens?|private[_-]?key|[_-]pat$`)
+	weakName = onUse(`(?i)^(?:pass|pw|log[_-]?(?:in|on)|sign[_-]?(?:in|on)|auth|bearer)$|(?:^|[_-])creds?$|credential|api[ _-]?key|tokens?|private[_-]?key|[_-]pat$`)
 	// These are said of much else: login: fixed in build42.
-	loginName = onUse(`(?i)^(?:log[_-]?in|auth)$`)
+	loginName = onUse(`(?i)^(?:log[_-]?(?:in|on)|sign[_-]?(?:in|on)|auth|bearer)$`)
 	// These only count when they're given one: --auth x, key=x.
-	givenName = onUse(`(?i)^(?:auth|key|pat)$`)
+	givenName = onUse(`(?i)^(?:auth|authorization|key|pat)$`)
 	pinName   = onUse(`^(?i:pin|pin[ _-]?code|otp|2fa)$`)
 	numberIn  = onUse(`^-?[0-9.]+(?:[;)}\]]|,?\s*$|,\S)`)
 	pinValue  = onUse(`^[0-9]{4,8}\b`)
 )
 
-func weakGives(name, value string, given bool) bool {
+// inBrackets is that value is what's in [] or {}, so it's no sentence.
+func weakGives(name, value string, given, inBrackets bool) bool {
 	value = strings.TrimLeft(value, "[{ \t\r\n")
+	if inBrackets && (weakName().MatchString(name) || pinName().MatchString(name)) {
+		return slices.ContainsFunc(strings.Fields(value[:min(len(value), weakLine)]), loosely)
+	}
 	switch {
 	case given && givenName().MatchString(name):
 		return loosely(value)
 	case pinName().MatchString(name):
-		return pinValue().MatchString(value) || strongly(value)
+		return pinValue().MatchString(value) || strongly(value) || len(strings.Fields(value)) <= 2 && loosely(value)
 	case !weakName().MatchString(name), numberIn().MatchString(value):
 		return false
 	case loginName().MatchString(name):
-		return strongly(value) || len(strings.Fields(value)) == 1 && loosely(value)
+		return strongly(value) || len(strings.Fields(value)) <= 2 && loosely(value)
 	}
 	return loosely(value)
 }
@@ -141,13 +146,22 @@ var (
 	// And what says there's none, or what kind it is.
 	placeholder = onUse(`^(?:[.…*]+|\{\{[^{}\n]*\}\}|(?i:null|nil|none|true|false|undefined|string|number|int|boolean|bool|required|optional)[}\])]*)$`)
 	anotherFlag = onUse(`^-(?:-[a-z]|[A-Za-z]+(?:[\s"']|$))`)
-	flagName    = onUse(`--([A-Za-z0-9_-]+)(?:\\*["'],?)?[\t\n\v\f\r ]+`)
+	flagName    = onUse(`--([A-Za-z0-9_-]+)(?:\\*["'],[\t\n\v\f\r ]*|(?:\\*["'])?[\t\n\v\f\r ]+)`)
 	// A flag that only sounds like one: --ask-pass, --no-db-pass.
 	plainFlag = onUse(`^(?:no|ask)-|-ask-`)
 	// What's after an empty value: password = "", nil.
 	givenNothing = onUse(`^(?:&&|\|\||[;|&])(?:[ \t]|$)`)
 	keyEnds      = onUse(`^\\*"[ \t]*:[ \t]*\\*"`)
-	afterEmpty   = " \t\r\n,;)}]&|>"
+	afterEmpty   = " \t\r\n,;)}]&|>:/"
+	// The next setting, after one that's given nothing: Secret=;Server=db, or
+	// DB_PASS= and a line that sets another.
+	nextOnLine = onUse(`^[;&][ \t]*[A-Za-z_]+(?: [A-Za-z]+)?=[^=]`)
+	nextBelow  = onUse(`^(?:export[ \t]+)?(?:[A-Za-z_][A-Za-z0-9_.-]*[ \t]+=[ \t]|[A-Z][A-Z0-9_]*=[^=]|[a-z][a-z_.-]*=[^=])`)
+	// "password": {"type": "string"} says what kind it is.
+	aSchema     = onUse(`^\{\s*["']?(?:type|\$ref)["']?\s*:\s*["']?(?:string|object|number|integer|boolean|array|password|text|#)`)
+	schemaGives = onUse(`(?i)default|example|const|enum|value`)
+	inAngles    = onUse(`^<([A-Za-z _-]+)>(?:[^A-Za-z0-9]|$)`)
+	secondWord  = onUse(`^["'][ \t]+["']`)
 )
 
 func isPlaceholder(value string) bool {
@@ -161,8 +175,7 @@ func isPlaceholder(value string) bool {
 // redactValues redacts the values of secret names, and of `--name value` for a
 // secret name. Only the name and separator are stepped over, so a name inside an
 // unrelated value (a URL's ?token=) is still seen.
-func redactValues(text string) string {
-	var out strings.Builder
+func redactValues(text string) (cuts []span) {
 	from, in := 0, &quotes{text: text}
 	for {
 		m := nameAndSeparator().FindStringSubmatchIndex(text[from:])
@@ -172,7 +185,6 @@ func redactValues(text string) string {
 		at := from + m[2]
 		name, separator, end := text[at:from+m[3]], text[from+m[3]:from+m[1]], from+m[1]
 		name = strings.TrimLeft(name, "-") // --key=x
-		out.WriteString(text[from:end])
 		from = end
 		// The name first: a value can run to the end of the text, so measuring one
 		// after every name in "key=key=key=..." reads the rest again each time.
@@ -202,24 +214,21 @@ func redactValues(text string) string {
 			case sure:
 				return hasSecret(name, it, literal)
 			}
-			return weakGives(name, it, given || start > from && !strings.EqualFold(name, "key"))
+			return weakGives(name, it, given || start > from && !strings.EqualFold(name, "key"), bracketed(text, start))
 		})
 		if ok {
-			out.WriteString(text[from:start])
-			out.WriteString(gone(text[start:stop]))
+			cuts = append(cuts, span{start, stop, gone(text[start:stop])})
 			from = stop
 			// A key in JSON with the name in the middle of it: "password: abc token": "x".
 			if next := keyEnds().FindString(text[from:]); next != "" && in.mark == `"` {
 				if start, stop := value(text, from+len(next), &quotes{text: text}, toSpace); start < stop {
-					out.WriteString(text[from:start])
-					out.WriteString(gone(text[start:stop]))
+					cuts = append(cuts, span{start, stop, gone(text[start:stop])})
 					from = stop
 				}
 			}
 		}
 	}
-	out.WriteString(text[from:])
-	return redactFlags(out.String())
+	return cuts
 }
 
 // emptyAt says whether "" or ” is all that's given at at.
@@ -237,7 +246,17 @@ func valueOf(text string, at int, name, separator string, named, in *quotes) (st
 	if nothing := givenNothing().FindString(text[at:min(at+8, len(text))]); nothing != "" && strings.TrimRight(separator, " \t\n") != separator {
 		return at, at // DB_PASS= && run
 	}
+	if m := inAngles().FindStringSubmatch(text[at:min(at+60, len(text))]); m != nil && standsFor().MatchString(m[1]) {
+		return at, at // <your token>
+	}
+	under := strings.Contains(separator, "\n")
+	if line := text[at:min(at+100, len(text))]; under && nextBelow().MatchString(line) || !under && separator == strings.TrimRight(separator, " \t") && nextOnLine().MatchString(line) {
+		return at, at
+	}
 	if start, end, ok := held(text, at); ok {
+		if aSchema().MatchString(text[at:min(at+100, len(text))]) && !schemaGives().MatchString(text[start:end]) {
+			return at, at
+		}
 		return start, end
 	}
 	if strings.Contains(separator, ":") {
@@ -247,7 +266,6 @@ func valueOf(text string, at int, name, separator string, named, in *quotes) (st
 			}
 		}
 	}
-	under := strings.Contains(separator, "\n")
 	// The same line break as JSON writes it.
 	for in.mark == `"` && at+1 < len(text) && text[at] == '\\' && (text[at+1] == 'n' || text[at+1] == 'r') {
 		at += 2
@@ -258,18 +276,36 @@ func valueOf(text string, at int, name, separator string, named, in *quotes) (st
 		how = toLine // '--password=a b'
 	case strings.Contains(separator, ":") && !strings.Contains(separator, "=") && passwordName().MatchString(name):
 		how = toSentence
+	case strings.HasPrefix(named.text[named.at:], "--") && !strings.Contains(separator, ":"):
+		how = toArgument
+	}
+	if mark := listMark().FindString(text[at:min(at+20, len(text))]); under && mark != "" {
+		return listed(text, at+len(mark))
 	}
 	if under && opens().FindString(text[at:min(at+8, len(text))]) != `"` {
-		if start, end, ok := below(text, at); !ok || how == toSentence || strings.HasPrefix(text[at:], "```") {
+		switch start, end, ok := below(text, at); {
+		case !ok:
+			return at, at
+		case how == toSentence || strings.HasPrefix(text[at:], "```"):
 			return start, end
 		}
 	}
-	return value(text, at, in, how)
+	start, end = value(text, at, in, how)
+	// Who and the password, one after the other: Credentials: "sam" "x".
+	for start == at+1 && in.mark == "" && strings.Contains(separator, ":") && secondWord().MatchString(text[end:min(end+20, len(text))]) {
+		next := end + len(secondWord().FindString(text[end:min(end+20, len(text))]))
+		n := closes(text, next, text[next-1:next])
+		if n < 0 || n > lineEnd(text, at) {
+			break
+		}
+		end = n
+	}
+	return start, end
 }
 
 // wholeOfIt says whether the quotes a value is in opened right before its name:
 // '--password=a b'. A text in JSON is more often a whole command, so there only a
-// flag's is: {"command": "DB_PASS=x make"}.
+// flag's is: {"command": "DB_PASS=x make"}. So is what bash -c is given.
 func wholeOfIt(named, in *quotes) bool {
 	mark, since := named.nearest()
 	now, still := in.nearest()
@@ -277,21 +313,20 @@ func wholeOfIt(named, in *quotes) bool {
 		return false
 	}
 	before := strings.TrimRight(named.text[:since-len(mark)], " \t")
-	return since < named.at || !strings.HasSuffix(before, `":`)
+	return named.text[since] == '-' || !strings.HasSuffix(before, `":`) && !strings.HasSuffix(before, " -c")
 }
 
 // redactFlags redacts what follows `--name ` for a secret name, also as a list
 // of arguments has them: "--password", "x". As above, only the name is stepped
 // over: --command "run --token abc".
-func redactFlags(text string) string {
-	var out strings.Builder
+func redactFlags(text string) (cuts []span) {
 	from, in := 0, &quotes{text: text}
 	for _, m := range flagName().FindAllStringSubmatchIndex(text, -1) {
 		name, at := text[m[2]:m[3]], m[1]
-		if m[0] < from || at >= len(text) || anotherFlag().MatchString(text[at:min(at+60, len(text))]) {
+		if m[0] < from || at >= len(text) || already(text, at) || anotherFlag().MatchString(text[at:min(at+60, len(text))]) {
 			continue
 		}
-		if !secretName(name) && !strings.EqualFold(name, "pass") && !weakName().MatchString(name) && !givenName().MatchString(name) && (plainFlag().MatchString(name) || !hasSecret(strings.ReplaceAll(name, "-", "_"), "", false)) {
+		if !secretName(name) && !strings.EqualFold(name, "pass") && !weakName().MatchString(name) && !givenName().MatchString(name) && !pinName().MatchString(name) && (plainFlag().MatchString(name) || !hasSecret(strings.ReplaceAll(name, "-", "_"), "", false)) {
 			continue
 		}
 		in.to(m[0])
@@ -304,17 +339,15 @@ func redactFlags(text string) string {
 		start, end, ok := firstLook(text, at, look, func(start, end int) bool {
 			given, literal := text[start:end], start > at && strings.HasSuffix(text[at:start], "'")
 			return !already(text, start) && !isPlaceholder(given) && !anotherFlag().MatchString(given) &&
-				(strings.EqualFold(name, "pass") || hasSecret(strings.ReplaceAll(name, "-", "_"), given, literal) || weakGives(name, given, true))
+				(strings.EqualFold(name, "pass") || hasSecret(strings.ReplaceAll(name, "-", "_"), given, literal) || weakGives(name, given, true, bracketed(text, start)))
 		})
 		if !ok {
 			continue
 		}
-		out.WriteString(text[from:start])
-		out.WriteString(gone(text[start:end]))
+		cuts = append(cuts, span{start, end, gone(text[start:end])})
 		from = end
 	}
-	out.WriteString(text[from:])
-	return out.String()
+	return cuts
 }
 
 // replaceSubmatch is regexp's ReplaceAllStringFunc with the submatches, where
@@ -385,7 +418,7 @@ var (
 	privateKey    = onUse(`(?s)-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END[A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
 	privateKeyCut = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----\s*(?:[A-Za-z-]+: [^\n\\]{0,200}(?:\n|\\n))*[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
 	authorization = onUse(`[Aa]uthorization[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*`)
-	cookie        = onUse(`\b(?:[Ss]et-)?[Cc]ookie: ?[^\n"'= ]+=`)
+	cookie        = onUse(`\b(?:[Ss]et-)?[Cc]ookie(?:\\*["'])?: ?(?:\\*["'])?[^\n"'= \\]+=`)
 	bearer        = onUse(`([Bb]earer[\t\n\v\f\r ]+)([A-Za-z0-9\-._~+/]+=*)`)
 	// \n in a tool's JSON input is no part of the word after it.
 	alnumRun = onUse(`\\[nrtbf]|\\u[0-9a-fA-F]{4}|[A-Za-z0-9]+`)
@@ -395,7 +428,7 @@ var (
 	// postgres://sam:secret@db. A web link's is redactURL's.
 	login = onUse(`(://[^/\s:@"'<>]*:)([^/\s"'<>][^/\s"'<>]*|[^/\s"'<>0-9][^\s"'<>]*)@`)
 	// A hex string is a commit or a checksum unless it's called a key.
-	hexKey = onUse("(?i)(\\b(?:key|token|secret|password|passphrase)[\\s:=`\"'*]+(?:is\\s+)?[`\"'*]*)[0-9a-f]{32,}\\b")
+	hexKey = onUse("(?i)(\\b(?:key|token|secret|password|passphrase)[\\s:=`\"'*]+(?:is\\s+)?[`\"'*]*)[0-9a-f]{32,}[A-Za-z0-9_-]*")
 )
 
 // inPrograms are passwords given to programs that have their own way to take
@@ -411,10 +444,11 @@ var inPrograms = []func() *regexp.Regexp{
 
 var (
 	// Any that's told who signs in: docker login -u sam -p x. A port isn't one.
-	signsIn   = onUse(`[ \t](?:-u|--user|--username|login)[ =][^\n|;&]*?[ \t]-p[ \t]+`)
+	signsIn   = onUse(`[ \t](?:-u|--user|--username|login)(?:[ =][^\n|;&]*?)?[ \t]-p[ \t]+`)
 	sqlSmall  = onUse(`(?i:\bidentified by|\bwith (?:encrypted )?password|\bset password =) `)
 	portValue = onUse(`^[0-9]{1,5}(?::|$)`)
-	curlLogin = onUse(`\bcurl\b(?:[^\n|;&]|\\\n)*?\s(?:-u|--user|-U|--proxy-user)[ =]*`)
+	// The parts of a curl command: itself, a flag that signs in, and its end.
+	curlPart = onUse(`\bcurl\b|[\s"'](-[uU](?:\\*["'],[ \t]*|[ \t=]*)|--(?:proxy-)?user(?:\\*["'],[ \t]*|[ \t=]+))|\\\n|[\n|;&]`)
 	// What's in a tag that's called one, and in the value of a setting that is, as
 	// XML, Kubernetes and others write it: "name": "DB_PASSWORD", "value": "x".
 	inTag      = onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+(</)`)
@@ -427,12 +461,24 @@ func inProgram(value string, quoted bool) bool {
 	return !isVariable(value) && value[0] != '-' && value[0] != ':' && (quoted || value[0] != '<')
 }
 
-// redactCurl takes out what's after the name in curl -u sam:x.
-func redactCurl(text string) string {
-	var out strings.Builder
-	from, in := 0, &quotes{text: text}
-	for _, m := range curlLogin().FindAllStringIndex(text, -1) {
-		if m[1] < from || m[1] >= len(text) {
+// redactCurl takes out what's after the name in curl -u sam:x, for each such
+// flag of the command.
+func redactCurl(text string) (cuts []span) {
+	from, curl, in := 0, -1, &quotes{text: text}
+	for _, m := range curlPart().FindAllStringSubmatchIndex(text, -1) {
+		in.to(m[0])
+		switch part := text[m[0]:m[1]]; {
+		case part == "curl":
+			curl = m[0]
+			continue
+		case part == "\\\n":
+			continue
+		case m[2] < 0: // the command ends, unless it's in an argument: -d 'a;b'
+			if mark, since := in.nearest(); mark == "" || since < curl {
+				curl = -1
+			}
+			continue
+		case curl < 0, m[1] < from, m[1] >= len(text):
 			continue
 		}
 		in.to(m[1])
@@ -441,20 +487,17 @@ func redactCurl(text string) string {
 			p := password(start, end)
 			return p != "" && !isVariable(p) && !already(text, end-len(p))
 		})
-		if !ok {
-			continue
+		if ok {
+			p := password(start, end)
+			cuts = append(cuts, span{end - len(p), end, gone(p)})
+			from = end
 		}
-		out.WriteString(text[from : end-len(password(start, end))])
-		out.WriteString(redacted)
-		from = end
 	}
-	out.WriteString(text[from:])
-	return out.String()
+	return cuts
 }
 
 // redactNamed takes out the value beside a name that's a secret's.
-func redactNamed(text string) string {
-	var out strings.Builder
+func redactNamed(text string) (cuts []span) {
 	from, in := 0, &quotes{text: text}
 	for _, m := range namedValue().FindAllStringSubmatchIndex(text, -1) {
 		if m[1] < from || m[1] >= len(text) || emptyAt(text, m[1]) || !hasSecret(text[m[2]:m[3]], "", false) {
@@ -467,12 +510,10 @@ func redactNamed(text string) string {
 		if !ok {
 			continue
 		}
-		out.WriteString(text[from:start])
-		out.WriteString(gone(text[start:end]))
+		cuts = append(cuts, span{start, end, gone(text[start:end])})
 		from = end
 	}
-	out.WriteString(text[from:])
-	return out.String()
+	return cuts
 }
 
 // beforeKey is what can be before a key: nothing, a line break or the like as
@@ -504,14 +545,37 @@ var skKey = onUse(`(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9_-])([srp]k[_-][A-Z
 
 // redactKeys redacts the keys in text that are known by how they start.
 func redactKeys(text string) string {
-	for _, key := range keyStarts {
-		text = key().ReplaceAllString(text, "${1}"+redacted)
-	}
-	return replaceSubmatch(skKey(), text, func(m []string) (string, bool) {
-		start := len(m[2]) < 16 && strings.HasSuffix(m[2], "-") // only how one starts: sk-ant-api03-
-		return m[1] + redacted, !start && strings.ContainsAny(m[2], "0123456789")
-	})
+	w := workingOn(text)
+	w.takeStarts()
+	return w.text
 }
+
+func (w *working) takeStarts() {
+	for _, key := range keyStarts {
+		w.take(matches(key(), w.text, afterFirst))
+	}
+	w.take(matches(skKey(), w.text, func(m []int) (from, to int, ok bool) {
+		key := w.text[m[4]:m[5]]
+		start := len(key) < 16 && strings.HasSuffix(key, "-") // only how one starts: sk-ant-api03-
+		return m[4], m[5], !start && strings.ContainsAny(key, "0123456789")
+	}))
+}
+
+// takeKeys takes out what's a key by itself, whatever is said of it.
+func (w *working) takeKeys() {
+	w.take(matches(alnumRun(), w.text, func(m []int) (from, to int, ok bool) {
+		return m[0], m[1], m[1]-m[0] == 20 && awsKeyID().MatchString(w.text[m[0]:m[1]])
+	}))
+	// A JWT is whole here, and a long random string before its start is looked
+	// at, as each has characters in it the next would stop at.
+	w.take(matches(jwt(), w.text, afterFirst))
+	w.take(matches(keyRun(), w.text, func(m []int) (from, to int, ok bool) {
+		return m[0], m[1], looksRandom(w.text[m[0]:m[1]])
+	}))
+	w.takeStarts()
+}
+
+func longBearer(m []int) (from, to int, ok bool) { return m[4], m[5], m[5]-m[4] >= 8 }
 
 // Redact replaces anything that looks like a secret with [redacted]: private keys,
 // authorisation headers and bearer tokens, password, secret, token and API key
@@ -519,55 +583,17 @@ func redactKeys(text string) string {
 // how they start, and long random strings. Links are set aside before the rest and
 // put back after, whole but for what redactURL takes out. It goes by patterns, so
 // it can miss one: nothing should count on it to make a text safe to publish.
+//
+// Two checks look for them in the same text, and what either finds goes: the one
+// InOut had first (first.go), so that nothing it hid is ever shown, and this one,
+// which knows more ways to write one and where it ends.
 func Redact(text string) string {
 	var urls []string
 	text = link().ReplaceAllStringFunc(text, func(url string) string {
 		urls = append(urls, redactURL(url))
 		return "\x01" + strconv.Itoa(len(urls)) + "\x02"
 	})
-	text = privateKey().ReplaceAllLiteralString(text, redacted)
-	// One cut off before its end.
-	text = privateKeyCut().ReplaceAllLiteralString(text, redacted)
-	always := func(string, bool) bool { return true }
-	text = redactAt(text, authorization(), toLine, always)
-	text = redactAt(text, cookie(), toLine, always)
-	text = replaceSubmatch(bearer(), text, func(m []string) (string, bool) {
-		if len(m[2]) >= 8 {
-			return m[1] + redacted, true
-		}
-		return "", false
-	})
-	text = replaceSubmatch(login(), text, func(m []string) (string, bool) {
-		return m[1] + redacted + "@", !isVariable(m[2])
-	})
-	for _, password := range inPrograms {
-		text = redactAt(text, password(), toSpace, inProgram)
-	}
-	text = redactAt(text, signsIn(), toSpace, func(value string, quoted bool) bool {
-		return inProgram(value, quoted) && !portValue().MatchString(value)
-	})
-	// The same in small letters is also how people write.
-	text = redactAt(text, sqlSmall(), toSpace, func(value string, quoted bool) bool { return quoted || loosely(value) })
-	text = redactNamed(redactCurl(text))
-	text = inTag().ReplaceAllString(text, "${1}"+redacted+"${2}")
-	text = hexKey().ReplaceAllString(text, "${1}"+redacted)
-	text = redactSaid(redactValues(redactBelow(text)))
-	text = alnumRun().ReplaceAllStringFunc(text, func(run string) string {
-		if len(run) == 20 && awsKeyID().MatchString(run) {
-			return redacted
-		}
-		return run
-	})
-	// A JWT is whole here, and a long random string before its start is looked
-	// at, as each has characters in it the next would stop at.
-	text = jwt().ReplaceAllString(text, "${1}"+redacted)
-	text = keyRun().ReplaceAllStringFunc(text, func(run string) string {
-		if looksRandom(run) {
-			return redacted
-		}
-		return run
-	})
-	text = redactKeys(text)
+	text = takeBoth(text, firstRedact(text).taken(len(text)), redact(text).taken(len(text)))
 	return linkHeld().ReplaceAllStringFunc(text, func(held string) string {
 		n, _ := strconv.Atoi(held[1 : len(held)-1])
 		if n < 1 || n > len(urls) {
@@ -575,4 +601,38 @@ func Redact(text string) string {
 		}
 		return urls[n-1]
 	})
+}
+
+// redact is what the newer check leaves of text, whose links are set aside.
+func redact(text string) *working {
+	w := workingOn(text)
+	w.take(matches(privateKey(), w.text, whole))
+	// One cut off before its end.
+	w.take(matches(privateKeyCut(), w.text, whole))
+	always := func(string, bool) bool { return true }
+	w.take(redactAt(w.text, authorization(), toLine, always))
+	w.take(redactAt(w.text, cookie(), toEnd, always))
+	w.take(matches(bearer(), w.text, longBearer))
+	w.take(matches(login(), w.text, func(m []int) (from, to int, ok bool) {
+		return m[4], m[5], !isVariable(w.text[m[4]:m[5]])
+	}))
+	for _, password := range inPrograms {
+		w.take(redactAt(w.text, password(), toSpace, inProgram))
+	}
+	w.take(redactAt(w.text, signsIn(), toSpace, func(value string, quoted bool) bool {
+		return inProgram(value, quoted) && !portValue().MatchString(value)
+	}))
+	// The same in small letters is also how people write.
+	w.take(redactAt(w.text, sqlSmall(), toSpace, func(value string, quoted bool) bool { return quoted || loosely(value) }))
+	w.take(redactCurl(w.text))
+	w.take(redactNamed(w.text))
+	w.take(matches(inTag(), w.text, func(m []int) (from, to int, ok bool) { return m[3], m[4], true }))
+	w.take(matches(hexKey(), w.text, afterFirst))
+	w.take(redactBelow(w.text))
+	w.take(redactValues(w.text))
+	w.take(redactFlags(w.text))
+	w.takeSaid()
+	w.take(redactTables(w.text))
+	w.takeKeys()
+	return w
 }

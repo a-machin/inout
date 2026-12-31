@@ -49,6 +49,18 @@ func statesOf(l protocol.PointList) string {
 	return strings.Join(out, " ")
 }
 
+// Taking the secrets out of a long one could take longer than the hook waits.
+func TestPointsLeaveAVeryLongMessageAlone(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	if note := hook(hisPrompt(threeThings + "\n\n" + strings.Repeat("and more of the log\n", pointsRead/20+1))); note != "" || len(lists()) != 0 {
+		t.Errorf("%q, %d lists", note, len(lists()))
+	}
+	long := strings.Replace(threeThings, "\n", " "+strings.Repeat("a word ", 1000)+"\n", 1)
+	if note := hook(hisPrompt(long)); note == "" || len(lists()) != 1 {
+		t.Errorf("one of %d characters: %q, %d lists", len(long), note, len(lists()))
+	}
+}
+
 func TestPointsAreTickedOffByTheReply(t *testing.T) {
 	_, hook, lists := pointsTab(t, false)
 	note := hook(hisPrompt(threeThings))

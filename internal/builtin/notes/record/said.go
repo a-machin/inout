@@ -103,36 +103,33 @@ func anyGives(words string, quoted bool) bool {
 		})
 }
 
-// redactSaid redacts the secrets text gives in a sentence or a table.
-func redactSaid(text string) string {
-	text = redactBeside(text, saidIs(), func(word string, quoted, last bool) bool {
+// takeSaid takes out the secrets given in a sentence.
+func (w *working) takeSaid() {
+	w.take(redactBeside(w.text, saidIs(), func(word string, quoted, last bool) bool {
 		if quoted {
 			return anyGives(word, true) || strongly(word)
 		}
 		return givesIt(word, last)
-	})
+	}))
 	// Nothing here says it's the secret and not a word about one, so it has to
 	// look like one.
 	looks := func(word string, quoted, last bool) bool {
 		return len(strings.Fields(word)) <= 4 && loosely(word)
 	}
-	text = redactBeside(text, saidBeside(), func(word string, quoted, last bool) bool {
+	w.take(redactBeside(w.text, saidBeside(), func(word string, quoted, last bool) bool {
 		return looks(word, quoted, last) && !(aLibrary().MatchString(word) && !last)
-	})
-	for _, re := range []func() *regexp.Regexp{saidLater, saidBefore} {
-		text = redactBeside(text, re(), looks)
-	}
-	text = redactBeside(text, saidShort(), func(word string, quoted, last bool) bool {
+	}))
+	w.take(redactBeside(w.text, saidLater(), looks))
+	w.take(redactBeside(w.text, saidBefore(), looks))
+	w.take(redactBeside(w.text, saidShort(), func(word string, quoted, last bool) bool {
 		return len(strings.Fields(word)) <= 4 && strongly(word)
-	})
-	return redactTables(text)
+	}))
 }
 
 // redactBeside redacts the second group of each match of re, or all that's in the
 // quotes that are its first, when gives says it's a secret. last is that a
 // sentence ends with it.
-func redactBeside(text string, re *regexp.Regexp, gives func(word string, quoted, last bool) bool) string {
-	var out strings.Builder
+func redactBeside(text string, re *regexp.Regexp, gives func(word string, quoted, last bool) bool) (cuts []span) {
 	from := 0
 	for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
 		start := m[4]
@@ -157,65 +154,68 @@ func redactBeside(text string, re *regexp.Regexp, gives func(word string, quoted
 		if word == "" || word[0] == '\x01' || already(text, start) || !gives(word, quote != "", last) { // a link set aside is no password
 			continue
 		}
-		out.WriteString(text[from:start])
-		out.WriteString(redacted)
 		from = start + len(word)
+		cuts = append(cuts, span{start, from, redacted})
 	}
-	out.WriteString(text[from:])
-	return out.String()
+	return cuts
 }
 
 // redactBelow redacts what looks like a secret under a line that names one: the
 // next line that isn't empty, and the rest of the list when it's in one.
-func redactBelow(text string) string {
+func redactBelow(text string) (cuts []span) {
 	if !strings.Contains(text, "\n") {
-		return text
+		return nil
 	}
-	lines := strings.SplitAfter(text, "\n")
+	lines, at := strings.SplitAfter(text, "\n"), 0
 	for n := 0; n < len(lines); n++ {
-		if !saidAbove().MatchString(strings.TrimRight(lines[n], "\n")) {
+		above := saidAbove().MatchString(strings.TrimRight(lines[n], "\n"))
+		at += len(lines[n])
+		if !above {
 			continue
 		}
 		for n++; n < len(lines) && strings.TrimSpace(lines[n]) == ""; n++ {
+			at += len(lines[n])
 		}
 		for ; n < len(lines); n++ {
 			line := strings.TrimRight(lines[n], "\r\n")
 			mark := listItem().FindString(line)
-			list := mark != ""
 			said := strings.Trim(line[len(mark):], " \t`*\"'")
-			if _, after, ok := strings.Cut(said, ": "); ok && list {
+			if _, after, ok := strings.Cut(said, ": "); ok && mark != "" {
 				said = strings.TrimLeft(after, " \t`*\"'") // - live: x
 			}
 			switch {
 			case said == "" || strings.Contains(said, redacted) || !loosely(said):
 			case len(strings.Fields(said)) <= 4:
-				lines[n] = strings.Replace(lines[n], said, redacted, 1)
-			case list:
-				lines[n] = aWord().ReplaceAllStringFunc(lines[n], func(w string) string {
-					if loosely(w) {
-						return redacted
+				start := at + strings.Index(line, said)
+				cuts = append(cuts, span{start, start + len(said), redacted})
+			case mark != "":
+				for _, w := range aWord().FindAllStringIndex(line, -1) {
+					if loosely(line[w[0]:w[1]]) {
+						cuts = append(cuts, span{at + w[0], at + w[1], redacted})
 					}
-					return w
-				})
+				}
 			}
-			if !list {
+			if mark == "" {
 				break
 			}
+			at += len(lines[n])
 		}
 		n-- // it may name one too
 	}
-	return strings.Join(lines, "")
+	return cuts
 }
 
 // redactTables redacts the secrets in tables: the cell after one that names a
 // secret, and those under a heading that does.
-func redactTables(text string) string {
+func redactTables(text string) (cuts []span) {
 	if !strings.Contains(text, "|") {
-		return text
+		return nil
 	}
-	lines := strings.SplitAfter(text, "\n")
+	lines, next := strings.SplitAfter(text, "\n"), 0
 	var under, underWeak map[int]bool // the columns with such a heading, in the table it's in
 	for n, line := range lines {
+		at := next // where the line starts, and then each cell
+		next += len(line)
 		if !strings.HasPrefix(strings.TrimLeft(line, " \t>"), "|") {
 			under, underWeak = nil, nil
 			continue
@@ -233,11 +233,23 @@ func redactTables(text string) string {
 			given := strings.Trim(c, " \t\r\n*`")
 			if (named || under[i]) && (anyGives(given, false) || len(strings.Fields(given)) <= 4 && strongly(given)) ||
 				(weakly || underWeak[i]) && len(strings.Fields(given)) <= 4 && loosely(given) {
-				cells[i] = strings.Replace(c, given, redacted, 1)
+				start := at + strings.Index(c, given)
+				cuts = append(cuts, span{start, start + len(given), redacted})
 			}
 			named, weakly = namesIt().MatchString(c), namesWeakly().MatchString(c)
+			at += len(c) + 1
 		}
-		lines[n] = strings.Join(cells, "|")
 	}
-	return strings.Join(lines, "")
+	return cuts
 }
+
+// ordinary are words of a sentence that the first check takes for a password,
+// as in "Password:" and a line that says to set it yourself.
+var ordinary = sync.OnceValue(func() map[string]bool {
+	words := map[string]bool{}
+	for _, w := range strings.Fields(`a an the it its this that you your we our i if is are was be and or not no as at by to of for from in on with
+		set use see ask put get add make when then there here what which who can must should will never always only one`) {
+		words[w] = true
+	}
+	return words
+})
