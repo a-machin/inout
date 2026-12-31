@@ -108,6 +108,7 @@ func (m *Model) blockMouse(id BlockID, msg tea.MouseMsg, kind BlockMouseKind) Bl
 // the terminal (putting away a column that had slid out) and leaves the rest to the terminal's own handling, which
 // handled false says, but for its hidden side view's title, which goes to that.
 func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
+	m.dock.handed = "" // they've picked where to go, so nothing they type is for what left the strip
 	id, ix, iy := m.BlockAt(c.X, c.Y)
 	if id == BlockNone && m.pressPane(c.X, c.Y) {
 		m.Focus(BlockTerminal)

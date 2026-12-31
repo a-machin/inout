@@ -683,13 +683,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rewindGone(was.notice, msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
-	m.stripHandedBack()
 	m.syncAsk()
 	m.syncStuckBox()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
+	m.stripHandedBack()
 	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
 	if !ended && pastGone() {

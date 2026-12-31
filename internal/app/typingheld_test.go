@@ -773,24 +773,23 @@ func TestTheStripGoingEndsTyping(t *testing.T) {
 	}
 }
 
-// The plugin hands the keys back once nothing waits in its strip, which stays up.
-// The user's next key was for the decision that went, unless their last one left
-// the strip or sent the answer.
+// The plugin hands the keys back when the last decision goes by itself, and says
+// why. The user's next key was for that one, whatever their last was. With no
+// reason they left or answered, so it's for the session.
 func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
-	leave := protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true}
-	for key, want := range map[string]string{"": "", "p": "", "1": "", "enter": "a1", "esc": "a1"} {
+	left := protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true}
+	went := left
+	went.Text = "d1 was withdrawn"
+	for _, key := range []string{"", "p", "1", "enter", "esc"} {
 		h, step := stripWindow(t)
 		if key != "" {
 			h.press(key)
 		}
-		h.server(leave)
-		if want == "" && !strings.Contains(h.m.notice, "No decision is left here") {
+		h.server(went)
+		if !strings.Contains(h.m.notice, went.Text) {
 			t.Errorf("after %q the bar says %q", key, h.m.notice)
 		}
-		wantKeyTo(t, h, "handed back after "+key, want)
-		if want != "" {
-			continue
-		}
+		wantKeyTo(t, h, "handed back after "+key, "")
 		h.srv.take()
 		h.press("enter")
 		if to := keysTo(h.srv.take()); len(to) != 0 {
@@ -801,21 +800,35 @@ func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
 			t.Errorf("after %q what was held went to %v", key, to)
 		}
 		wantKeyTo(t, h, "after a pause", "a1")
-	}
 
-	// With a float or a box over the strip the keys are for that, and held once
-	// it has gone.
-	for over, keys := range map[string][2]string{"help": {"?", "esc"}, "the prefix": {"", "esc"}} {
+		h, _ = stripWindow(t)
+		if key != "" {
+			h.press(key)
+		}
+		h.server(left)
+		wantKeyTo(t, h, "left after "+key, "a1")
+	}
+}
+
+// With a float or a box over the strip the keys are for that, and held once it
+// has gone.
+func TestTheStripHandingBackUnderSomethingHoldsOnceThatGoes(t *testing.T) {
+	went := protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true, Text: "d1 was withdrawn"}
+	under := func(over string) (*harness, func(time.Duration)) {
 		h, step := stripWindow(t)
 		h.press("ctrl+b")
-		if keys[0] != "" {
-			h.press(keys[0])
+		if over == "help" {
+			h.press("?")
 		}
-		h.server(leave)
+		h.server(went)
 		if !h.m.stoppedAt.IsZero() {
 			t.Errorf("typing in %s over the strip was stopped", over)
 		}
-		h.press(keys[1])
+		return h, step
+	}
+	for _, over := range []string{"help", "the prefix"} {
+		h, step := under(over)
+		h.press("esc")
 		if h.m.shell.float != nil || h.m.mode != modeTab {
 			t.Fatalf("%s is still up", over)
 		}
@@ -823,6 +836,45 @@ func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
 		paused(h, step)
 		wantKeyTo(t, h, "and after a pause", "a1")
 	}
+
+	// A question that comes up as the first thing goes has the keys next, and
+	// the hold is kept for when it goes too.
+	h, step := under("help")
+	h.server(protocol.Message{Type: protocol.TypeAsk, ID: "q1", Open: true, Name: "Archive the project Kitchen timer?",
+		Choices: []protocol.Choice{{Key: "y", Label: "archive it"}, {Key: "n", Label: "don't"}}})
+	h.press("esc")
+	step(time.Minute)
+	h.update(nil)
+	if h.m.mode != modeConfirm {
+		t.Fatalf("the question isn't up: mode %v", h.m.mode)
+	}
+	if !h.m.stoppedAt.IsZero() || h.m.dock.handed == "" {
+		t.Error("the hold was used up under the question")
+	}
+	h.m.confirm, h.m.mode = nil, modeTab
+	h.update(nil)
+	wantKeyTo(t, h, "once the question has gone", "")
+
+	// Its program ending meanwhile changes nothing.
+	h, _ = under("help")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+	h.press("esc")
+	wantKeyTo(t, h, "with the strip started again", "")
+
+	// Going on from it is meant: what's typed next is for where they went.
+	h, _ = under("help")
+	h.m.dockLeave()
+	h.m.CloseFloat()
+	h.update(nil)
+	wantKeyTo(t, h, "after leaving", "a1")
+
+	h, _ = under("help")
+	at := h.m.progArea()
+	h.clicked(at.X, at.Y)
+	if h.m.shell.float != nil {
+		t.Fatal("the click on the chat didn't close the help")
+	}
+	wantKeyTo(t, h, "after a click on the chat", "a1")
 }
 
 // However often the link drops, a tab gets what was typed for it in the order

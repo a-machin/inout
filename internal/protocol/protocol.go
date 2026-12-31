@@ -776,7 +776,8 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
-	// Leave, with TypeDock, is a strip handing the keys back.
+	// Leave, with TypeDock, is a strip handing the keys back. Text is why, when
+	// it did so by itself.
 	Leave bool `json:"leave,omitempty"`
 	// Keep, with TypeDock, is a strip that always has a line for a session
 	// Claude runs in, so its box needn't go while its plugin is asked.

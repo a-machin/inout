@@ -58,7 +58,8 @@ type dockState struct {
 	of      string
 	cardOf  string
 	keep    bool     // it always has a line for a session Claude runs in
-	handed  string   // the session whose strip gave the keys back under a float or a box
+	handed  string   // the session whose strip gave the keys back under a float or a box, not yet held for
+	why     string   // what that hold will say
 	stopped bool     // its program kept ending, so it isn't started again
 	hidden  bool     // its plugin hid it
 	coming  bool     // asked for, and its tab not here yet
@@ -71,9 +72,9 @@ type dockState struct {
 // program is started again, else nothing.
 func (d dockState) kept() dockState {
 	if !d.keep {
-		return dockState{}
+		return dockState{handed: d.handed, why: d.why}
 	}
-	return dockState{keep: true, want: d.want, of: d.of}
+	return dockState{keep: true, want: d.want, of: d.of, handed: d.handed, why: d.why}
 }
 
 // dockMarker is the link the strip's program puts in each frame to say
@@ -121,6 +122,7 @@ func (m *Model) stepToStrip(c protocol.PluginCommand) {
 	if m.shell.float != nil {
 		m.CloseFloat()
 	}
+	m.dock.handed = ""
 	if m.dock.hidden {
 		m.dock.hidden, m.dock.coming = false, true
 		m.sendPanel(c.Panel, true, false)
@@ -205,7 +207,7 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 		panel, kept := m.dock.panel, m.dock.kept()
 		m.sendPanel(msg.Name, false, false) // the server still has it open here
 		if !msg.Exited {
-			m.dock = dockState{panel: panel, hidden: true}
+			m.dock = dockState{panel: panel, hidden: true, handed: kept.handed, why: kept.why}
 			break
 		}
 		m.dock = kept
@@ -238,7 +240,7 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	}
 	if msg.Leave {
 		m.dock.pending = ""
-		m.stripHandsBack()
+		m.stripHandsBack(msg.Text)
 		m.dockOut()
 		return
 	}
@@ -269,42 +271,39 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	m.syncShow()
 }
 
-// stripHandsBack is the plugin taking the keys out of its strip, which it also
-// does by itself once nothing waits there. The user may have only just stepped
-// in, or be about to press enter on what has gone, so what they type is held for
-// a moment. A key that leaves or sends is them doing it, so the next are for
-// Claude. Under a float or a box of InOut's, which has the keys, it waits for that.
-func (m *Model) stripHandsBack() {
+// stripHandsBack is the plugin taking the keys out of its strip. With why, it
+// went by itself, as what the user was on has gone: they may be about to press
+// enter on that, so what they type is held for a moment and the bar says why.
+// Without, they left or answered, and the next keys are for Claude. Under a
+// float or a box of InOut's, which has the keys, it waits for that.
+func (m *Model) stripHandsBack(why string) {
 	switch {
-	case m.stripIn() == "":
+	case why == "" || m.stripIn() == "":
 	case m.mode != modeTab || m.shell.float != nil:
-		m.dock.handed = m.focused
-	case m.dockKeys() && !(m.midTyping() && endedIt(m.lastTyped.key)):
-		m.holdForStrip()
+		m.dock.handed, m.dock.why = m.focused, why
+	case m.dockKeys():
+		m.holdForStrip(why)
 	}
 }
 
 // stripHandedBack holds it once what was over the strip has gone, when that left
-// the user at the session.
+// the user at the session. It runs once the next box or float has had its turn.
 func (m *Model) stripHandedBack() {
 	if m.dock.handed == "" || m.mode != modeTab || m.shell.float != nil {
 		return
 	}
-	at := m.dock.handed
-	m.dock.handed = ""
+	at, why := m.dock.handed, m.dock.why
+	m.dock.handed, m.dock.why = "", ""
 	if at == m.focused && !m.dock.in && m.shell.focus == BlockTerminal {
-		m.holdForStrip()
+		m.holdForStrip(why)
 	}
 }
 
-func (m *Model) holdForStrip() {
+func (m *Model) holdForStrip(why string) {
 	if !m.stoppedAt.IsZero() {
 		return
 	}
-	why, typing := "The strip gave the keys back", m.midTyping()
-	if p, ok := m.dockPanel(); ok && p.Plugin == decisionsPlugin {
-		why = "No decision is left here: the last was answered, put aside or taken as the session's own call"
-	}
+	typing := m.midTyping()
 	m.stopTyping(why)
 	if !typing {
 		m.notice = stoppedWhy(m.notice) // nobody is, unless a key comes
@@ -484,6 +483,7 @@ func (m *Model) dockReady() bool {
 // plugin is doing, so a hung one can never hold the keys.
 func (m *Model) dockLeave() bool {
 	was := m.dock.in
+	m.dock.handed = "" // they've gone on from what was over it
 	m.dockOut()
 	return was
 }
