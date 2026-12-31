@@ -177,7 +177,7 @@ func (c *client) search(m protocol.Message, looks bool) {
 			found := c.srv.findSessionsIn(ask.Text, ask.Kind, looked, false, nil)
 			asked, look := toLookFor(*ask, found, looked)
 			look = look && looks
-			c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found, Reading: reading, Looking: look})
+			c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found, Reading: reading, Looking: look, Looked: len(found) == 0 && looked.noneIn(*ask)})
 			if look {
 				c.lookForPull(*ask, asked)
 			}

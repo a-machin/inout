@@ -27,7 +27,9 @@ const hintSep = " · "
 // else the open float's, the focused block's, or the terminal's while it has
 // focus. Those of the program A's keys go to come before the window's own,
 // and without them when keyHints is off.
-func (m *Model) barHints() []Hint {
+func (m *Model) barHints() []Hint { return m.momentHints(m.allBarHints()) }
+
+func (m *Model) allBarHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
 	_, moded := m.modeHints()
 	if !moded {
@@ -314,6 +316,31 @@ func hintsWidth(hs []Hint) int {
 
 func (h Hint) width() int { return ansi.StringWidth(h.Key + " " + h.Label) }
 
+// noticeBesideNeeds is a notice and how many sessions need the user, as they fit
+// with no hints, when the notice would have pushed that out: it's the only sign of
+// them where no card shows. Its own key goes first, then the end of the notice.
+// Elsewhere than in a terminal, and beside a program's own keys, the hints have a
+// way out, which stays.
+func (m *Model) noticeBesideNeeds(lead string, counts barCount, room int) (string, barCount) {
+	fits := func(c barCount, room int) bool {
+		return c.text != "" && ansi.StringWidth(lead)+ansi.StringWidth(c.text)+2 <= room
+	}
+	if m.mode != modeTab || m.shell.float != nil || !m.terminalKeys() || len(m.firstHints()) > 0 || len(m.programHints()) > 0 || m.barToItself() || m.barNotice() == "" || m.waiting() == 0 || fits(counts, room) {
+		return "", barCount{}
+	}
+	mark, n := m.waitingMark(m.here())
+	if n <= 0 {
+		return "", barCount{}
+	}
+	w := m.shellLayout().Bar.W
+	if c := m.barCounts(w - ansi.StringWidth(lead) - 2); fits(c, w) {
+		return lead, c
+	}
+	c := barCount{atRight: true}
+	c.add(mark, barSpan{jump: true})
+	return ansi.Truncate(lead, max(w-ansi.StringWidth(c.text)-2, 0), "…"), c
+}
+
 // barParts is the bottom bar's text as it fits: what comes before the hints
 // (with the gap after it), the hints, and the waiting counts after them.
 // Short of room the hints give way to the rest, but for the first (the main
@@ -361,6 +388,9 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		}
 	}
 	counts = m.barCounts(room - ansi.StringWidth(lead) - 2)
+	if cut, c := m.noticeBesideNeeds(lead, counts, room); c.text != "" {
+		return cut, nil, c
+	}
 	if n := ansi.StringWidth(counts.text) + 2; counts.text != "" && ansi.StringWidth(lead) <= room-n {
 		w, room = w-n, room-n
 	} else {

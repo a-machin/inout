@@ -280,3 +280,37 @@ func TestPaletteSaysItsLookingForAPullRequest(t *testing.T) {
 		}
 	}
 }
+
+// A pull request's link that no session has is said to have been looked for,
+// once it has been.
+func TestPaletteSaysNoSessionHasAPullRequest(t *testing.T) {
+	const none = "Found no session with this pull request"
+	h := withFinds(t)
+	typeText(h, "https://github.com/example/shelf/pull/51")
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so before the server answers")
+	}
+	ask := h.srv.last(t, protocol.TypeFind)
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looking: true})
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so while it looks")
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID}) // a server that doesn't look, or couldn't
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so when none were read")
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looked: true})
+	if !strings.Contains(h.plain(), none) {
+		t.Errorf("it doesn't say so:\n%s", h.plain())
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: []protocol.FoundSession{{Tab: "c", Session: "s1", Name: "logs", Pull: "opened example/shelf #51"}}})
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so beside the session that has it")
+	}
+	h.press("ctrl+u")
+	typeText(h, "kiln")
+	h.finds()
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so of a word")
+	}
+}

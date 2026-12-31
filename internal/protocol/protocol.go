@@ -852,6 +852,8 @@ type Message struct {
 	// Looking is that conversations are being read for the pull request whose
 	// link was asked for, and that another answer comes after this one.
 	Looking bool `json:"looking,omitempty"`
+	// Looked is that they have all been read for it, and none has it.
+	Looked bool `json:"looked,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`

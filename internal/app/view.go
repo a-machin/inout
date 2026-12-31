@@ -208,6 +208,12 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab {
 		return nil
 	}
+	return m.typedAt()
+}
+
+// typedAt is where the cursor is, or goes back to once the box or list over it
+// has closed.
+func (m *Model) typedAt() *tea.Cursor {
 	if c := m.copy; c != nil && c.search != nil {
 		_, _, at := m.barField(c.search, 1)
 		return tea.NewCursor(min(1+at, m.w-1), m.h-1)

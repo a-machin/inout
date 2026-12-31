@@ -77,6 +77,7 @@ func (m *Model) syncAsk() {
 	m.followAsides()
 	if c := m.confirm; m.mode == modeConfirm && c.from != nil {
 		c.goes = m.askerOf(*c.from) // it can close meanwhile
+		c.here = c.goes == m.here()
 	}
 	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
@@ -161,6 +162,7 @@ func (m *Model) showAsk(q protocol.Message) {
 	c := m.confirm
 	c.asked, c.other, c.opened = q.ID, cleanLines(q.Whole), m.now()
 	c.from, c.goes = &q, m.askerOf(q)
+	c.here = c.goes == m.here()
 }
 
 // askerGone is what a question says when the session that asked has closed.

@@ -497,6 +497,7 @@ type confirmation struct {
 	mainLabel         string // what m does, "" for no such answer (see askWhere)
 	main              func() tea.Cmd
 	goes              string            // the tab g goes to, "" for no such answer
+	here              bool              // which is on screen already, so g only takes the question away
 	from              *protocol.Message // a command's question as it came
 	other             string            // the body v puts in place of this one, "" for none
 	whole             bool              // v has

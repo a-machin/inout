@@ -41,6 +41,7 @@ type paletteHistory struct {
 	found   []protocol.FoundSession
 	reading bool // the server hasn't read every conversation yet
 	looking bool // it's reading them for a pull request's link, and answers again
+	looked  bool // it has read them all for it, and none has it
 	link    bool // the last ask was such a link, so it may be about to
 	// answered is the last ask having been: until then found is for the
 	// query before. The server answers again when it has read more.
@@ -82,7 +83,7 @@ func (m *Model) askHistory() {
 	if q == "" {
 		m.stopLooking()
 	}
-	h.answered, h.looking, h.link = false, false, false
+	h.answered, h.looking, h.looked, h.link = false, false, false, false
 	m.askSeq++
 	h.ask = "find-" + strconv.Itoa(m.askSeq)
 	if q == "" && h.only != closedOnly {
@@ -112,7 +113,7 @@ func (m *Model) historyFound(msg protocol.Message) {
 		return
 	}
 	h, repick := &m.palette.history, m.repicks(msg)
-	h.found, h.reading, h.looking, h.answered = msg.Found, msg.Reading, msg.Looking, true
+	h.found, h.reading, h.looking, h.looked, h.answered = msg.Found, msg.Reading, msg.Looking, msg.Looked, true
 	if repick {
 		m.palette.sel = m.paletteBest(m.paletteResults())
 	}
