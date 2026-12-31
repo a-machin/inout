@@ -554,7 +554,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		rec.ProjectID = o.Project
 		if o.PlacedBy != "" {
 			if rec.OpenedFor = o.PlacedBy; o.Server == "" {
-				rec.Placed = placedBy(o.PlacedBy)
+				rec.Placed = ts.placing(o.PlacedBy)
 			}
 		} else if o.ByUser {
 			rec.Placed = placedBy("")
@@ -578,7 +578,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if by == from.Record.ID {
 		by = place.Record.ID
 	}
-	rec.Placed = placedBy(by)
+	rec.Placed = ts.placing(by)
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
 		rec.OpenedFor = by
@@ -1329,8 +1329,8 @@ func (ts *Tabs) MoveToProject(id, project, by string) []string {
 			continue
 		}
 		// With the project, so whoever is told of one is told of both.
-		placed := placedBy(by)
-		if by != "" {
+		placed := ts.placingLocked(by)
+		if placed.How == store.PlacedStarted {
 			placed.How, placed.Was = store.PlacedMoved, r.ProjectID
 		}
 		placed = placedAfter(r.Placed, placed)

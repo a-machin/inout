@@ -262,7 +262,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 				r.Sent, r.SentBy = before.Sent, before.SentBy
 			case r.Sent && r.SentBy == r.ID: // started by what the last one left, so placed as that was
 			case r.Sent && r.SentBy != "":
-				r.Placed = placedAfter(r.Placed, placedBy(r.SentBy)) // an agent that types claude in a shell has started that session
+				r.Placed = placedAfter(r.Placed, ts.placingLocked(r.SentBy)) // an agent that types claude in a shell has started that session
 			case kind != "shell" || r.Sent || r.OpenedFor != "" || r.Placed.ByUser() || r.Placed != nil && r.Placed.How == store.PlacedMoved:
 			default:
 				r.Placed = placedAfter(r.Placed, placedBy("")) // the user typed this one

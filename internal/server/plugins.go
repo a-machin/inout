@@ -483,7 +483,9 @@ func (s *Server) registerPluginCalls() {
 		}
 		// An agent another one typed into a shell, which no plugin is told of, is the
 		// doing of that one, whose step it goes by.
-		started := !rec.FloatShell && rec.Placed != nil && rec.Placed.How == store.PlacedStarted && rec.Placed.At > store.PlacedBefore
+		// One started from a shell somebody else typed in is held down as itself too.
+		p := rec.Placed
+		started := !rec.FloatShell && p != nil && p.At > store.PlacedBefore && (p.How == store.PlacedStarted || p.How == store.PlacedUnknown && p.By != "")
 		if by := s.whoseDoing(rec.ID, 0); by != "" && by != rec.ID && !started && (rec.FloatShell || !rec.InFloat()) {
 			if call.Tab = by; s.tabs.Get(by) == nil {
 				return nil, errors.New("the session that started this one has closed, so a plugin can't tell whose step to go by: ask from another session instead")

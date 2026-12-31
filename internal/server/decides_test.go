@@ -270,8 +270,11 @@ func TestWhoseANewSessionIs(t *testing.T) {
 			t.Fatalf("from %s: %q, %q", c.what, id, fail)
 		}
 		by := ""
-		if p := tab.Record.Placed; p != nil && p.How == store.PlacedStarted {
+		if p := tab.Record.Placed; p != nil {
 			by = p.By
+		}
+		if told := placedAs(t, srv, id); (told == nil) != (c.from == typedIn.Record.ID) {
+			t.Errorf("of one opened from %s a plugin is told %+v", c.what, told)
 		}
 		if by != c.by {
 			t.Errorf("one opened from %s is by %q, want %q", c.what, by, c.by)

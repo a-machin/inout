@@ -364,7 +364,7 @@ const PlacedBefore = 1
 // here, and none for an unknown one.
 type Placed struct {
 	How string `json:"how"`
-	By  string `json:"by,omitempty"`  // the tab of the agent's session, or the plugin's id
+	By  string `json:"by,omitempty"`  // the tab of the agent's session (for unknown, of the shell it came from), or the plugin's id
 	Was string `json:"was,omitempty"` // for an agent's move, the project before, "" for the top level
 	At  int64  `json:"at"`            // unix milliseconds, never the same for two moves of a tab
 }

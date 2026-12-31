@@ -122,3 +122,36 @@ func TestAClaudeTheUserTypesIsTheirs(t *testing.T) {
 		}
 	}
 }
+
+// Where a shell is all InOut knows of who did it, a plugin isn't told that shell did:
+// it has no step that would hold anything down.
+func TestAShellIsNobodysStarter(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	other, err := srv.work.Create("Till", "", time.Now())
+	must(t, err)
+	shell := usersShellIn(t, srv, one, project)
+	ts.sent(shell, true)
+
+	typed := usersShellIn(t, srv, one, project)
+	ts.sentBy(typed, shell)
+	ts.sent(typed, true)
+	ts.Hook(typed, ts.Get(typed).Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "s1"})
+
+	moved := usersShellIn(t, srv, one, project)
+	first := ts.Get(moved).Record.Placed.At
+	ts.MoveToProject(moved, other.ID, shell)
+
+	for what, id := range map[string]string{"started": typed, "moved": moved} {
+		p := ts.Get(id).Record.Placed
+		if told := placedAs(t, srv, id); told != nil || p == nil || p.How != store.PlacedUnknown || p.By != shell {
+			t.Errorf("%s: a plugin is told %+v, and the record has %+v", what, told, p)
+		}
+	}
+	if at := ts.Get(moved).Record.Placed.At; at <= first {
+		t.Errorf("moved at %d, after %d", at, first)
+	}
+	ts.MoveToProject(moved, project, one)
+	if p := placedAs(t, srv, moved); p == nil || p.How != store.PlacedMoved || p.By != one || p.Was != other.ID {
+		t.Errorf("moved by a session it's placed %+v", p)
+	}
+}
