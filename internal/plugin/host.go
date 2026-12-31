@@ -300,6 +300,11 @@ func (h *Host) apply(reg Registry, restart ...string) {
 	h.mu.Lock()
 	res := h.o.Reserved
 	h.mu.Unlock()
+	for _, b := range Builtins() {
+		if in, listed := reg.Plugins[b.ID]; b.KeepsFolder {
+			keepFolder(b, !listed || in.Enabled)
+		}
+	}
 	cat := Build(reg, readInstalled, res)
 	var logs, say []string
 	for _, r := range cat.Refused {

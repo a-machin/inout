@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -26,6 +27,9 @@ type Builtin struct {
 	// Files has what the manifest names: its tools' input schemas and its
 	// instructions. One that names none leaves it out.
 	Files fs.FS
+	// KeepsFolder has <state>/plugins/<id> there while it's on, for something
+	// outside InOut that looks for it (see keepFolder).
+	KeepsFolder bool
 }
 
 var (
@@ -120,4 +124,27 @@ func BuiltinManifest(b Builtin) (*Manifest, error) {
 		m.ClaudeHooks[i].Command = append(slices.Clone(run), m.ClaudeHooks[i].Command...)
 	}
 	return m, nil
+}
+
+// keepFolder has b's folder by its own id there while b is on, and not once
+// it's off. The older Decisions add-on for Claude Code looks for it in an InOut
+// tab and does nothing when it's there, so the two never both run. One with
+// something in it, or a link to a plugin's code from before it was built in, is
+// left as it is.
+func keepFolder(b Builtin, on bool) {
+	dir := paths.PluginDir(b.ID)
+	at, err := os.Lstat(dir)
+	link := err == nil && at.Mode()&os.ModeSymlink != 0
+	switch {
+	case !on:
+		if err == nil && at.IsDir() {
+			os.Remove(dir) // which leaves one with something in it
+		}
+	case link:
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) && os.Remove(dir) == nil { // its code has gone
+			os.MkdirAll(dir, 0o755)
+		}
+	default:
+		os.MkdirAll(dir, 0o755)
+	}
 }

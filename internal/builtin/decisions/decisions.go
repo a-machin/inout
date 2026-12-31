@@ -25,10 +25,11 @@ type program = func(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 // Builtin is the decisions built-in as the plugin host runs it.
 func Builtin() pluginapi.Builtin {
 	return pluginapi.Builtin{
-		ID:       "decisions",
-		Manifest: manifestTOML,
-		Files:    files,
-		Main:     Main,
+		ID:          "decisions",
+		Manifest:    manifestTOML,
+		Files:       files,
+		KeepsFolder: true, // the older add-on for Claude Code looks for it, and does nothing in a tab when it is there
+		Main:        Main,
 		Programs: map[string]program{
 			"pane": func(args []string, _ io.Reader, _, stderr io.Writer) int {
 				return exit(stderr, pane.Run(os.Getenv, len(args) == 1 && args[0] == "strip"))

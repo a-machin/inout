@@ -121,7 +121,7 @@ serve keeps the steps in `session-steps.json` in the plugin's data folder and is
 | Stop | When the last message asks questions in chat, sends Claude back with a reminder to use the pane, once per message (kept in `nudged.json` in the plugin's data folder). On low nothing is sent back: InOut flags the question, after asking serve whether it's about a decision in the pane (`claude/question`) |
 | SessionStart | Adds the session's decisions_list text |
 
-A Claude outside InOut's tabs has none of this. Nor does it get in the way of the older decisions add-on for Claude Code, which does its own work there.
+A Claude outside InOut's tabs has none of this. The older decisions add-on for Claude Code does its own work there. In an InOut tab that add-on does nothing when it finds the folder `plugins/decisions` in InOut's data folder, so InOut keeps one there while this is on, and takes it away once it's off.
 
 ## Testing
 
