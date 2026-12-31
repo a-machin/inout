@@ -68,6 +68,10 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"run --access-key '{hunter22'":   "run --access-key [redacted]",
 		`run --access-key "hunter22 and`: "run --access-key [redacted] and",
 		"private_key: {hunter22":         "private_key: [redacted]",
+		"credentials: 4411, hunter22":    "credentials: [redacted]",
+		`Credentials: "sam" "hunter22"`:  "Credentials: [redacted]",
+		`credentials: null, "hunter22"`:  "credentials: [redacted]",
+		"Token: [see below\nOne\nTwo\n":  "Token: [redacted] (and 2 more lines, up to an empty one)\n",
 	} {
 		got, lines := WithoutSecrets(text)
 		if got != want || len(lines) != 1 {
@@ -126,7 +130,7 @@ func TestWithoutSecretsKeepsWhatIsAfterOne(t *testing.T) {
 		`credentials: ["hunter22"] and more words`:       `credentials: [redacted] and more words`,
 		"credentials: hunter22\r\nnext\r\n":              "credentials: [redacted]\r\nnext\r\n",
 		"passwords:\n  {\n  'a': 'hunter22',\n  }\nnext": "passwords:\n  [redacted]\nnext",
-		"passwords: [\n  hunter22\n\nThe next paragraph": "passwords: [redacted]\n\nThe next paragraph",
+		"passwords: [\n  hunter22\n\nThe next paragraph": "passwords: [redacted] (and 1 more line, up to an empty one)\n\nThe next paragraph",
 		"| `psql postgres://sam:hunter22@db/x` | runs |": "| `psql postgres://sam:[redacted]@db/x` | runs |",
 		"AUTH=${AUTH:-hunter22} run":                     "AUTH=[redacted] run",
 	} {
@@ -142,6 +146,9 @@ func TestWithoutSecretsIsQuickOnOddText(t *testing.T) {
 		"many on a line":     strings.Repeat(`"credential": "x", `, 50000),
 		"brackets":           strings.Repeat("[{", 500000),
 		"names and brackets": strings.Repeat("a=[", 300000),
+		"one bracket closed": strings.Repeat("pass=[", 170000) + "]",
+		"none closed":        strings.Repeat("pass=[x\n\n", 100000),
+		"deep in names":      strings.Repeat("{\"pass\":\n\n", 100000),
 	} {
 		at := time.Now()
 		record.Redact(text)

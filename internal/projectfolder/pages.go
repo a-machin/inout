@@ -377,6 +377,9 @@ func (g Gathered) missing() []string {
 		"Where things were on this computer: the repo's folder, worktrees and each session's folder. A path somebody wrote is still there, whether in a post, a note, a decision, a session's page or a file.",
 		"Cards that were deleted.",
 	}
+	if len(g.Files) > 0 {
+		out = append(out, "A file that's a link to somewhere else. A hard link looks like any other file, so what's in one is in files/.")
+	}
 	out = append(out, "What InOut keeps for itself about the project: the servers its sessions started, and who has been told of which post.")
 	out = append(out, "Sessions InOut has forgotten. It keeps the record of a closed one for at least 90 days.")
 	if g.NoMine {

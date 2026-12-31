@@ -52,6 +52,30 @@ func TestProjectExportWritesAFolderAndNeverOverOne(t *testing.T) {
 	}
 }
 
+// The folders InOut keeps things in are its own, whichever they are.
+func TestProjectExportStaysOutOfInOutsFolders(t *testing.T) {
+	c, _, errs := projectRun(t)
+	elsewhere := t.TempDir()
+	c.source.Decisions = filepath.Join(c.home, "decisions")
+	for _, dir := range []string{filepath.Join(c.home, "config"), c.source.Decisions} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(c.home, "config", "roles")); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{filepath.Join(c.home, "config", "x"), filepath.Join(c.source.State, "x"), filepath.Join(c.source.Decisions, "x"), filepath.Join(elsewhere, "x")} {
+		errs.Reset()
+		if code := c.run([]string{"export", "Recipe app", to}); code != 1 || !strings.Contains(errs.String(), "Nothing was written") {
+			t.Errorf("%s: %d, %s", to, code, errs)
+		}
+		if _, err := os.Lstat(to); err == nil {
+			t.Errorf("it wrote %s", to)
+		}
+	}
+}
+
 func TestProjectSaysHowItsRun(t *testing.T) {
 	for _, args := range [][]string{nil, {"export"}, {"export", "a", "b", "c"}, {"export", "a", "--name", "b"}, {"import", "a"}} {
 		c, _, errs := projectRun(t)

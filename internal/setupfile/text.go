@@ -2,6 +2,8 @@ package setupfile
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -86,6 +88,7 @@ func withoutHeld(text string) string {
 	var b strings.Builder
 	end := 0
 	known := map[string]bool{}
+	h := holder{text: text}
 	for at := 0; ; at++ {
 		next := strings.IndexAny(text[at:], "[{")
 		if next < 0 {
@@ -104,11 +107,21 @@ func withoutHeld(text string) string {
 		if !secret {
 			continue
 		}
-		if n := held(text[at:]); !noSecret(text[at : at+n]) {
-			b.WriteString(text[end:at] + gone(text[at:at+n]))
+		n, closed := h.held(at)
+		if value := text[at : at+n]; !noSecret(value) {
+			b.WriteString(text[end:at] + takenOut)
+			if more := strings.Count(value, "\n"); more > 0 && !closed {
+				// It may have been a few words in a bracket nobody closed.
+				lines := "lines"
+				if more == 1 {
+					lines = "line"
+				}
+				fmt.Fprintf(&b, " (and %d more %s, up to an empty one)", more, lines)
+			}
+			b.WriteString(strings.TrimPrefix(gone(value), takenOut))
 			end = at + n
-			at = end - 1
 		}
+		at += n - 1 // one that says there's none has nothing in it to look at
 	}
 	return b.String() + text[end:]
 }
@@ -147,30 +160,54 @@ func namesSecret(name, by string) bool {
 		by == "=" && secretArg(name+"="+value) || by == "" && secretArg(name+" "+value)
 }
 
-// held is how long the list or object that text starts with is. One that isn't
-// JSON goes to the bracket that closes it, and one that never closes to the next
-// empty line.
-func held(text string) int {
-	dec := json.NewDecoder(strings.NewReader(text))
-	var v json.RawMessage
-	if dec.Decode(&v) == nil {
-		return int(dec.InputOffset())
+// holder finds where the lists and objects in text end. What it has looked at it
+// keeps, or text made for it could take hours.
+type holder struct {
+	text   string
+	closes map[int]int // each bracket that's closed, and where
+	failed int         // how much has been read as JSON that wasn't
+}
+
+// held is how long the list or object at at is, and whether it's closed. One that
+// isn't JSON goes to the bracket that closes it, and one that never closes to the
+// next empty line.
+func (h *holder) held(at int) (n int, closed bool) {
+	text := h.text[at:]
+	if h.failed <= 4*len(h.text) {
+		dec := json.NewDecoder(strings.NewReader(text))
+		var v json.RawMessage
+		err := dec.Decode(&v)
+		if err == nil {
+			return int(dec.InputOffset()), true
+		}
+		h.failed += len(text)
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			h.failed += int(syntax.Offset) - len(text)
+		}
 	}
-	deep := 0
-	for i := range len(text) {
-		switch text[i] {
-		case '[', '{':
-			deep++
-		case ']', '}':
-			if deep--; deep == 0 {
-				return i + 1
+	if h.closes == nil {
+		h.closes = map[int]int{}
+		var open []int
+		for i := range len(h.text) {
+			switch h.text[i] {
+			case '[', '{':
+				open = append(open, i)
+			case ']', '}':
+				if n := len(open) - 1; n >= 0 {
+					h.closes[open[n]] = i
+					open = open[:n]
+				}
 			}
 		}
 	}
-	if n := strings.Index(text, "\n\n"); n >= 0 {
-		return n
+	if end, ok := h.closes[at]; ok {
+		return end + 1 - at, true
 	}
-	return len(text)
+	if n := strings.Index(text, "\n\n"); n >= 0 {
+		return n, false
+	}
+	return len(strings.TrimRight(text, "\r\n")), false
 }
 
 // goneLine is at the start of a line that went with what was on the one before.
@@ -209,10 +246,18 @@ func withoutNamed(text string) string {
 		from, to := start+m[4], start+m[5]
 		value := strings.TrimSuffix(text[from:to], "\r")
 		to = from + len(value)
-		if n := noneFirst().FindStringIndex(value); n != nil {
+		// Only JSON, with its name in quotes, says where a value ends. In words it's
+		// all of the line.
+		json := text[start+m[2]] == '"'
+		if !json && value != "" && value[0] == '"' {
+			to = from + lineEnd(text[from:])
+			value = strings.TrimSuffix(text[from:to], "\r")
+			to = from + len(value)
+		}
+		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{")) {
 			to = from + max(1, n[1]-1)
 			value = ""
-		} else if n := numberIn().FindStringIndex(value); n != nil {
+		} else if n := numberIn().FindStringIndex(value); n != nil && json {
 			value = value[:n[1]-1]
 			to = from + len(value)
 		}
