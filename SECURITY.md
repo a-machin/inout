@@ -2,9 +2,12 @@
 
 ## Reporting a problem
 
-Please report a security problem in private, not in an issue: on the [repo's Security tab](https://github.com/a-machin/inout/security), choose "Report a vulnerability". Only you and the maintainer can see what you write there.
+Please don't put the details of a security problem in an issue, where anybody can read them.
 
-Say which version you have (`inout version`), what somebody could do with the problem, and the steps to show it. Leave out real passwords, keys and names.
+1. On the [repo's Security page](https://github.com/a-machin/inout/security), choose "Report a vulnerability" if it's there. Only you and the maintainer can see what you write.
+2. If it isn't there, [open an issue](https://github.com/a-machin/inout/issues/new) that says only that you'd like a private way to get in touch about a security problem. Leave out what the problem is and where.
+
+In the private report, say which version you have (`inout version`), what somebody could do with the problem, and the steps to show it. Leave out real passwords, keys and names.
 
 InOut has one maintainer, so there's no promised time for an answer. Fixes go into the newest release only.
 

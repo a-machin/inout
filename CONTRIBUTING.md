@@ -89,4 +89,4 @@ A pull request says what was wrong or missing, what changes for somebody using I
 
 Open an issue with the bug form. It asks for `inout version`, your system and your terminal. `inout perf` helps when something is slow. Take out anything private before you paste it.
 
-If it's a security problem, don't open an issue: see [SECURITY.md](SECURITY.md).
+If it's a security problem, don't put the details in an issue: see [SECURITY.md](SECURITY.md).

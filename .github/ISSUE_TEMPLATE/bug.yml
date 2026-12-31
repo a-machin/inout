@@ -3,7 +3,7 @@ description: InOut does something it shouldn't, or doesn't do something it shoul
 body:
   - type: markdown
     attributes:
-      value: For a security problem, don't use this form. See SECURITY.md.
+      value: For a security problem, don't put the details here. [SECURITY.md](https://github.com/a-machin/inout/blob/main/SECURITY.md) says how to report one.
   - type: textarea
     id: what
     attributes:

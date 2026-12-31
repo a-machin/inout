@@ -11,6 +11,6 @@ Rules for any agent changing this repo, each here because finding it out later c
 - **Never `pkill` or `killall`.** What they match can be the user's own sessions. List what you started, check it runs from your own folder, and stop it by process id.
 - **To try something by hand,** use `scripts/throwaway`, which starts an InOut of its own and stops only that one. Scripts that did it themselves have opened a tab in the user's InOut and stopped every program they had running.
 - **Nothing slow in the window.** `internal/app` reads no files while drawing or taking a key: do it in the background (`fileWork`), and add no timers.
-- **Docs are for people who've never seen this repo.** `README.md` is the front page and stays short. The reference is in `docs/`, and in-app help shows those pages (`guide.go`), so a new page on using InOut goes in the list there. No plans, specs or working notes in the repo.
+- **Docs are for people who've never seen this repo.** `README.md` is the front page and stays short. The reference is in `docs/`, and in-app help shows those pages (`guide.go`), so a new page on using InOut goes in the list there. Plans, specs and working notes stay out of the repo, even when a skill says to save them under `docs/`. In an InOut project they go in the project's folder (`project_path` gives it).
 
 `CONTRIBUTING.md` has how to build, try and test a change.
