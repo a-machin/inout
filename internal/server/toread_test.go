@@ -45,6 +45,18 @@ func pressed(c *testClient, tab string, keys ...protocol.Key) {
 	}
 }
 
+// pressedRead is pressed in a window where the command has been read.
+func pressedRead(c *testClient, tab string, keys ...protocol.Key) {
+	for _, k := range keys {
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &k, Read: true})
+	}
+}
+
+var (
+	enterKey = protocol.Key{Code: uv.KeyEnter}
+	ctrlC    = protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}
+)
+
 func isTyped(tab, text string) func(protocol.Message) bool {
 	return func(m protocol.Message) bool {
 		return m.Type == protocol.TypeTyped && m.Tab == tab && m.Text == text && m.ID == ""
@@ -55,7 +67,8 @@ func isTyped(tab, text string) func(protocol.Message) bool {
 // typed there.
 func TestAnEnterInAnotherWindowDoesntRunAnUnreadCommand(t *testing.T) {
 	_, _, _, other, id, made := commandToRead(t)
-	for _, k := range []protocol.Key{{Code: uv.KeyEnter}, {Code: uv.KeyKpEnter}, {Code: 'j', Mod: int(uv.ModCtrl)}, {Code: 'm', Mod: int(uv.ModCtrl | uv.ModCapsLock)}, {Code: uv.KeyEnter, Mod: int(uv.ModShift)}} {
+	for _, k := range []protocol.Key{{Code: uv.KeyEnter}, {Code: uv.KeyKpEnter}, {Code: 'j', Mod: int(uv.ModCtrl)}, {Code: 'm', Mod: int(uv.ModCtrl | uv.ModCapsLock)}, {Code: 'm', Mod: int(uv.ModCtrl | uv.ModShift)}, {Code: uv.KeyEnter, Mod: int(uv.ModShift)},
+		{Code: 'o', Mod: int(uv.ModCtrl)}, {Code: 'a', Mod: int(uv.ModAlt)}} { // zsh's own keys that enter a line
 		pressed(other, id, k, k, k)
 		other.next("why", func(m protocol.Message) bool {
 			return m.Type == protocol.TypeInfo && m.Tab == id && strings.Contains(m.Text, "Read")
@@ -66,7 +79,9 @@ func TestAnEnterInAnotherWindowDoesntRunAnUnreadCommand(t *testing.T) {
 	if there(made) {
 		t.Fatal("an enter nobody had read it for ran it")
 	}
-	pressed(other, id, protocol.Key{Code: uv.KeyEnter, Read: true})
+	other.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "x"})
+	other.next("that a paste did nothing either", isTyped(id, "touch made"))
+	pressedRead(other, id, enterKey)
 	eventually(t, busy, "one that's marked to run it", func() bool { return there(made) })
 }
 
@@ -79,27 +94,60 @@ func TestAWindowThatGoesToAnUnreadCommandIsTold(t *testing.T) {
 	later.next("the command, in a window opened since", isTyped(id, "touch made"))
 }
 
-// Once it's entered or cleared, in any window, the shell is like any other.
-func TestAShellIsOrdinaryOnceItsCommandIsDealtWith(t *testing.T) {
-	line := func(c *testClient, id, text string) {
-		for _, r := range text {
-			pressed(c, id, protocol.Key{Code: r, Text: string(r)})
-		}
-		pressed(c, id, protocol.Key{Code: uv.KeyEnter})
-	}
-	for name, deal := range map[string]func(ts *Tabs, other *testClient, id string){
-		"entered":      func(_ *Tabs, w *testClient, id string) { pressed(w, id, protocol.Key{Code: uv.KeyEnter, Read: true}) },
-		"cleared":      func(_ *Tabs, w *testClient, id string) { pressed(w, id, protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}) },
-		"run some way": func(ts *Tabs, _ *testClient, id string) { ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter}) },
+// Once it's entered in any window, the shell is like any other, and the windows
+// are told.
+func TestAShellIsOrdinaryOnceItsCommandIsEntered(t *testing.T) {
+	for name, enter := range map[string]func(ts *Tabs, other *testClient, id string){
+		"with enter": func(_ *Tabs, w *testClient, id string) { pressedRead(w, id, enterKey) },
+		"some way":   func(ts *Tabs, _ *testClient, id string) { ts.Get(id).Term.SendKey(uv.Key{Code: 'o', Mod: uv.ModCtrl}) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, ts, c, other, id, made := commandToRead(t)
-			deal(ts, other, id)
-			eventually(t, busy, "the mark to go", func() bool { return !ts.Get(id).Record.ToRead })
-			line(other, id, "touch "+made+"-2")
+			srv, ts, _, other, id, made := commandToRead(t)
+			third := readingWindow(t, srv, id)
+			enter(ts, other, id)
+			for _, w := range []*testClient{other, third} {
+				w.next("that it's over", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
+			}
+			eventually(t, busy, "it to run", func() bool { return there(made) })
+			for _, r := range "touch " + made + "-2" {
+				pressed(third, id, protocol.Key{Code: r, Text: string(r)})
+			}
+			pressed(third, id, enterKey)
 			eventually(t, busy, "the user's own command to run", func() bool { return there(made + "-2") })
-			c.none("a word about it", 100*time.Millisecond, isType(protocol.TypeInfo))
 		})
+	}
+}
+
+// Neither runs the command, and both can leave it at the prompt: ctrl+c in a
+// history search, and an enter that only adds a line.
+func TestWhatLeavesACommandAtThePromptLeavesItUnread(t *testing.T) {
+	for name, keys := range map[string][]protocol.Key{
+		"ctrl+c in a search": {{Code: 'r', Mod: int(uv.ModCtrl)}, ctrlC},
+		"alt+enter":          {{Code: uv.KeyEnter, Mod: int(uv.ModAlt)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ts, _, other, id, made := commandToRead(t)
+			pressedRead(other, id, keys...)
+			time.Sleep(300 * time.Millisecond)
+			pressed(other, id, enterKey)
+			other.next("that it's still to be read", isTyped(id, "touch made"))
+			time.Sleep(300 * time.Millisecond)
+			if there(made) || !ts.Get(id).Record.ToRead {
+				t.Error("an enter nobody had read it for ran it")
+			}
+		})
+	}
+}
+
+// ctrl+c never runs anything, so it needn't wait for the command to be read.
+func TestAnUnreadCommandCanBeCleared(t *testing.T) {
+	_, ts, _, other, id, made := commandToRead(t)
+	pressed(other, id, ctrlC)
+	eventually(t, busy, "a new prompt", func() bool { return strings.Count(lastLines(ts.Get(id).Term, 24), "ready>") == 2 })
+	pressedRead(other, id, enterKey)
+	time.Sleep(300 * time.Millisecond)
+	if there(made) {
+		t.Error("it ran")
 	}
 }
 

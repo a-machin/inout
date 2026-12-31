@@ -377,12 +377,14 @@ const (
 	// ID the ask's, and TypeTyped that Text is being typed now. They go to the
 	// window that asked, which keeps the user's keys from that shell until the
 	// command has been on screen. An info with the same ID says it wasn't typed.
-	// While nobody has entered or cleared it, a window that goes to the tab, or
-	// whose enter there was dropped (Key.Read), gets a TypeTyped too, with no ID,
-	// and no Text when the server has restarted since.
-	TypeTyping = "typing"
-	TypeTyped  = "typed"
-	TypeReply  = "reply" // the answer to a call
+	// While nobody has entered it, a window that goes to the tab, or whose key
+	// there was dropped (Read), gets a TypeTyped too, with no ID, and no Text when
+	// the server has restarted since. TypeTypedOver says that Tab's has been
+	// entered, to every window whose hello has MarksRead.
+	TypeTyping    = "typing"
+	TypeTyped     = "typed"
+	TypeTypedOver = "typed-over"
+	TypeReply     = "reply" // the answer to a call
 	// TypeNote is a line Claude flagged its tab with (inout look), for a
 	// window on the tab to show for a moment: Tab and Text.
 	TypeNote = "note"
@@ -621,9 +623,13 @@ type Message struct {
 	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
-	// MarksRead, in hello, says the window marks an enter with Key.Read. One
+	// MarksRead, in hello, says the window marks keys and pastes with Read. One
 	// that doesn't has only the server's short wait after a command is typed.
 	MarksRead bool `json:"marksRead,omitempty"`
+	// Read, on a key or a paste, says the window let it through after a command
+	// typed for the user in Tab was read there. Without it, it does nothing
+	// while the command waits.
+	Read bool `json:"read,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -1916,15 +1922,22 @@ type Key struct {
 	Code    rune   `json:"code,omitempty"`
 	Shifted rune   `json:"shifted,omitempty"`
 	Base    rune   `json:"base,omitempty"`
-	// Read, on an enter, says it was pressed after a command typed for the user
-	// in that tab was read in this window. Without it, it doesn't run one.
-	Read bool `json:"read,omitempty"`
 }
 
 // Enters reports whether k enters what's at a prompt.
 func (k Key) Enters() bool {
-	mod := uv.KeyMod(k.Mod) &^ (uv.ModCapsLock | uv.ModNumLock)
+	mod := uv.KeyMod(k.Mod) &^ (uv.ModCapsLock | uv.ModNumLock | uv.ModShift) // a program is sent the same with shift
 	return k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter || mod == uv.ModCtrl && (k.Code == 'j' || k.Code == 'm')
+}
+
+// RunsLine reports whether k enters a line that's whole. With alt, enter only
+// adds a line in zsh.
+func (k Key) RunsLine() bool { return k.Enters() && uv.KeyMod(k.Mod)&uv.ModAlt == 0 }
+
+// Interrupts reports whether k is ctrl+c. In a shell's history search it leaves
+// what was at the prompt before, so it doesn't always clear that.
+func (k Key) Interrupts() bool {
+	return k.Code == 'c' && uv.KeyMod(k.Mod)&^(uv.ModCapsLock|uv.ModNumLock) == uv.ModCtrl
 }
 
 // KeyFrom converts an uv.Key. Key repeat is not carried.

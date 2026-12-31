@@ -91,7 +91,7 @@ type client struct {
 	takesChanges bool
 	takesAsks    bool      // its hello said it shows InOut's own questions
 	takesActs    bool      // and that it does what an agent asks of it (act.go)
-	marksRead    bool      // it marks an enter with Read, from its hello
+	marksRead    bool      // it marks the keys it lets through with Read (toread.go)
 	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
@@ -440,7 +440,7 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
-			if c.unread(id, *m.Key) {
+			if c.unread(id, m) {
 				return
 			}
 			c.srv.tabs.keyed(id)
@@ -455,6 +455,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypePaste:
 		c.inputIn(m, "a paste", func(id string, tm *term.Term) {
+			if c.unread(id, m) {
+				return
+			}
 			if m.Text != "" {
 				c.srv.drafting(id, true)
 			}

@@ -707,6 +707,8 @@ type Server struct {
 	draftMu sync.Mutex
 	drafts  map[string]*draftSwap
 
+	toRead sync.Mutex // held while windows are told of a command to read (toread.go)
+
 	finds finds // what was said in every session (see find.go)
 }
 

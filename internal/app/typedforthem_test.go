@@ -319,13 +319,72 @@ func TestAnEnterElsewhereDoesntStopTheNext(t *testing.T) {
 	}
 }
 
-// ctrl+c clears the command, so what's entered after is the user's own.
-func TestClearingTheCommandEndsTheGuard(t *testing.T) {
+// ctrl+c can always clear the command, and what's typed after goes as usual.
+func TestClearingTheCommand(t *testing.T) {
 	h, clock := commandEntered(t)
+	if !keySent(h, "ctrl+c") {
+		t.Error("ctrl+c did nothing before the command was read")
+	}
 	waited(h, clock, repeatWithin, true)
-	h.m.enters++ // one elsewhere
 	if !keySent(h, "ctrl+c") || !keySent(h, "l") || !keySent(h, "enter") {
 		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// ctrl+c in a shell's history search puts the command back, so an enter that
+// may be held still does nothing.
+func TestCtrlCDoesntEndTheGuard(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	keySent(h, "ctrl+c")
+	h.m.enters, h.m.enterAt = h.m.enters+1, h.m.now() // one held from elsewhere
+	if keySent(h, "enter") {
+		t.Error("it went")
+	}
+}
+
+// An enter that only adds a line isn't the one that runs it.
+func TestALineAddedToTheCommand(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "alt+enter") {
+		t.Fatalf("it says %q", h.m.notice)
+	}
+	if keySent(h, "enter") {
+		t.Error("the one after it went at once")
+	}
+}
+
+// Entered in another window, there's nothing left to read.
+func TestACommandEnteredElsewhere(t *testing.T) {
+	h, _ := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTypedOver, Tab: "o"})
+	if !keySent(h, "l") || !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// The user was in another program, where enter was held as this window came
+// back.
+func TestAWindowBehindAnotherHasntReadIt(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	h.update(tea.BlurMsg{})
+	*clock = clock.Add(time.Minute)
+	h.update(tea.FocusMsg{})
+	if keySent(h, "enter") {
+		t.Error("one went as the window came back")
+	}
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+
+	h, clock = commandEntered(t)
+	h.update(tea.BlurMsg{})
+	waited(h, clock, time.Minute, true)
+	if h.m.toRead["o"].read {
+		t.Error("it's taken to be read behind another window")
 	}
 }
 
@@ -428,7 +487,7 @@ func markedEnter(t *testing.T, h *harness) bool {
 	h.update(key("enter"))
 	for _, m := range h.srv.take() {
 		if m.Type == protocol.TypeKey {
-			if !m.Key.Read {
+			if !m.Read {
 				t.Error("it went without its mark")
 			}
 			return true

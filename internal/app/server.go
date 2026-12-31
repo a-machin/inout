@@ -346,6 +346,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.commandComing(msg.ID, msg.Tab)
 	case protocol.TypeTyped:
 		m.commandTyped(msg.ID, msg.Tab, msg.Text)
+	case protocol.TypeTypedOver:
+		delete(m.toRead, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {

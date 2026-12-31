@@ -25,8 +25,8 @@ import (
 // held too. commandsDue looks after each update whether to ask again, so
 // nothing has to remember to.
 //
-// The enter that goes says it was read (Key.Read), and the server drops one that
-// doesn't, so a window it hasn't told of the command can't run it either.
+// What goes says that it was read (Message.Read), and the server drops the rest,
+// so a window it hasn't told of the command can't run it either.
 
 const (
 	// repeatWithin is the longest a Mac waits before a held key repeats, and a
@@ -163,10 +163,10 @@ func (m *Model) timesShown(tab, text string) int {
 }
 
 // inView reports whether tab is what the keys are in, drawn and with nothing
-// over it.
+// over it, in the window that's in front.
 func (m *Model) inView(tab string) bool {
 	s := m.screens[tab]
-	return s != nil && len(s.lines) > 0 && !m.nothingOpen() && m.shellLayout().Over == 0 && m.termID() == tab && m.mode == modeTab && !m.placeShowing() && !m.paletteUp() && !m.helpUp() && !m.sideCovers() && !m.scrolledBack() &&
+	return s != nil && !m.behind && len(s.lines) > 0 && !m.nothingOpen() && m.shellLayout().Over == 0 && m.termID() == tab && m.mode == modeTab && !m.placeShowing() && !m.paletteUp() && !m.helpUp() && !m.sideCovers() && !m.scrolledBack() &&
 		(m.shell.float == nil || m.openTabFloat() != nil)
 }
 
@@ -252,10 +252,11 @@ func (m *Model) terminalLate(l readLate) {
 	}
 }
 
-// unreadCommand reports whether a key for tab, nil for a paste, does nothing, as
-// a command there may not have been read when it was pressed.
-func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
-	c := m.toRead[tab]
+// unreadCommand reports whether msg, a key or a paste for tab, does nothing, as a
+// command there may not have been read when it was pressed. It marks one that
+// goes for the server.
+func (m *Model) unreadCommand(tab string, msg *protocol.Message) bool {
+	c, key := m.toRead[tab], msg.Key
 	if c == nil {
 		return false
 	}
@@ -264,23 +265,32 @@ func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
 		return true
 	}
 	c.typed = true // the server never said
-	enter := key != nil && isEnter(key.Code, uv.KeyMod(key.Mod))
-	if enter && c.ready && m.enters == c.enters+1 {
-		key.Read = true
-		delete(m.toRead, tab)
-		return false
-	}
-	if !enter && c.read {
-		if key != nil && key.Code == 'c' && uv.KeyMod(key.Mod) == uv.ModCtrl {
-			delete(m.toRead, tab) // the command is cleared, and what comes next is theirs
+	if key != nil && key.Enters() {
+		if c.ready && m.enters == c.enters+1 {
+			msg.Read = true
+			if key.RunsLine() {
+				delete(m.toRead, tab)
+			}
+			return false
 		}
+		m.notice = enterMayBeHeld
+		return true
+	}
+	msg.Read = c.read
+	if c.read || key != nil && key.Interrupts() {
 		return false
 	}
 	m.notice = notYetRead
-	if enter {
-		m.notice = enterMayBeHeld
-	}
 	return true
+}
+
+// back is this window having the keys again. An enter may have been held as it
+// got them, so it counts as one.
+func (m *Model) back() {
+	if m.behind {
+		m.behind = false
+		m.enters, m.enterAt = m.enters+1, m.now()
+	}
 }
 
 // commandsReconnected is a new server, which can't answer what the old one was
