@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
@@ -101,18 +102,18 @@ func (s *Server) tryClick(set settings.Settings) {
 // paneURL is the address Warp gives a pane, whichever of its builds it is, and
 // bundleID an app's.
 var (
-	paneURL  = regexp.MustCompile(`\Awarp[a-z]*://session/[0-9a-fA-F]{32}\z`)
-	bundleID = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+\z`)
+	paneURL  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\Awarp[a-z]*://session/[0-9a-fA-F]{32}\z`) })
+	bundleID = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+\z`) })
 )
 
 // frontOf is what a window's hello said of its terminal, without anything that
 // isn't what it should be: a click opens it.
 func frontOf(said *protocol.Front) protocol.Front {
 	var at protocol.Front
-	if said != nil && paneURL.MatchString(said.URL) {
+	if said != nil && paneURL().MatchString(said.URL) {
 		at.URL = said.URL
 	}
-	if said != nil && bundleID.MatchString(said.App) {
+	if said != nil && bundleID().MatchString(said.App) {
 		at.App = said.App
 	}
 	return at

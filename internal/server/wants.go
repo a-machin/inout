@@ -71,6 +71,7 @@ var callWants = map[string]string{
 	"improve-run":        "look for improvements to your instructions",
 	"goes":               "start sessions that each try the same job",
 	"commands":           "read or add to this project's saved commands",
+	"tour-set":           "give you a tour of what it changed",
 	"wait":               "wait for something, for the session",
 	"carry-on":           "have stopped sessions carry on",
 	"closing-questions":  "ask a session its closing questions",
@@ -84,6 +85,8 @@ var callWants = map[string]string{
 	"dev-start":          "start a dev server",
 	"dev-stop":           "stop a dev server",
 	"dev-restart":        "restart a dev server",
+
+	"notification-clicked": "take your window to the tab a notification was about",
 }
 
 // onlyReports is whether call op has nothing in it that the program needs.
