@@ -92,7 +92,7 @@ func commandLabel(words []string) string {
 	name := path.Base(words[0])
 	depth, known := programs[name]
 	if !known {
-		// A script of Ash's own, run by its path.
+		// A script of the user's own, run by its path.
 		script := strings.TrimSuffix(name, path.Ext(name))
 		if at := words[0]; strings.Contains(at, "/") && !strings.HasSuffix(at, "/") && !strings.Contains(at, "://") && !underUsers(at) && isScriptName(script) {
 			return script + " (script)"

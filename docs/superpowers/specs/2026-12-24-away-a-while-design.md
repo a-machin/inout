@@ -4,7 +4,7 @@ A page for coming back after a long break: what happened in each project, what's
 
 Written from batch-6 at 108d07b5. 
 
-## Ash's three conditions
+## The user's three conditions
 
 > yes, as long as we make it something A) easy to find, it should ideally understand you've been away for a while so does this for you and B) not too token heavy and C) informative - not misrepresenting
 

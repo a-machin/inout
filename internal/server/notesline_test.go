@@ -60,7 +60,7 @@ func TestCtrlEnterInTheNotesTypesTheLine(t *testing.T) {
 		t.Error("the line doesn't count as typed and not sent")
 	}
 	w.typeText(id, "\r")
-	eventually(t, 5*time.Second, "Ash's enter to send it", func() bool { return typed(out) == "ship it\n" })
+	eventually(t, 5*time.Second, "the user's enter to send it", func() bool { return typed(out) == "ship it\n" })
 }
 
 func TestALineOfTheNotesIsRefused(t *testing.T) {
@@ -121,7 +121,7 @@ func TestALineOfTheNotesIsRefused(t *testing.T) {
 	refused("a page over it", line(notes, "x"), "no session is behind")
 }
 
-// What Ash types while the line waits its turn is seen, and one given up on is
+// What the user types while the line waits its turn is seen, and one given up on is
 // never typed later.
 func TestALineOfTheNotesLooksAgainAtItsTurn(t *testing.T) {
 	was := sendWait
@@ -158,7 +158,7 @@ func TestALineOfTheNotesLooksAgainAtItsTurn(t *testing.T) {
 	}
 }
 
-// A command an agent typed for Ash to run isn't added to.
+// A command an agent typed for the user to run isn't added to.
 func TestALineOfTheNotesIsntAddedToAnAgentsCommand(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	shell := mustNew(t, ts, "shell", dir, "sh")

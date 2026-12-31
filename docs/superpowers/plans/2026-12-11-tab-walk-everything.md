@@ -44,10 +44,10 @@
   - `type Stop struct { Tab string; Project string; Back bool }` - Tab only: a tab. Project set, Back false: a project row (Tab is the tab it lands on, the first of `Tabs(all, project)`, "" for an empty project). Back true: leaving Project.
   - `func Walk(all []protocol.TabInfo, projects []protocol.ProjectInfo) []Stop` - the loop: top-level Rows in order; a tab row is a tab stop; a project row is a project stop, then that project's tabs after its first, then a Back stop.
 
-- [ ] **Step 1: Write failing tests** in `barorder_test.go`, with the spec's worked example as a fixture (harness `h`; InOut `in` with forum `inf` (Kind "forum"), main `inm` (Key "main"), `1a1` (Parent inm, Depth 1); AB-616 `sd` with forum `sdf`, main `sdm`; loose `scratch`, `notes`; all in tree order as the server sends them):
+- [ ] **Step 1: Write failing tests** in `barorder_test.go`, with the spec's worked example as a fixture (harness `h`; InOut `in` with forum `inf` (Kind "forum"), main `inm` (Key "main"), `1a1` (Parent inm, Depth 1); AB-642 `sd` with forum `sdf`, main `sdm`; loose `scratch`, `notes`; all in tree order as the server sends them):
   - `TestRowsTopLevel`: `Rows(all, projects, "")` is `h, in, sd, scratch, notes` (Number of `scratch` is 4).
   - `TestRowsInProject`: `Rows(all, projects, "in")` is `inf, inm, 1a1`; `Number(all, projects, "1a1") == 3`.
-  - `TestRowsSkipArchived`: AB-616 archived: top-level Rows `h, in, scratch, notes`.
+  - `TestRowsSkipArchived`: AB-642 archived: top-level Rows `h, in, scratch, notes`.
   - `TestRowsHarnessChildrenBeforeProjects`: a tab under the harness (Depth 1) comes before `in`.
   - `TestRowsNoProjects`: no projects: Rows is just the tabs.
   - `TestWalkWorkedExample`: `Walk` is exactly `{Tab:h} {Project:in,Tab:inf} {Tab:inm} {Tab:1a1} {Project:in,Back:true} {Project:sd,Tab:sdf} {Tab:sdm} {Project:sd,Back:true} {Tab:scratch} {Tab:notes}`.
@@ -70,11 +70,11 @@
 - Produces: `func (m *Model) goToRow(r barorder.Row)` - a tab row goes to the tab (`focusAsInput` via `clickTab`-like path, unfolding with `revealTab`); a project row goes into the project (`m.landProject(id)` from Task 3; until then implement `landProject` here: if the project has tabs, go to its first, else send `TypeProject{Project: id}`).
 
 - [ ] **Step 1: Failing tests:**
-  - `TestTopLevelProjectRowsNumbered` (app): `treeWindow(t, o, "", "h", treeTabs)`; `barText` shows `1 harness`, `2` on the AB-616 row, `3` on AB-700, `4 zsh`.
-  - `TestNumberKeyIntoProject` (app): at the top level, prefix then 2 focuses `main` (AB-616's first tab) and sends a show for it, no `TypeGoToNumber`.
+  - `TestTopLevelProjectRowsNumbered` (app): `treeWindow(t, o, "", "h", treeTabs)`; `barText` shows `1 harness`, `2` on the AB-642 row, `3` on AB-700, `4 zsh`.
+  - `TestNumberKeyIntoProject` (app): at the top level, prefix then 2 focuses `main` (AB-642's first tab) and sends a show for it, no `TypeGoToNumber`.
   - `TestNumberKeyLooseTabAfterProjects`: prefix then 4 focuses `loose`.
-  - `TestTabBarDigitOnProjectRow`: in the tab bar at the top level, `2` goes into AB-616.
-  - `TestListTabsNumbersMatchScreen` (server): with `projectWindow(t)`, each listed tab's `Number` equals `barorder.Number` over the server's own `tabsMessage` tabs and projects, and a top-level tab after the projects gets its number counting the project rows; ab-616's main agent's number is its place in ab-616's list, not the whole list.
+  - `TestTabBarDigitOnProjectRow`: in the tab bar at the top level, `2` goes into AB-642.
+  - `TestListTabsNumbersMatchScreen` (server): with `projectWindow(t)`, each listed tab's `Number` equals `barorder.Number` over the server's own `tabsMessage` tabs and projects, and a top-level tab after the projects gets its number counting the project rows; ab-642's main agent's number is its place in ab-642's list, not the whole list.
 - [ ] **Step 2: Run** `go test ./internal/app/ ./internal/server/ -run 'Numbered|NumberKey|DigitOnProject|NumbersMatch'` - FAIL.
 - [ ] **Step 3: Implement.** Left list numbers come from the row's place in `barorder.Rows(m.allTabs, m.projects, m.barProject())`; project rows draw their number where `▸` was (keep `▸` after the number). Number keys always resolve in the window (drop the `sectionsApply` branch and the `TypeGoToNumber` send). `listed` builds `[]protocol.TabInfo` (ID, Kind, Key, Role, ProjectID, Depth) and `[]protocol.ProjectInfo` (ID, Archived) from `inTreeOrder` and `s.work.List()`, in-bar tabs only, and sets `Number: barorder.Number(...)`; `numberOf` the same. Update `TestLookHelp`'s golden only if its text changes.
 - [ ] **Step 4: Run** `make test` - PASS.
@@ -115,7 +115,7 @@
 - [ ] **Step 1: Failing tests:**
   - `TestTabBarWalkKeepsBarOpen`: tab bar open on `inm`: ctrl+shift+n lands on 1a1, mode still `modeTabBar`, `barSelection` on 1a1.
   - `TestTabBarWalkBackHighlightsProject`: from 1a1 in the tab bar, ctrl+shift+n: window project "" after the server's reply, the bar shows the top level with the InOut row picked, Home not open; next again lands on sdf, bar still open.
-  - `TestTabBarWalkFromBrowse`: browsing AB-616 while on `inm`: ctrl+shift+n lands on 1a1 and browsing ends.
+  - `TestTabBarWalkFromBrowse`: browsing AB-642 while on `inm`: ctrl+shift+n lands on 1a1 and browsing ends.
   - `TestTabBarJKStillOnlyHighlight`: j moves the highlight, no show sent.
 - [ ] **Step 2: Run** `go test ./internal/app/ -run TabBarWalk` - FAIL.
 - [ ] **Step 3: Implement.** The walk's landing in tab bar mode keeps `modeTabBar` (don't call `clickTab`, which leaves it) and moves `barSel`/`barPick` to the landing row.
@@ -129,9 +129,9 @@
 - Test: `internal/app/tabbar_test.go` (rewrite `TestTabBarClickBackRow`, `TestTabBarClickProjectRow`)
 
 - [ ] **Step 1: Failing tests:**
-  - `TestClickProjectRowGoesIn`: top level on `h`, click AB-616's row: focuses `main`, window not in tab bar mode.
-  - `TestClickBackGoesOut`: in AB-616 on `1b1`, click Back: sends `TypeProject{Project: ""}`, Home opens on `project:ab-616`.
-  - `TestClickBackInTabBar`: same with the tab bar holding the keys: bar shows the top level with AB-616 picked, Home not open.
+  - `TestClickProjectRowGoesIn`: top level on `h`, click AB-642's row: focuses `main`, window not in tab bar mode.
+  - `TestClickBackGoesOut`: in AB-642 on `1b1`, click Back: sends `TypeProject{Project: ""}`, Home opens on `project:ab-642`.
+  - `TestClickBackInTabBar`: same with the tab bar holding the keys: bar shows the top level with AB-642 picked, Home not open.
   - `TestEnterProjectRowStillPeeks`: `TestTabBarEnterProjectRow` unchanged and passing.
 - [ ] **Step 2: Run** - FAIL. **Step 3: Implement.** **Step 4: Run** `make test` - PASS.
 - [ ] **Step 5: Commit** `feat(app): clicking a project row or Back goes there`.
@@ -143,11 +143,11 @@
 - Test: `internal/app/home_test.go`
 
 - [ ] **Step 1: Failing tests:**
-  - `TestHomeNumbers`: top-level Home shows `1` on harness, `2` on AB-616, `3` on AB-700, `4` on the loose zsh; AB-616's tabs show no number.
-  - `TestHomeDigitGoes`: `2` on Home closes it and goes into AB-616 (focuses `main`); `4` goes to `loose`.
+  - `TestHomeNumbers`: top-level Home shows `1` on harness, `2` on AB-642, `3` on AB-700, `4` on the loose zsh; AB-642's tabs show no number.
+  - `TestHomeDigitGoes`: `2` on Home closes it and goes into AB-642 (focuses `main`); `4` goes to `loose`.
   - `TestHomeClickTabGoes`: click on the 1B1 row: Home closes, 1B1 focused.
   - `TestHomeClickProjectGoesIn`: click on the AB-700 row: Home closes, focuses `other`.
-  - `TestHomeClickFoldArrow`: click on AB-616's fold arrow folds it, Home stays open.
+  - `TestHomeClickFoldArrow`: click on AB-642's fold arrow folds it, Home stays open.
   - `TestHomeDragStillMoves`: existing drag test still passes.
   - `TestHomeWheel`: wheel down moves the highlight down one row.
 - [ ] **Step 2: Run** `go test ./internal/app/ -run Home` - FAIL. **Step 3: Implement.** **Step 4: Run** `make test` - PASS.

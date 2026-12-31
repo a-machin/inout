@@ -1,6 +1,6 @@
 # What a project is about, and one count of the sessions at work
 
-Ash, 23 December, on the top of column 2: "the project summary here isn't really "What is this project about" it's more "What's going on" - not the same thing". And on the top bar: "the amount of projects working reports 10 at the top bar, but that doesn't make snese?"
+The user, 23 December, on the top of column 2: "the project summary here isn't really "What is this project about" it's more "What's going on" - not the same thing". And on the top bar: "the amount of projects working reports 10 at the top bar, but that doesn't make snese?"
 
 ## What a project is about
 
@@ -11,8 +11,8 @@ Column 2 had no text of the project's own. It showed its main agent's session su
     in one window.
     Now: prefix s being fixed after review
 
-- **Where it's kept.** `about` in the project's own `settings.json`, with its colour, agent and model. That file, its tool (`settings`) and telling the windows belong to the project settings work. Its page will be where Ash edits it.
-- **Under it, dimmed,** the main agent's now line: `Now: ...`, or `At 14:02: ...` when Ash has typed something since it was written. With no now line it's `Main agent: ` and its summary or its state. The summary is no longer shown where the now line is, as that is what was read as the project's purpose.
+- **Where it's kept.** `about` in the project's own `settings.json`, with its colour, agent and model. That file, its tool (`settings`) and telling the windows belong to the project settings work. Its page will be where the user edits it.
+- **Under it, dimmed,** the main agent's now line: `Now: ...`, or `At 14:02: ...` when the user has typed something since it was written. With no now line it's `Main agent: ` and its summary or its state. The summary is no longer shown where the now line is, as that is what was read as the project's purpose.
 - **With none** it says "No description yet. Ask its main agent for one." It never falls back to a status.
 - **Today's projects.** The next prompt a main agent gets carries one short request to write it. That's about 90 tokens and one tool call per project, once, on a turn it was taking anyway. Nobody is woken for it. `work.json` remembers it was asked (`aboutAsked`), so one that doesn't answer isn't asked again. It's told to use `ifEmpty`, which only fills an empty one: if you've written one by then, even an empty one, yours stays and it's told there's one already. That's checked as it's written, with the project's settings locked. When you ask an agent for one yourself it leaves `ifEmpty` out, and yours is replaced. A main agent that an older InOut started is skipped until it's started again, because it hasn't got the tool, and reloading its tab leaves the same Claude running. So is one whose project's `settings.json` has a mistake in it.
 - **Elsewhere.** The project picker, the palette's line for a project, the main agent's card in the Overview, `projects_list` and `project_status`. A session is told as it starts, before anything else about its work.

@@ -80,7 +80,7 @@ func TestMoveOldReposFileMovesColoursFile(t *testing.T) {
 func TestMoveOldReposFileLeavesProjectsStore(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", dir)
-	store := `[{"id":"ab-616","name":"AB-616","created":1}]`
+	store := `[{"id":"ab-642","name":"AB-642","created":1}]`
 	writeState(t, dir, map[string]string{"projects.json": `{"/x": "#fff"}`, "work.json": store})
 	if err := MoveOldReposFile(); err != nil {
 		t.Fatal(err)

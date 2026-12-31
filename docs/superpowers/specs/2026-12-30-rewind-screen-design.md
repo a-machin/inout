@@ -2,7 +2,7 @@
 
 Claude redraws its screen all the time, so scrolling back doesn't always have what you saw: something red went past, the screen was drawn again and it's gone. "See what this tab showed earlier" steps the screen back through what it showed.
 
-Ash: "as long as it's performant, I'd be okay with this".
+The user: "as long as it's performant, I'd be okay with this".
 
 This is stage 1: going back on one tab. A track along the bottom with marks for messages and edits, and longer history, are stage 2 and not here.
 
@@ -34,20 +34,20 @@ Two places see to that, in `internal/app/pastinput.go`, and no other has to. `fo
 
 Nothing pressed for a past screen reaches the program as rewinding ends either:
 
-- When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until Ash pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
-- What the mouse does counts as Ash leaving only if it copied, was on the bar's buttons or took the keys elsewhere. Anything else that ends rewinding, such as taking another pane out of the split, stops typing too.
-- When Ash copies, pins or sends some of a past screen to a plugin, that ends rewinding and typing stops in the same way. The bar had just said that enter copies, so an enter straight after a drag would answer Claude or run what's at the prompt. If the plugin opens something to type in, that has the keys at once.
+- When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until the user pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
+- What the mouse does counts as the user leaving only if it copied, was on the bar's buttons or took the keys elsewhere. Anything else that ends rewinding, such as taking another pane out of the split, stops typing too.
+- When the user copies, pins or sends some of a past screen to a plugin, that ends rewinding and typing stops in the same way. The bar had just said that enter copies, so an enter straight after a drag would answer Claude or run what's at the prompt. If the plugin opens something to type in, that has the keys at once.
 - `esc` leaves, and no letter does. `q` did, so typing "quiche" at a past screen gave the program "uiche" and an enter. From the cursor `q` goes back to stepping, as `esc` does.
 - `esc` again within 750 ms of the last is dropped, held down or pressed again, and the bar says to pause when it was pressed. So is the wheel while it runs on. If the window stalls for 750 ms while the key is held down, one repeat can still get through.
-- A question, another pop-up, a plugin's float (a decision, say) or a shell an agent opens can wait for rewinding to end and open as it does. In the first second no click on it, or on its buttons in the bar, does anything, also when Ash left with `esc`.
-- The prefix leaves before Ash has said what for, and nothing shows it. So when it's let go, or what follows it leaves Ash at the same session or the strip under it (an arrow with no pane that way, say), typing stops too. What it opens or goes to has the keys at once. Pressed twice, it still sends the prefix to the program, as without rewinding, and then typing stops.
+- A question, another pop-up, a plugin's float (a decision, say) or a shell an agent opens can wait for rewinding to end and open as it does. In the first second no click on it, or on its buttons in the bar, does anything, also when the user left with `esc`.
+- The prefix leaves before the user has said what for, and nothing shows it. So when it's let go, or what follows it leaves the user at the same session or the strip under it (an arrow with no pane that way, say), typing stops too. What it opens or goes to has the keys at once. Pressed twice, it still sends the prefix to the program, as without rewinding, and then typing stops.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 
 ## Never on disk
 
-A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when Ash runs `clear` or `reset` on its own in a zsh that InOut started, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
+A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What the user copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the user runs `clear` or `reset` on its own in a zsh that InOut started, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
 
-Clearing goes by the shell's own marks for the command, not by the codes that wipe the screen: Claude prints the same ones to draw itself again, which is what rewinding is most for. So `ctrl+l`, `clear && something`, an alias and a shell without the marks leave them. `command clear`, `/usr/bin/clear` and `clear;` count. A past screen that's up in another window stays there until Ash steps or leaves, as what copy mode has frozen does.
+Clearing goes by the shell's own marks for the command, not by the codes that wipe the screen: Claude prints the same ones to draw itself again, which is what rewinding is most for. So `ctrl+l`, `clear && something`, an alias and a shell without the marks leave them. `command clear`, `/usr/bin/clear` and `clear;` count. A past screen that's up in another window stays there until the user steps or leaves, as what copy mode has frozen does.
 
 Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
 
@@ -75,7 +75,7 @@ Measured on an M3 Pro that was busy with other sessions' tests, with a made-up p
 
 ## Our picks
 
-For Ash to change:
+For the user to change:
 
 - Ten minutes, 4 MB a tab, 100 MB in all.
 - `]` after the prefix, beside copy mode's `[`. The prefix menu has no room for another line at 80 by 24, so it shares the side view's (`v ]`), as copy mode's has the letters.

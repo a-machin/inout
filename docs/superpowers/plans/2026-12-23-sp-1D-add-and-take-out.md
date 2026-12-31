@@ -24,10 +24,10 @@
 
 ## Review Focus
 
-1. The picked tab closes while Ash chooses a side: nothing is added, the bar says why, and the `h` never reaches a program (Task 3).
+1. The picked tab closes while the user chooses a side: nothing is added, the bar says why, and the `h` never reaches a program (Task 3).
 2. An agent moves the window to another session while the list or the side question is up: nothing is added out of sight (Tasks 2 and 3).
 3. A paste while choosing a side: ends the mode, no pane is added (Task 3).
-4. Ash types the name of a tab already in the split to add it again: only "Take out <name>" shows, never a second row that does nothing (Task 2).
+4. The user types the name of a tab already in the split to add it again: only "Take out <name>" shows, never a second row that does nothing (Task 2).
 5. A window too narrow for the split it's in: taking out still works from the list (Task 4).
 
 ## Files

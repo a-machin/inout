@@ -96,7 +96,7 @@ func TestFindsWhatWasSaid(t *testing.T) {
 	if _, ok = f.find("docs certificate", "", "s1"); ok {
 		t.Fatal("words in different messages don't match")
 	}
-	if hit, ok = f.find("saas certificate", "SaaS console", "s1"); !ok || !strings.Contains(hit.Line, "Which certificate") {
+	if hit, ok = f.find("kitchen certificate", "Kitchen Timer", "s1"); !ok || !strings.Contains(hit.Line, "Which certificate") {
 		t.Fatalf("a word in the project's name counts: %+v %v", hit, ok)
 	}
 	if _, ok = f.find("output", "", "s1"); ok {

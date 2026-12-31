@@ -1,8 +1,8 @@
 # 3K Undo a split with the mouse
 
-This document outlines how Ash takes a pane out of a split with the mouse. Until now it needed a key: `ctrl+b` `!`, a "Take out" row after `ctrl+b` `s`, or `x` while arranging. Opening notes, a forum or a board straight into a pane is the other half of 3K and has its own spec.
+This document outlines how the user takes a pane out of a split with the mouse. Until now it needed a key: `ctrl+b` `!`, a "Take out" row after `ctrl+b` `s`, or `x` while arranging. Opening notes, a forum or a board straight into a pane is the other half of 3K and has its own spec.
 
-## What Ash sees
+## What the user sees
 
 Every pane has a button at the right end of its title.
 
@@ -22,11 +22,11 @@ Dragging a pane by its title onto column 2 or Projects does the same. The column
 
 | Option | For | Against |
 |---|---|---|
-| `×` | Floats have it, so it's known | Reads as "close". Ash: "might be confusing as a close" |
+| `×` | Floats have it, so it's known | Reads as "close". The user: "might be confusing as a close" |
 | **`▯ ▯ unsplit`** | Two boxes apart is what it does, and the word says it | Without the word, two boxes alone are a guess until the pointer is on them |
 | `[] []` | Plain characters, drawn by every font | Looks like code |
 
-Picked the second, which `main` settled from Ash's own suggestion. Each box is one cell wide. Menlo, macOS's usual terminal font, has it, and macOS borrows it for a font that doesn't, such as Monaco. `◫` (a side view) and `◧` (a tab in a split) are one box with a line down it, so they don't look like two apart. One risk: a font with no such character at all shows an empty box for anything it lacks, which looks much the same. The mark is one constant, so `[] []` is a one-line change.
+Picked the second, which `main` settled from the user's own suggestion. Each box is one cell wide. Menlo, macOS's usual terminal font, has it, and macOS borrows it for a font that doesn't, such as Monaco. `◫` (a side view) and `◧` (a tab in a split) are one box with a line down it, so they don't look like two apart. One risk: a font with no such character at all shows an empty box for anything it lacks, which looks much the same. The mark is one constant, so `[] []` is a one-line change.
 
 ## When there isn't room
 

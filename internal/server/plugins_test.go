@@ -430,7 +430,7 @@ func TestPluginTabRecordHasProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.work = ws
-	p, err := ws.Create("AB-616 Sign-in", "AB-616", time.Now())
+	p, err := ws.Create("AB-642 Sign-in", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3481,7 +3481,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	for i, tab := range barTabs(srv.tabs.List()) {
 		order[tab.Record.ID] = i + 1
 	}
-	wantProject := map[string]string{ids["main"]: "AB-616", ids["a2"]: "AB-616", ids["b1"]: "AB-700", ids["b2"]: "AB-700"}
+	wantProject := map[string]string{ids["main"]: "AB-642", ids["a2"]: "AB-642", ids["b1"]: "AB-700", ids["b2"]: "AB-700"}
 	for _, p := range list {
 		if p.Number != want[p.ID] {
 			t.Errorf("tabs/list numbers %s %d, list_tabs %d", p.ID, p.Number, want[p.ID])

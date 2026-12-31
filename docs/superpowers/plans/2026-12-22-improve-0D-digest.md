@@ -10,14 +10,14 @@
 
 **Spec:** docs/superpowers/specs/2026-12-22-improve-0D-digest-design.md
 
-**Execution:** native, in one session: the tasks share one set of types. Two fresh reviewers at the end. Common.md says not to wait for Ash to approve.
+**Execution:** native, in one session: the tasks share one set of types. Two fresh reviewers at the end. Common.md says not to wait for the user to approve.
 
 ## Global Constraints
 
 - No network, no AI. `tool-results/*.txt` are never opened.
 - Fixtures are made up in code. No test reads `~/.claude`: every test passes a temp root or sets `HOME`, `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR` to temp folders.
 - Output at most 40 * 1024 bytes; excerpts at most 200 characters, 3 per pattern.
-- Plain UK English, no em-dashes. Never "A" for Ash in output.
+- Plain UK English, no em-dashes. Never "A" for the user in output.
 - Don't touch `cmd/inout/main.go` or `internal/cli/help.go` (0B's).
 
 ## Review Focus
@@ -51,7 +51,7 @@
 - `scan(f source, since time.Time) (scanned, error)`; `scanned{events []event; cwd string; badLines int}`; `source{path, session string; subagent bool}`
 - `findFiles(root string, since time.Time) (found, error)`: transcripts, tool-result counts by session, unreadable count
 
-- [ ] Tests, one per signal: `TestAshsWords` (string, text blocks, queued command counted; meta, sidechain, peer, task notification, compaction summary, command tags, ``You are `0D1` ``, forum wake-up not), `TestCorrections` (topics; `no problem, carry on` isn't one; the first message of a session isn't one), `TestInterruptions` (tool and reply; one straight after a rejection counts once), `TestRejections`, `TestToolErrors` (labels), `TestHookErrors`, `TestCompactions`, `TestSubagents`, `TestSince`, `TestBrokenLines`, `TestFindFiles` (old file skipped, link not followed, tool-results counted)
+- [ ] Tests, one per signal: `TestTheUsersWords` (string, text blocks, queued command counted; meta, sidechain, peer, task notification, compaction summary, command tags, ``You are `0D1` ``, forum wake-up not), `TestCorrections` (topics; `no problem, carry on` isn't one; the first message of a session isn't one), `TestInterruptions` (tool and reply; one straight after a rejection counts once), `TestRejections`, `TestToolErrors` (labels), `TestHookErrors`, `TestCompactions`, `TestSubagents`, `TestSince`, `TestBrokenLines`, `TestFindFiles` (old file skipped, link not followed, tool-results counted)
 - [ ] Fail, write, pass, commit
 
 ### Task 3: Commands

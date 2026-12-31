@@ -20,7 +20,7 @@ Going to another tab saved the file twice, each time reading it, writing a new c
 - The file is read just before it's written, and only what changed in this window is changed in it. Folds are saved heading by heading: with two windows, one's old list can't undo what the other folded. When both change the same heading, the later save wins.
 - A save that fails is logged, and its visits and read notifications are saved with the next one. The sessions visited go after any another window has visited since. Its folds are dropped: another window may have changed the same heading since, and an old fold coming back is worse than losing one.
 - With no file, or a broken one, everything the window remembers is written. A file that's there but can't be read is left alone, and tried again.
-- What's waiting is saved when the window ends: Ash leaving it, a signal to stop, or the terminal's window closing. If it's killed or crashes, up to 0.3 s is lost.
+- What's waiting is saved when the window ends: the user leaving it, a signal to stop, or the terminal's window closing. If it's killed or crashes, up to 0.3 s is lost.
 - An install replaces the server, not the window, so nothing is waiting on that.
 
 It's on in the real program (`NewPaced`). A bare Model in a test saves at once.

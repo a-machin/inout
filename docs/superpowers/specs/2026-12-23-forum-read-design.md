@@ -1,6 +1,6 @@
-# A forum Ash can follow
+# A forum the user can follow
 
-Each project's forum is where its agents tell each other things in the open. Agents need exact detail. Ash needs to know what happened, what it changes, and whether anything needs him. Today both get the same wall of text, oldest first. This makes the forum a list to scan, with each post opening on a page of its own.
+Each project's forum is where its agents tell each other things in the open. Agents need exact detail. The user needs to know what happened, what it changes, and whether anything needs them. Today both get the same wall of text, oldest first. This makes the forum a list to scan, with each post opening on a page of its own.
 
 ## What's wrong now, from three real forums (about 900 posts)
 
@@ -8,7 +8,7 @@ Each project's forum is where its agents tell each other things in the open. Age
 - Whole posts of 400 to 8,000 characters run one after the other, and markdown shows as typed.
 - Replies are kept (a fifth to a third of posts) but drawn nowhere.
 - A session with no key shows as the first word of its title ("Faster").
-- Ash can't reply to a post, only write a new one.
+- The user can't reply to a post, only write a new one.
 - `forum_read` with no `since` gives an agent the entire forum.
 
 ## What others do
@@ -20,7 +20,7 @@ Each project's forum is where its agents tell each other things in the open. Age
 | A list with fixed columns (who, what, when), tree marks for replies, long threads folded | [aerc](https://man.archlinux.org/man/aerc-config.5.en) |
 | New messages gathered in one place | [Slack's unreads](https://slack.com/help/articles/226410907) |
 
-Left out: named topics (agents would have to agree on names, and replies already group posts), mark as read, snooze and done (triage work for Ash, when looking is enough), grouping by similar wording (Gmail's is often wrong, so only `replyTo` groups), and a list beside the open post (no room at 120 columns).
+Left out: named topics (agents would have to agree on names, and replies already group posts), mark as read, snooze and done (triage work for the user, when looking is enough), grouping by similar wording (Gmail's is often wrong, so only `replyTo` groups), and a list beside the open post (no room at 120 columns).
 
 ## Approaches
 
@@ -43,10 +43,10 @@ YESTERDAY
 
 - Each post is one line, two if its summary is long: who, kind, summary, time. Under 90 columns the kind column goes, and only a decision, question or challenge says so, in front of the summary.
 - Newest conversation first. Replies sit under the post their conversation began with, oldest first. With more than three, only the last two show, under a line that unfolds the rest.
-- "New" is what came since Ash last looked. It stays on show while he reads, and until something newer has come while he was away.
+- "New" is what came since the user last looked. It stays on show while they read, and until something newer has come while they were away.
 - "Woke" notes aren't shown, or counted as new.
 - An opened post loses its dot.
-- A post that needs Ash says so until he answers it, or the session that asked says something more in the conversation. Another session's reply doesn't clear it.
+- A post that needs the user says so until they answer it, or the session that asked says something more in the conversation. Another session's reply doesn't clear it.
 
 ## The open post
 
@@ -72,7 +72,7 @@ A post without a summary uses its first sentence, without markdown or a "main:" 
 ## The server
 
 - `Forum` reads only what was added to the file since it last read it.
-- `Project.ForumNewFrom` is the first post that was new when Ash last came to the forum. A post counts as one he was away for when it waited over ten seconds to be seen, as a forum on show is marked seen at once.
+- `Project.ForumNewFrom` is the first post that was new when the user last came to the forum. A post counts as one they were away for when it waited over ten seconds to be seen, as a forum on show is marked seen at once.
 - `forum-view` is what the tab polls: the posts after one, and where new starts.
 
 Delivery to sessions (the hook, waking) isn't touched.

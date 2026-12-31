@@ -377,7 +377,7 @@ func TestSwapKeepsThePlace(t *testing.T) {
 				m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 			}
 		},
-		"in Ash's own": func(m *Model) { press(m, "tab", "up", "?") },
+		"in the user's own": func(m *Model) { press(m, "tab", "up", "?") },
 	} {
 		f, _ := diskNotes(t, long, long)
 		m := startOn(f)

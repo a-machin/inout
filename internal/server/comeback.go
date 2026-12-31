@@ -2,7 +2,7 @@ package server
 
 // This file is the order a starting server brings its tabs back in, and how
 // far apart it starts their Claudes: what's on screen first, with no wait,
-// then the tabs Ash was in last.
+// then the tabs the user was in last.
 
 import (
 	"cmp"
@@ -23,8 +23,8 @@ import (
 
 // comebackOrder is records in the order to bring them back in. Panels and
 // plugins' own tabs come first: neither can open until its record is reached.
-// Then the main harness, which a window opens on when nothing waits on Ash,
-// then the rest as Ash was last in them, and in the order given.
+// Then the main harness, which a window opens on when nothing waits on the user,
+// then the rest as the user was last in them, and in the order given.
 func comebackOrder(records []store.TabRecord) []store.TabRecord {
 	last := lastIn()
 	place := func(r store.TabRecord) int {
@@ -43,7 +43,7 @@ func comebackOrder(records []store.TabRecord) []store.TabRecord {
 	return out
 }
 
-// lastIn says how lately Ash was in each tab, by id, more being later: the
+// lastIn says how lately the user was in each tab, by id, more being later: the
 // sessions a window last visited, then any other it has a time for. The window
 // keeps both (appState in internal/app).
 func lastIn() map[string]int64 {

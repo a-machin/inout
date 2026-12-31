@@ -121,9 +121,9 @@ Rows from `col1Rows()`:
 3. Repo groups: heading `▾ <repo base name>` (`▸` when folded) with ●n ✦n summed from its projects, shown folded or not (S07). Projects under it, indented, numbered 2-9 in list order, then unnumbered. A project row shows its name, a muted ` ?` when `RepoUnsure`, and at the right ◌n (Working), ●n (NeedsYou), ✦n (Flagged), or ✓ when only `Done > 0`.
 4. `▾ No repo` last of the repo groups, muted.
 5. `▸ Archived (n)`, folded by default; open, its projects are muted and indented, with no counts.
-6. With no live projects: S13's message, muted and wrapped: "No projects yet." then a blank line, then "Tell the harness what you're working on ("I want to do AB-901") and it makes one, or press **n** here."
+6. With no live projects: S13's message, muted and wrapped: "No projects yet." then a blank line, then "Tell the harness what you're working on ("I want to do AB-927") and it makes one, or press **n** here."
 
-**Order (point 2, Claude's call).** Repos in the order their first project appears in the server's project list (work.json order, so the order projects were made), No repo last; projects within a repo in that same order. This gives S01's order (inout, kitchen-timer, factory-game-cyberpunk, No repo); alphabetical would put kitchen-timer first, which S01 doesn't. Numbers come from `barorder.ProjectRows`, asked of 0A to group the same way (p44); they don't change when a repo folds.
+**Order (point 2, Claude's call).** Repos in the order their first project appears in the server's project list (work.json order, so the order projects were made), No repo last; projects within a repo in that same order. This gives S01's order (inout, kitchen-timer, foundry-game-cardboard, No repo); alphabetical would put kitchen-timer first, which S01 doesn't. Numbers come from `barorder.ProjectRows`, asked of 0A to group the same way (p44); they don't change when a repo folds.
 
 **Top level (point 3, Claude's call).** It holds the loose tabs and the floating space, as column 2 shows them (decided.md). Landing on it calls `SelectProject("")`. It gets no number: the numbers are 1 for Harness and 2-9 for projects (S01), and Top level sits between them unnumbered.
 

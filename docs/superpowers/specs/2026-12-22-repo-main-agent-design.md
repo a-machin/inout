@@ -1,13 +1,13 @@
 # A main agent for each repo, with its own memory
 
-Ash asks a repo's main agent "what's going on in kitchen-timer?" or "should this project use the shared token helper?", and it answers from that repo's projects, sessions and memory. Sessions in any of the repo's projects can read that memory and tell the main agent things worth keeping.
+The user asks a repo's main agent "what's going on in kitchen-timer?" or "should this project use the shared token helper?", and it answers from that repo's projects, sessions and memory. Sessions in any of the repo's projects can read that memory and tell the main agent things worth keeping.
 
 A repo's home is the project with `work.Project.Home` set to the repo's main checkout (already on this branch, with `SetHome`, `HomeOf` and `repoProjects`).
 
 ## Which project is a repo's home
 
 - At launch, a `standingProjects` entry whose `cwd` is in a git repo becomes that repo's home, if the repo has none and the project isn't already another repo's. A worktree counts as its main checkout. A repo that has a home keeps it, even while that project is archived, and an entry with `"home": false` never becomes one (Weekly improvements uses this). A standing home whose checkout has gone (the folder was renamed) moves to the repo its `cwd` is in now. If git doesn't answer in time, it's logged and tried again next launch.
-- `repo_home_create {repo, project?, name?}`, for the harness only, when Ash asks. It marks the project named, or makes one called after the repo's folder (or `name`), and opens its main agent in the repo if it has none. Calling it again gives the same home, and reopens its main agent if that was closed.
+- `repo_home_create {repo, project?, name?}`, for the harness only, when the user asks. It marks the project named, or makes one called after the repo's folder (or `name`), and opens its main agent in the repo if it has none. Calling it again gives the same home, and reopens its main agent if that was closed.
   - A standing project's main agent opens as its entry says (role, folder, prompt).
   - It refuses a repo whose home is archived (restore it), a standing project with `"home": false`, a different project when the repo has a home, an archived project, a project that is another repo's home, and a new name an open project already has.
 - Nothing else makes a home, so no repo gets a running Claude by itself.
@@ -36,4 +36,4 @@ Projects inside projects, moving existing projects, memory in the repo itself, o
 
 ## The project column (last, once main says internal/app is free)
 
-Column 2 and the project float get three sections, REPO, PROJECT and SESSIONS, as set out at the end of the brief repo-main-agent.md. REPO has the home's main agent and the repo's board, and with no home one row that offers to make one, on Ash's key press.
+Column 2 and the project float get three sections, REPO, PROJECT and SESSIONS, as set out at the end of the brief repo-main-agent.md. REPO has the home's main agent and the repo's board, and with no home one row that offers to make one, on the user's key press.

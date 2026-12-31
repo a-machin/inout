@@ -22,7 +22,7 @@ var lifeBase = time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
 // lifeServer is a server with a projects store, a clock at lifeBase plus
 // the returned minutes, tab "harness" in the harness's role and a tab for
-// each name, and project "AB-616" made. Its events aren't read: a test
+// each name, and project "AB-642" made. Its events aren't read: a test
 // hands noteActivity what it wants noticed.
 func lifeServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string, *atomic.Int64, work.Project) {
 	t.Helper()
@@ -43,7 +43,7 @@ func lifeServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]strin
 	}
 	inProject(ts, ids["harness"], "", roles.Harness, "", "")
 	withSession(ts, ids["harness"], "sess-harness")
-	p, err := ws.Create("AB-616", "", lifeBase.Add(-48*time.Hour))
+	p, err := ws.Create("AB-642", "", lifeBase.Add(-48*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,13 +223,13 @@ func TestForumPostTouchesProject(t *testing.T) {
 func TestIsStanding(t *testing.T) {
 	srv, _, _, _, _, p := lifeServer(t)
 	if srv.isStanding(p) {
-		t.Fatal("AB-616 is standing with none set")
+		t.Fatal("AB-642 is standing with none set")
 	}
 	set := srv.tabs.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " ab-616 "}}
+	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " ab-642 "}}
 	srv.tabs.setSettings(set)
 	if !srv.isStanding(p) {
-		t.Fatal("AB-616 isn't standing")
+		t.Fatal("AB-642 isn't standing")
 	}
 }
 
@@ -299,7 +299,7 @@ func TestAutoArchiveSkips(t *testing.T) {
 		{"standing", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			withState(ts, id, "s1", claude.Done)
 			set := srv.tabs.cfg()
-			set.StandingProjects = []settings.StandingProject{{Name: "ab-616"}}
+			set.StandingProjects = []settings.StandingProject{{Name: "ab-642"}}
 			srv.tabs.setSettings(set)
 		}},
 		{"blocked on a decision", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
@@ -308,7 +308,7 @@ func TestAutoArchiveSkips(t *testing.T) {
 		}},
 		{"marked standing, settings unread", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			withState(ts, id, "s1", claude.Done)
-			if err := srv.work.SetStanding([]string{"ab-616"}); err != nil {
+			if err := srv.work.SetStanding([]string{"ab-642"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := srv.work.SetStanding(nil); err != nil {
@@ -639,7 +639,7 @@ func TestRestartKeepsTabsOfProjectThatArchivedItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := ws.Create("AB-616", "", time.Now())
+	p, err := ws.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -850,7 +850,7 @@ func TestRunStartsProjectClocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := ws.Create("AB-616", "", time.Now().Add(-90*24*time.Hour))
+	p, err := ws.Create("AB-642", "", time.Now().Add(-90*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

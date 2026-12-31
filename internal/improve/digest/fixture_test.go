@@ -56,7 +56,7 @@ func user(content any) obj {
 
 func with(rec obj, key string, value any) obj { rec[key] = value; return rec }
 
-// types is Ash typing a message.
+// types is the user typing a message.
 func (b *transcript) types(text string) *transcript { return b.add(user(text)) }
 
 // says is Claude replying.

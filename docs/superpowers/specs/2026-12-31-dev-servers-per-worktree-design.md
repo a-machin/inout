@@ -4,7 +4,7 @@ Two additions to `2026-12-30-dev-servers-design.md`. The picks and limits are in
 
 ## A second copy is stopped (stage 3)
 
-While a project's server is up, a session that runs its command is stopped before any of it runs, and told where the running one is and how to restart it. That holds for a command Claude runs, a new tab and what's typed in a shell tab. It never stops what Ash types himself.
+While a project's server is up, a session that runs its command is stopped before any of it runs, and told where the running one is and how to restart it. That holds for a command Claude runs, a new tab and what's typed in a shell tab. It never stops what the user types themselves.
 
 `env INOUT_OWN_COPY=1` before the command runs a copy all the same. A command counts as a copy only when it's the same program with the same arguments and variables in the same folder of a checkout, but for its port and host. Anything unclear is let through. The setting is `stopServerCopies`.
 

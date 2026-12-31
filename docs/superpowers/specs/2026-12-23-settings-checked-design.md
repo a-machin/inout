@@ -1,6 +1,6 @@
 # Every setting checked
 
-## What changes for Ash
+## What changes for the user
 
 - Save settings.json in any editor and InOut applies it within a few seconds, in every window.
 - A mistake costs only the setting it's in, and InOut says the line: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?`
@@ -25,9 +25,9 @@
 
 - No renames. The names are fine, and a rename costs everyone who has one written down. Old names are supported for when one is needed.
 - An out-of-range number goes to the nearest end, as before, but is now said.
-- With `improvements.enabled` unreadable the weekly run is off at a start, as Ash may have switched it off.
+- With `improvements.enabled` unreadable the weekly run is off at a start, as the user may have switched it off.
 - Two actions with the same key: one has it, always the same one, and it's said. Taking a key from another action's default isn't a mistake.
-- `$schema` isn't added to Ash's file. The README says how.
+- `$schema` isn't added to the user's file. The README says how.
 - A dotted name at the top of the file (`"keyPopup.corner"`) isn't read: InOut says which object it goes inside.
 - A window opened while a setting is wrong uses that setting's default, though the windows already open keep what they had.
 - `agent` and `model` have no rows yet. They're read as every project's default, and only a value that won't do is called a mistake.

@@ -4,7 +4,7 @@ Every screen on the canvas is reached in a real InOut and looks as drawn, and ev
 
 ## What wins when two disagree
 
-Ash's words, then main's forum decisions, "Round two" in `decided.md`, `docs/design-guidelines.md`, the later changes listed in `common.md` under "Since 22 Dec", then the canvas.
+The user's words, then main's forum decisions, "Round two" in `decided.md`, `docs/design-guidelines.md`, the later changes listed in `common.md` under "Since 22 Dec", then the canvas.
 
 ## Approaches
 

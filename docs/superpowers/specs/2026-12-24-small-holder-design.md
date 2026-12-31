@@ -22,4 +22,4 @@ A throwaway InOut, load 17 to 22, footprint in MB:
 
 ## What stays
 
-One holder for each tab, so a crash of one ends one tab. The server doesn't swap old holders by itself after an install: a swap that went wrong would cost a tab its program, and Reload all tabs does it when Ash chooses.
+One holder for each tab, so a crash of one ends one tab. The server doesn't swap old holders by itself after an install: a swap that went wrong would cost a tab its program, and Reload all tabs does it when the user chooses.

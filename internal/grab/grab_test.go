@@ -144,7 +144,7 @@ func TestCommandsInAnAgentsSession(t *testing.T) {
 		{"one with a variable", []string{"", "  FOO=1 npm test", ""}, []string{"command FOO=1 npm test"}},
 		{"one that goes on", []string{"", "  git add -A && git commit -m x &&", "  git push origin main", ""}, nil},
 		{"words that are programs", []string{"", "  open questions remain", "", "  make tests pass first", "", "  code review next", ""}, nil},
-		{"what Ash typed", []string{"❯ make the photos smaller"}, nil},
+		{"what the user typed", []string{"❯ make the photos smaller"}, nil},
 	} {
 		if got := agent(c.rows...); !slices.Equal(got, c.want) {
 			t.Errorf("%s has %q, want %q", c.what, got, c.want)

@@ -39,8 +39,8 @@ A paragraph with **bold**, *italic*, ~~struck~~ and ` + "`inline code`" + ` word
 
 ## Steps
 
-1. Open the console
-2. Pick a partner
+1. Open the website
+2. Pick a recipe
    - nested bullet one
    - nested bullet two with enough words to wrap onto a second line
 3. Sign in

@@ -142,7 +142,7 @@ func TestTheCarryOnLineGivesWay(t *testing.T) {
 	}
 }
 
-// Before he confirms, the bar says how many sessions start and what each costs,
+// Before they confirm, the bar says how many sessions start and what each costs,
 // with nothing typed and with a time typed, at 80 columns too.
 func TestCarryOnAtSaysWhatItCosts(t *testing.T) {
 	at := col1Now.Add(2 * time.Hour).Unix()

@@ -4,7 +4,7 @@ This document describes `inout improve digest`, the command that turns a week of
 
 ## Why
 
-A week of Ash's transcripts is about 1.2 GB in 800 files. The weekly improver session needs to know what kept going wrong (corrections, interruptions, rejected tools, errors, work repeated by hand), with counts, so it can propose changes to Ash's instruction files. It can't read 1.2 GB, and it shouldn't see names, customers or keys.
+A week of the user's transcripts is about 1.2 GB in 800 files. The weekly improver session needs to know what kept going wrong (corrections, interruptions, rejected tools, errors, work repeated by hand), with counts, so it can propose changes to the user's instruction files. It can't read 1.2 GB, and it shouldn't see names, customers or keys.
 
 Goals: right counts, nothing personal in the output, under a minute for 1 GB, never over 40 KB.
 Not goals: suggesting changes (the improver does that), judging meaning, reading anything but transcripts.
@@ -45,7 +45,7 @@ inout improve digest [--since 7d] [--out <file>] [--no-excerpts]
 - A line that doesn't parse, or a file that can't be read, is skipped and counted at the top of the digest.
 - Sessions working under `$INOUT_STATE_DIR/improvements` are the improver's own and are left out.
 
-**Ash's words** are main-chain `user` records (a string, or `text` blocks with no tool result) and `queued_command` attachments. Not Ash's: `isMeta`, `isSidechain`, `isSynthetic`, `isCompactSummary`; `origin.kind` of `peer` or `task-notification`; a queued command whose `commandMode` isn't `prompt`; text starting with a harness tag (`<command-name>`, `<bash-stdout>`, `<task-notification>` and so on); and what InOut types for itself (a session's or the harness's first prompt, a forum wake-up, a board card). `<system-reminder>` and `<ide_...>` spans are cut out first.
+**The user's words** are main-chain `user` records (a string, or `text` blocks with no tool result) and `queued_command` attachments. Not the user's: `isMeta`, `isSidechain`, `isSynthetic`, `isCompactSummary`; `origin.kind` of `peer` or `task-notification`; a queued command whose `commandMode` isn't `prompt`; text starting with a harness tag (`<command-name>`, `<bash-stdout>`, `<task-notification>` and so on); and what InOut types for itself (a session's or the harness's first prompt, a forum wake-up, a board card). `<system-reminder>` and `<ide_...>` spans are cut out first.
 
 **Projects** are named by the git repo's main folder (`repos.Root`, so worktrees count with their repo), else the folder's own name. The home folder shows as `home folder`, since its name is a person's, and temporary folders as `temporary folder`.
 
@@ -53,23 +53,23 @@ inout improve digest [--since 7d] [--out <file>] [--no-excerpts]
 
 | Signal | Counted by |
 |---|---|
-| Corrections: Ash's message of at most 600 characters, once Claude has replied in the session, that pushes back | project and topic (wording, too long, wrong facts, not what was asked, ignored an instruction, acted without asking, doesn't work, unclear, other) |
+| Corrections: the user's message of at most 600 characters, once Claude has replied in the session, that pushes back | project and topic (wording, too long, wrong facts, not what was asked, ignored an instruction, acted without asking, doesn't work, unclear, other) |
 | Interruptions | project and what Claude was doing (a tool, or writing a reply) |
 | Rejected tool calls | project and tool |
 | Tool errors | project, tool and a fixed label (`file not read first`, `text to replace not found`, `command failed`...) |
 | Hook errors, blocking or not | project, hook and script |
 | Repeated requests | a group of similar messages in two or more sessions |
 | Repeated commands, Claude's | command and subcommand, five or more times in two or more sessions, across every project |
-| Ash's own `!` commands | the same, two or more times |
+| The user's own `!` commands | the same, two or more times |
 | Compactions, not subagents' | sessions that compacted more than twice, by project; totals in the project table |
 
-Subagents count towards tool errors, rejections, hook errors and commands, under the session that started them, never as Ash's words. An interruption straight after a rejection is the same act and counts once, as the rejection. A call stopped while running is an interruption.
+Subagents count towards tool errors, rejections, hook errors and commands, under the session that started them, never as the user's words. An interruption straight after a rejection is the same act and counts once, as the rejection. A call stopped while running is an interruption.
 
 ## Approaches
 
 **What text may be shown**
 
-1. Replace capitalised words mid-sentence (the brief's first idea). Simple, but Ash writes in lower case, so "ask jane about the acme site" goes straight through.
+1. Replace capitalised words mid-sentence (the brief's first idea). Simple, but the user writes in lower case, so "ask jane about the acme site" goes straight through.
 2. Drop any excerpt with a capitalised word mid-sentence. Same hole, and loses "Claude" and "Jira".
 3. Show only words on a list of ordinary words; everything else becomes `[...]`. **Picked.** A name, customer, host or key isn't on the list, whatever its case. It costs some readability and a word list to keep.
 
@@ -81,7 +81,7 @@ Subagents count towards tool errors, rejections, hook errors and commands, under
 
 ## What may be shown
 
-Excerpts come only from Ash's words, at most three per pattern, 200 characters each. In order:
+Excerpts come only from the user's words, at most three per pattern, 200 characters each. In order:
 
 1. The message is cut at the first code fence (``` or ~~~) or pasted block.
 2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it mentions a password, PIN or door code in any of the usual ways ("my pass is", "as the key"), or anything about logging in, there's no excerpt. A message with a key in it isn't worth the risk.
@@ -98,7 +98,7 @@ What this can't catch: a name made of ordinary words in lower case ("the blue ri
 
 With excerpts off, there's no message text at all: repeated requests show as counts only.
 
-Not counted yet: what Ash types when turning a call down (it's inside a tool result, which is never read for Ash's words), and `stop_hook_summary` records, until a real week shows whether they hold errors the hook attachments don't.
+Not counted yet: what the user types when turning a call down (it's inside a tool result, which is never read for the user's words), and `stop_hook_summary` records, until a real week shows whether they hold errors the hook attachments don't.
 
 ## Layout
 
@@ -114,7 +114,7 @@ Not counted yet: what Ash types when turning a call down (it's inside a tool res
 ## Hook errors
 ## Repeated requests
 ## Repeated commands (Claude)
-## Ash's own ! commands
+## The user's own ! commands
 ## Sessions that compacted more than twice
 ## Projects
 | Project | Sessions | Messages | Corrections | ...

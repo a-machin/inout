@@ -365,7 +365,7 @@ func TestReopeningAClosedHarnessWithoutAServerIsPlainClaude(t *testing.T) {
 func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	before := func() time.Time {
 		srv.harnessMu.Lock()
 		defer srv.harnessMu.Unlock()
@@ -373,7 +373,7 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	}
 	shown := before()
 
-	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a1", Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a1", Project: "ab-642"})
 	if m := c.next("the main agent", isType(protocol.TypeHarness)); m.ID != "a1" || m.Tab != ids["main"] {
 		t.Fatalf("reply %+v, want the main agent %s", m, ids["main"])
 	}

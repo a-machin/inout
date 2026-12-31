@@ -14,7 +14,7 @@ At the top level, project rows sit straight after the harness and before loose t
 Top level
 1 harness
 ▸ InOut         9 tabs  ● 2
-▸ AB-616        2 tabs
+▸ AB-642        2 tabs
 2 zsh ~/inout
 3 claude kitchen-timer
 ```

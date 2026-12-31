@@ -2,7 +2,7 @@
 
 Press the prefix then `h` and every link, file, branch, commit and command on screen that InOut recognises gets a letter. The letter copies it. Its capital types it into the prompt of the session you're in.
 
-Ash's yes had a condition, which this is built round: "if the letters are in the gutter and easy to know when you're about to select it".
+The user's yes had a condition, which this is built round: "if the letters are in the gutter and easy to know when you're about to select it".
 
 **Status:** written, not compiled. The parts marked "to try" are settled once it runs.
 
@@ -77,7 +77,7 @@ One case can't be told apart: the command has its own line break, and the next l
 
 ## Does it spend tokens without being asked?
 
-Token use: none, on low or high. It never calls a model, adds nothing to a hook, and types into a session only when Ash presses a capital, without Enter, so no turn starts. It doesn't need the token use setting's check.
+Token use: none, on low or high. It never calls a model, adds nothing to a hook, and types into a session only when the user presses a capital, without Enter, so no turn starts. It doesn't need the token use setting's check.
 
 ## What it costs
 
@@ -96,7 +96,7 @@ scripts/test ./internal/app -run '^(TestGrabLook|TestLookKeyPopup|TestLookPrefix
 git diff internal/app/testdata
 ```
 
-Then by hand, in a tmux with a socket of its own, on a throwaway with its own home, state and settings, and a `pbcopy` of its own so Ash's clipboard isn't touched:
+Then by hand, in a tmux with a socket of its own, on a throwaway with its own home, state and settings, and a `pbcopy` of its own so the user's clipboard isn't touched:
 
 ```sh
 D=$(mktemp -d /tmp/gl.XXXX); mkdir $D/b $D/c $D/s $D/h

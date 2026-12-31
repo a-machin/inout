@@ -2,7 +2,7 @@
 
 Themes and moving a setup become part of the settings place, and any setting can be reached from the palette, the top bar or the thing itself. It builds on the settings place (2026-12-24-settings-place-design.md) and changes none of what themes or setups do.
 
-## What changes for Ash
+## What changes for the user
 
 - **Themes** are chosen in the room at the right of Settings, with the window changing to each one as you move. `enter` keeps it and `esc` puts back the one there was. `space` moves Settings aside, so the whole window shows over a strip. Changing colours, copying, pasting, renaming and deleting are all there, by key and by a word to click.
 - **Moving a setup** is three rows at the top of Setup: save, load and undo. Loading shows everything the setup would change and could run, and nothing happens before a yes. No tab is opened.

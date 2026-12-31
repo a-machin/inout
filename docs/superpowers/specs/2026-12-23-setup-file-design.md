@@ -1,8 +1,8 @@
 # Moving a setup
 
-Ash saves an InOut setup as one file on one computer, opens it on another, reads what it would change there, and says yes. InOut then looks and works the same. Undoing it is one step.
+The user saves an InOut setup as one file on one computer, opens it on another, reads what it would change there, and says yes. InOut then looks and works the same. Undoing it is one step.
 
-## What Ash does
+## What the user does
 
 `inout config save` writes `~/inout-setup.json`. On the other computer `inout config load <file>` shows what would change, what could then run, and what doesn't fit there, and asks. `inout config undo` puts back what was there. The palette has all three, each opening a tab that asks what it needs, so nothing has to be typed from memory.
 
@@ -29,8 +29,8 @@ One JSON file, readable and editable:
 
 ## What's in it
 
-- Settings as written in settings.json, so one left at its default stays each computer's own. Themes of Ash's own. Roles Ash wrote or changed.
-- InOut copies its roles into the folder and never updates them, so an unchanged copy may be an old one. `internal/roles/shipped.txt` has the SHA-256 of every version InOut has shipped, from git, and a role matching one isn't Ash's. A test says which line to add when a shipped role changes. A version missing from the list only means it's carried as if it were Ash's.
+- Settings as written in settings.json, so one left at its default stays each computer's own. Themes of the user's own. Roles the user wrote or changed.
+- InOut copies its roles into the folder and never updates them, so an unchanged copy may be an old one. `internal/roles/shipped.txt` has the SHA-256 of every version InOut has shipped, from git, and a role matching one isn't the user's. A test says which line to add when a shipped role changes. A version missing from the list only means it's carried as if it were the user's.
 - Not carried: projects, sessions, notes, history, a project's own settings, and which plugins are installed.
 - Anything that looks like a password, key or token is left out and named. It uses the redaction that Claude's record does, so it can miss one: the command says to look before sending the file to anyone.
 
@@ -47,10 +47,10 @@ One JSON file, readable and editable:
 
 ## Agents
 
-- Ash's own agent files are carried, with any of Ash's own they extend. What each would run is shown in full: its command, and every list of arguments that isn't just what the shipped agent it extends has. One that takes the place of a shipped agent says so. One with a character that doesn't show is left out, at saving too.
+- The user's own agent files are carried, with any of the user's own they extend. What each would run is shown in full: its command, and every list of arguments that isn't just what the shipped agent it extends has. One that takes the place of a shipped agent says so. One with a character that doesn't show is left out, at saving too.
 - The `agent` setting is left out when that agent has no file there or its program isn't installed, as new sessions would then refuse to start. The file is still loaded in the second case.
 - A file that would stop an agent that starts here now is left out, whether it's that agent's own or one it extends. So a load never leaves new sessions worse off.
-- What a load changes in Ash's own agents here, through the one they extend, is shown too. So is what a file takes away from the shipped agent it extends.
+- What a load changes in the user's own agents here, through the one they extend, is shown too. So is what a file takes away from the shipped agent it extends.
 - A model belongs to an agent. One chosen for an agent that isn't used is left out, and one set here is cleared when the setup changes the agent and has no model.
 - A role for an agent that isn't there is left out whole. Without its agent line it would tell another program, perhaps one allowed more, to do what was written for the first.
 

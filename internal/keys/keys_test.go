@@ -1020,7 +1020,7 @@ func TestInSplitOnly(t *testing.T) {
 	}
 }
 
-// A plugin's command Ash had already put on one of the keys keeps it.
+// A plugin's command the user had already put on one of the keys keeps it.
 func TestSplitKeysLeaveAPluginsOwn(t *testing.T) {
 	s := defaults(t)
 	s.Keys = map[string]string{"x.y": "ctrl+alt+h"}

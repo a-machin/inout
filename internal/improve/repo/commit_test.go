@@ -139,10 +139,10 @@ func TestALongCommitMessageIsCutShort(t *testing.T) {
 
 func TestSecretsAndTranscriptsStayOutAndAreNamed(t *testing.T) {
 	f := newFixture(t)
-	memory := ".claude/projects/-Users-ash-token-service/memory/"
+	memory := ".claude/projects/-Users-sam-token-service/memory/"
 	f.write(memory+"MEMORY.md", "kept: only the folder's own name says token\n")
 	f.write(memory+"old.jsonl", "{}\n")
-	f.write(".claude/projects/-Users-ash-token-service/session.jsonl", "{}\n")
+	f.write(".claude/projects/-Users-sam-token-service/session.jsonl", "{}\n")
 	f.write(".claude/skills/bot/SKILL.md", "kept\n")
 	secret := []string{
 		".claude/skills/bot/.env",

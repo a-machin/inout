@@ -49,7 +49,7 @@ func askedHarness(t *testing.T, h *harness, keys ...string) protocol.Message {
 	return h.srv.last(t, protocol.TypeHarness)
 }
 
-// mainWindow is a window in project on the shell sh, with AB-616's main
+// mainWindow is a window in project on the shell sh, with AB-642's main
 // agent (tab main) named planner.
 func mainWindow(t *testing.T, project string) *harness {
 	t.Helper()

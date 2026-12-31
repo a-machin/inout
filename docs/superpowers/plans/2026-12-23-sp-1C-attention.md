@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A builder kept in view in a split still gets forum posts, while offers, flags and pop-ups wait for the pane Ash is typing in.
+**Goal:** A builder kept in view in a split still gets forum posts, while offers, flags and pop-ups wait for the pane the user is typing in.
 
-**Architecture:** `windowsOn` ("Ash is on it") and `shownInWindow` ("on screen") keep their meanings. Two small server functions join them: `heldByWindow` for wakes and `paneSeen` for desktop notifications. The window gets `paneInView`, which stops pop-ups about a pane in view, and `paneFrame` colours the title instead.
+**Architecture:** `windowsOn` ("the user is on it") and `shownInWindow` ("on screen") keep their meanings. Two small server functions join them: `heldByWindow` for wakes and `paneSeen` for desktop notifications. The window gets `paneInView`, which stops pop-ups about a pane in view, and `paneFrame` colours the title instead.
 
 **Tech Stack:** Go, Bubble Tea and lipgloss in the window.
 
@@ -27,7 +27,7 @@
 - The keys go into a pane just as a wake is about to be typed, then leave again: the post still goes in. Task 1.
 - A Claude suspended with ctrl+z in a pane without the keys: tried once, never in a loop. Task 1.
 - Half a line typed after queuing a prompt, then the queued prompt starts: the half line still counts. Task 2.
-- Ash is in the browser while a pane asks for permission: a desktop notification still comes. Task 3.
+- The user is in the browser while a pane asks for permission: a desktop notification still comes. Task 3.
 
 ---
 
@@ -81,7 +81,7 @@ Also in `scope_test.go`, rename the `Shown` row of `TestMayWake` to `Held`/`errH
 - [ ] **Step 1: Write the failing tests.**
 
 ```go
-// Ash queues one prompt, types half of the next, and the first is taken up.
+// The user queues one prompt, types half of the next, and the first is taken up.
 func TestAQueuedPromptStartingKeepsWhatWasTypedAfterIt(t *testing.T)
 	// typeText "one\r", then "tw"; wait for Draft
 	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Working, claude.Working)
@@ -102,7 +102,7 @@ func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T)
 - [ ] **Step 4: Run** `… -run 'Draft|QueuedPrompt|AnotherEnter|Answering|Wake|HeldCard|SendMain|NotesLine|LineInto|Improve|LastRan'`. Expected: ok.
 - [ ] **Step 5: Commit** `fix: a post is never typed onto words typed after a queued prompt`.
 
-### Task 3: What the server tells Ash about a pane
+### Task 3: What the server tells the user about a pane
 
 **Files:**
 - Modify: `internal/server/notify.go` (`claudeNews`), `internal/server/claude.go` (`paneSeen` beside `windowsOn`), `internal/server/improve.go` (`closeImprover`), `internal/server/calls.go` (space-open), `internal/server/notestab.go` (`openNotesFrom`), `docs/plugins.md:490`
@@ -117,7 +117,7 @@ func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T)
 | Test | Steps | Want |
 |---|---|---|
 | `TestNoNotificationForAPaneInView` | `Notification` hook on id | `n.take()` empty |
-| `TestAPaneNotifiesOnceAshHasGone` | the same with the server's clock 61 s after the last input, set as `update_test.go` does | one notification |
+| `TestAPaneNotifiesOnceTheUserHasGone` | the same with the server's clock 61 s after the last input, set as `update_test.go` does | one notification |
 | `TestAPaneUnderAFloatNotifies` | a float of `other` open and focused | one notification |
 | `TestAPaneUnderAPageNotifies` | the same show with `Covered: true` | one notification |
 | `TestAFlagLightsAPaneUntilTheKeysGetThere` | `lookCall(id, "Which region?")`; then `showPanes(id, other)` | `"flagged"`, no note, `look(ts, id)` has the line; then a `TypeNote` with it, and no line left |
@@ -133,7 +133,7 @@ func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T)
   - `notOnTab(id)`: `that tab is on screen, but the keys are in another pane` when `shownInWindow(id)`, else today's `no window is showing that tab`. Both callers use it.
   - `docs/plugins.md`, after the sentence on `shown`: "In a split, only the pane with the keys counts."
 - [ ] **Step 4: Run** `… -run 'Pane|Notify|Look|Offer|Input|Improver|SpaceOpen|Notes'`. Expected: ok.
-- [ ] **Step 5: Commit** `feat: what Ash is told about a pane without the keys`.
+- [ ] **Step 5: Commit** `feat: what the user is told about a pane without the keys`.
 
 ### Task 4: The window's pop-ups and the pane's title
 
@@ -153,14 +153,14 @@ func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T)
 | `TestAPopUpGoesWhenItsTabBecomesAPane` | a and b not split, b finishes, toast shows, `SplitBeside("b", "a", layout.SideRight)` | `!toastShows(h)` |
 | `TestAPopUpForAPaneUnderAFloat` | the project's float open, b goes to `needs_you` | `toastShows(h)` |
 | `TestAPluginsPopUpShowsAboutAPane` | a `TypeToast` with `Tab: "b"` | `toastShows(h)` |
-| `TestAPaneThatNeedsAshSaysSoInItsTitle` | b `needs_you`; flagged and stopped; a plugin's attention `◆` | b's top row starts with ` ● `, ` ✦ `, ` ◆ ` then the title, in `theme.NeedsYou`; its edges in `theme.Border` as before |
-| `TestAPaneThatDoesntNeedAshKeepsItsTitle` | b `working`, then `done` | the row is the same as with no state |
+| `TestAPaneThatNeedsTheUserSaysSoInItsTitle` | b `needs_you`; flagged and stopped; a plugin's attention `◆` | b's top row starts with ` ● `, ` ✦ `, ` ◆ ` then the title, in `theme.NeedsYou`; its edges in `theme.Border` as before |
+| `TestAPaneThatDoesntNeedTheUserKeepsItsTitle` | b `working`, then `done` | the row is the same as with no state |
 | `TestTheSymbolFitsANarrowPane` | a pane at 42 columns with a long title, `needs_you` | row is 42 wide, starts ` ● `, ends its title with `…` |
 
 - [ ] **Step 2: Run** `GOFLAGS=-buildvcs=false scripts/test ./internal/app -run 'PopUp|APane|NarrowPane'`. Expected: all but the float and plugin ones fail.
 - [ ] **Step 3: Implement.** `toastChanges` skips and `shownToast` hides on `paneInView`, except for notes and plugins' toasts. In `paneFrame`, take the symbol from `stateRight`. When `symbolColour(symbol, theme.Muted)` is `theme.NeedsYou`, the title is symbol, space, title in that colour. Otherwise it's as today. The colour given to `frameRound` stays `theme.Border`.
 - [ ] **Step 4: Run** `… ./internal/app` in full. Expected: ok.
-- [ ] **Step 5: Commit** `feat: a pane that needs Ash turns its title purple instead of popping up`.
+- [ ] **Step 5: Commit** `feat: a pane that needs the user turns its title purple instead of popping up`.
 
 ### Task 5: Check it as a whole
 

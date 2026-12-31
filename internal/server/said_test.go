@@ -322,7 +322,7 @@ func TestAStateThatChangesBeforeTyping(t *testing.T) {
 }
 
 // With no bracketed paste a letter can answer a menu, so nothing is typed
-// until the agent is known to be idle. Ash's own keys always go through.
+// until the agent is known to be idle. The user's own keys always go through.
 func TestNoTextWithoutPasting(t *testing.T) {
 	srv, ts, ids, dir, id := talking(t, false)
 	send := func() (string, string) {
@@ -337,7 +337,7 @@ func TestNoTextWithoutPasting(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.hello()
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'k', Text: "k"}})
-	eventually(t, 5*time.Second, "Ash's key", func() bool { return typedAt(dir, id) == "k" })
+	eventually(t, 5*time.Second, "the user's key", func() bool { return typedAt(dir, id) == "k" })
 	srv.drafting(id, false)
 	signals(t, dir, id, "state=idle")
 	saidIs(t, ts, id, true, "")

@@ -1,6 +1,6 @@
 # Any session can post to and read any project's forum
 
-A small change. Today `forum_post` and `forum_read` only ever act on the calling tab's own project (`projectCaller` in `internal/server/calls.go`), and a tab at the top level is refused with "this tab isn't in a project". A builder in the InOut project that finds something the redesign project's screen check needs to know can't tell that project's forum, so Ash passes it on by hand.
+A small change. Today `forum_post` and `forum_read` only ever act on the calling tab's own project (`projectCaller` in `internal/server/calls.go`), and a tab at the top level is refused with "this tab isn't in a project". A builder in the InOut project that finds something the redesign project's screen check needs to know can't tell that project's forum, so the user passes it on by hand.
 
 ## What changes
 
@@ -9,9 +9,9 @@ A small change. Today `forum_post` and `forum_read` only ever act on the calling
 - The post stays the real author's: `From` keeps the tab, key and title, and gains `Home`, the author's project name ("no project" for a top-level tab). It is only set when the post is made outside the author's own project, so a post from inside looks as it always did. `From.Name()` adds "(from InOut)", which is what the forum, the hook's delivery and the wake prompt show.
 - The answer to a post that names nobody says which project, e.g. "no open session in Redesign is named main, so nobody was woken for it".
 - Unchanged: the forum tab only posts in its own project; nothing posts as A (key `A`); the board and notes tabs don't post.
-- **Settled by Ash (d374):** from outside, a post is for the project's main agent and no one else. `affects` is `main` whether or not it was given; any other name ("1B", "all", a session key) is refused and nothing is posted. The post wakes the main agent under the usual safety rules (idle, not on screen, nothing unsent), and the main agent decides what to do. A reply goes back the same way, with `project` set to the author's project.
+- **Settled by the user (d374):** from outside, a post is for the project's main agent and no one else. `affects` is `main` whether or not it was given; any other name ("1B", "all", a session key) is refused and nothing is posted. The post wakes the main agent under the usual safety rules (idle, not on screen, nothing unsent), and the main agent decides what to do. A reply goes back the same way, with `project` set to the author's project.
 - History entries for an outside post start "(from InOut)".
-- Tool descriptions in `internal/mcp/server.go` say it. `internal/mcp/instructions.go` and `internal/cli/hook.go` are left alone: Ash has uncommitted edits to both on main.
+- Tool descriptions in `internal/mcp/server.go` say it. `internal/mcp/instructions.go` and `internal/cli/hook.go` are left alone: the user has uncommitted edits to both on main.
 
 ## Approaches
 

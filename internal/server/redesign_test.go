@@ -108,7 +108,7 @@ func TestFreshStartKeepsNoCopy(t *testing.T) {
 	}
 }
 
-// The old build didn't count what Ash had read, so on the first start the posts
+// The old build didn't count what the user had read, so on the first start the posts
 // already there are read; posts made after it are new as usual.
 func TestFirstStartReadsOldForumPosts(t *testing.T) {
 	setup(t)
@@ -191,7 +191,7 @@ func TestFirstStartLeavesACountingBuildsPosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := forum.Post(work.Post{Kind: "note", Text: "new to Ash"}, time.Now()); err != nil {
+	if _, err := forum.Post(work.Post{Kind: "note", Text: "new to the user"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	readOldPosts(ws)

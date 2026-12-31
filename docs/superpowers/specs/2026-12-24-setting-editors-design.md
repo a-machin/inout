@@ -2,7 +2,7 @@
 
 Model sizes, the projects that are always there and plugins' settings can be changed in Settings. Before, their rows said "none" and sent you to `settings.json`.
 
-## What changes for Ash
+## What changes for the user
 
 - **Model sizes.** A row for each model your sessions have used. Pick 200,000 or 1,000,000 tokens, or type `400k` or `2M`.
 - **Projects that are always there.** A row for each, and one to add another: name, folder, role, first message. It says before you save that InOut starts a session for it each time it starts, and that this uses some of your plan.

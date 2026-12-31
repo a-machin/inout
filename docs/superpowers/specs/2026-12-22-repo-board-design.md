@@ -2,7 +2,7 @@
 
 This document outlines how the board tab goes from one project's cards to every project in the repo. It follows the brief `repo-board.md` in InOut's project folder, which settles the design. What's below is how it's built, and the choices the brief left open.
 
-## What Ash sees
+## What the user sees
 
 One board for the repo, with TODO, IN PROGRESS and DONE across the top and a lane for each project under them. The repo's home is first, then whichever project's cards changed last. With a single project it looks as it does today, with no lane heading.
 
@@ -46,8 +46,8 @@ A bare id always means the caller's own project. `inout/b1` works for any live p
 
 ## Choices the brief left open
 
-- Lanes hold their order until nothing has been pressed for a minute, so a lane doesn't jump away as Ash adds a card to it.
-- A moved card loses who was on it, unless that's Ash: `1B1` in one project is someone else in another.
+- Lanes hold their order until nothing has been pressed for a minute, so a lane doesn't jump away as the user adds a card to it.
+- A moved card loses who was on it, unless that's the user: `1B1` in one project is someone else in another.
 - An agent acting on another project's board is shown as `<its project>/<its key>`, for the same reason.
 - Reopening the board from the same project leaves the selection where it was, as the board is one thing at one point (design guideline 4). Opening it from another project moves the selection to that project's lane.
 - Two windows can't have the board open in two projects of one repo: there is one tab, so the second takes it over.

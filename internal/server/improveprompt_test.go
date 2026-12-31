@@ -80,7 +80,7 @@ func boxed(t *testing.T, draft, brief string) *box {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
-	os.WriteFile(filepath.Join(home, ".claude", "CLAUDE.md"), []byte("Write like Ash."), 0o600)
+	os.WriteFile(filepath.Join(home, ".claude", "CLAUDE.md"), []byte("Write like the user."), 0o600)
 	editor := filepath.Join(dir, "ed")
 	os.WriteFile(editor, []byte("#!/bin/sh\necho \"$*\" >> '"+dir+"/opened'\n"), 0o755)
 	t.Setenv("VISUAL", editor)
@@ -142,7 +142,7 @@ func TestImproveADraftAndTakeIt(t *testing.T) {
 		t.Fatalf("the box changed before it was taken: %q", b.get("box"))
 	}
 	in, _ := os.ReadFile(filepath.Join(b.logs, "stdin"))
-	if !strings.Contains(string(in), "Write like Ash.") || !strings.Contains(string(in), draft) {
+	if !strings.Contains(string(in), "Write like the user.") || !strings.Contains(string(in), draft) {
 		t.Errorf("the model was given:\n%s", in)
 	}
 	argv, _ := os.ReadFile(filepath.Join(b.logs, "argv"))

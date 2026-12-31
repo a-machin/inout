@@ -22,7 +22,7 @@ Press `r` on the home page. Press it again to go back. The strip shows `r by rep
 
 ```
  ▾ kitchen-timer  ● 2
-   ▾ AB-616 Session policy
+   ▾ AB-642 Picnic weekend
        ◌ 1B1 Expired sign-in
    ▾ General
        · zsh

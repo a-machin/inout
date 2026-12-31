@@ -1,10 +1,10 @@
 # 1G Kept splits
 
-This document outlines how a split stays as Ash left it when the window closes or InOut restarts. Today the window holds the splits, so closing it loses them, and Ash opens a new window at every install. Resizing, swapping and filling the panel with one pane are separate work and not in scope.
+This document outlines how a split stays as the user left it when the window closes or InOut restarts. Today the window holds the splits, so closing it loses them, and the user opens a new window at every install. Resizing, swapping and filling the panel with one pane are separate work and not in scope.
 
-## What Ash sees
+## What the user sees
 
-A builder is on the right and its main agent on the left. Ash installs a new build, which restarts InOut and opens a new window. Going to either tab shows both, on the same sides and at the same sizes. While a tab is still starting, its pane says so.
+A builder is on the right and its main agent on the left. The user installs a new build, which restarts InOut and opens a new window. Going to either tab shows both, on the same sides and at the same sizes. While a tab is still starting, its pane says so.
 
 In the tab list, a tab that's in a split has a small half-filled square before its name:
 
@@ -28,20 +28,20 @@ Picked one file, written with `store.WriteFile` so it's never half written. With
 
 ## Two windows
 
-They share splits, as a split belongs to its tabs (decided 3). Ash makes one in one window and it's there in the other. A window too narrow for it shows only the pane with the keys, as today. The other choice was a set for each window, but a window has nothing that lasts from one run to the next, so a new one couldn't tell which set was its own.
+They share splits, as a split belongs to its tabs (decided 3). The user makes one in one window and it's there in the other. A window too narrow for it shows only the pane with the keys, as today. The other choice was a set for each window, but a window has nothing that lasts from one run to the next, so a new one couldn't tell which set was its own.
 
 ## Who says what
 
 One message, `splits`, goes both ways and always has the whole list.
 
-- A window sends it each time Ash changes a split. The server drops tabs that have ended, keeps the rest, saves it and sends every window the list, the one that sent it included.
+- A window sends it each time the user changes a split. The server drops tabs that have ended, keeps the rest, saves it and sends every window the list, the one that sent it included.
 - A new window gets it before its first tab list. So its first drawing has the split, and no program is sized for the whole panel and then for a pane.
 - `Asked` is how many changes the window has made. The server sends back the number it had taken. A window skips a list from before its latest change, so holding a resize key never makes the split jump back.
 - The last change wins if two windows change splits in the same moment. Every window ends up with the server's list.
 
 A split made in one window ends copy mode in another that's on one of its tabs, as anything that resizes a session does.
 
-Two rare cases lose something, and I've left them. If the server is killed in the moment between taking a change and saving it, that change is lost. If Ash changes a split just as the server stops, a tab the window couldn't see loses its place in the others.
+Two rare cases lose something, and I've left them. If the server is killed in the moment between taking a change and saving it, that change is lost. If the user changes a split just as the server stops, a tab the window couldn't see loses its place in the others.
 
 Sending only the split that changed would let two windows change different splits in the same moment. That isn't worth naming splits for.
 
@@ -51,7 +51,7 @@ It isn't part of the tab list, because that's a large message with 80 tabs, and 
 
 - **After a restart every saved tab is listed from the start**, marked as returning, so tabs don't come back one by one as far as the window can see. A split shows at once.
 - **A tab that has ended** leaves its split and the rest fill the space, as today. That includes one whose program ended while InOut was down, and one closed before it was back.
-- **A tab whose program runs but can't be spoken to** isn't listed until the next restart. The server keeps its place in the saved split and leaves it out of what it sends. If Ash changes that split meanwhile, the place is lost.
+- **A tab whose program runs but can't be spoken to** isn't listed until the next restart. The server keeps its place in the saved split and leaves it out of what it sends. If the user changes that split meanwhile, the place is lost.
 - **A tab opened again from the history** has a new id, so it comes back as an ordinary tab.
 - **A Claude that stopped straight away at one start** and that InOut tries again at the next has a new id too, so it comes back outside its split.
 - **While the server stops** it drops nothing, as every tab is about to be the next server's.

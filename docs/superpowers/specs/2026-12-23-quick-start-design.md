@@ -1,13 +1,13 @@
 # Starting InOut: the tab on screen first, and a loading screen
 
-Ash: "If startup load time takes time to get non-laggy, a loading screen is fine for boot." With 100 tabs after a reboot, the first key took up to 143 seconds to show, because Claude tabs come back 1.5 seconds apart and the one on screen waited its turn. After an install, nothing is drawn until the old server has gone and the new one answers.
+The user: "If startup load time takes time to get non-laggy, a loading screen is fine for boot." With 100 tabs after a reboot, the first key took up to 143 seconds to show, because Claude tabs come back 1.5 seconds apart and the one on screen waited its turn. After an install, nothing is drawn until the old server has gone and the new one answers.
 
 ## What changes
 
 **1. The order tabs come back in** (internal/server/comeback.go, restore.go)
 
 - What a window shows comes back first, and the tab with the keys before the rest. Going to a tab that isn't back moves it to the front.
-- Then panels and plugins' own tabs, the main harness, and the rest by when Ash was last in them (the window's app.json has that), then by their place in the list.
+- Then panels and plugins' own tabs, the main harness, and the rest by when the user was last in them (the window's app.json has that), then by their place in the list.
 - The first tab on screen doesn't wait for a turn. Others that are put on screen start at least half a gap apart, so holding down "next" can't start ten Claudes at once.
 - While a Claude waits for its turn, tabs that need none (shells, sleeping sessions, and programs still running) come back. Another agent that carries on its conversation, such as Codex, takes a turn as a Claude does.
 - A reload's Claudes take their turns from the same clock, and wait without holding up the hooks of those already running.
@@ -34,7 +34,7 @@ Ash: "If startup load time takes time to get non-laggy, a loading screen is fine
 
 - On a computer set to light, the loading screen is still in the dark side of a light and dark theme: the server says which side it is, and hasn't answered yet. The window has the right one from the start.
 
-**3. What's typed before the tab shows.** Ash can't see yet which tab he'll land on, so text is kept (up to 4 KB) and put in that tab in one go, and enter isn't passed on: "yes" and enter mustn't answer a question he hasn't seen, or run something in a shell. The window says so. If the tab is asking him something, or no tab is open, what he typed is dropped, and the window says that. ctrl+c leaves.
+**3. What's typed before the tab shows.** The user can't see yet which tab they'll land on, so text is kept (up to 4 KB) and put in that tab in one go, and enter isn't passed on: "yes" and enter mustn't answer a question they haven't seen, or run something in a shell. The window says so. If the tab is asking them something, or no tab is open, what they typed is dropped, and the window says that. ctrl+c leaves.
 
 Once the tab shows, typing works as before: kept, enter included, until its program is back.
 
@@ -44,10 +44,10 @@ Once the tab shows, typing works as before: kept, enter included, until its prog
 
 - **The loading screen stays until the tab on screen takes keys.** That hides the columns and every other tab for longer. With the tab on screen first it would only be a second or so more, and the window can say the same in the tab's place.
 - **The window's own "Reconnecting…" state from the start, with no server yet.** Much of the window takes its first list as news of what to open on, so a screen in front of it is a smaller change.
-- **Start Claudes only when Ash looks at them.** It would save the most, but sessions work in the background and take posts, so a tab that isn't running misses them. Sleeping sessions already cover the idle ones.
+- **Start Claudes only when the user looks at them.** It would save the most, but sessions work in the background and take posts, so a tab that isn't running misses them. Sleeping sessions already cover the idle ones.
 - **Choose the gap from the load average.** It's a minute's average, so most of the Claudes would have started before it rose.
 
-These are 1G1's calls, as Ash has asked for things to be built first and changed after.
+These are 1G1's calls, as the user has asked for things to be built first and changed after.
 
 ## Tests
 

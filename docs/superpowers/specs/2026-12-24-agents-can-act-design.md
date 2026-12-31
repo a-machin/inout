@@ -1,15 +1,15 @@
 # Agents can do almost anything in InOut
 
-Ash, 24 December: "agents should be able to do almost any actions on inout term, even config - so you can just talk to an agent and it can do what you want."
+The user, 24 December: "agents should be able to do almost any actions on inout term, even config - so you can just talk to an agent and it can do what you want."
 
 ## The rule
 
-- What InOut can undo, an agent does when Ash asks, and says what it did.
-- What can't be undone, starts programs, or gives agents more power, InOut asks Ash about in its own window. No tool or command answers that question.
+- What InOut can undo, an agent does when the user asks, and says what it did.
+- What can't be undone, starts programs, or gives agents more power, InOut asks the user about in its own window. No tool or command answers that question.
 - An agent never answers InOut's questions or another session's prompt, changes its own limits, or quits InOut.
 - The rules are the server's, so the tools and the `inout` commands have the same ones.
 
-InOut can't tell whether Ash asked: `confirmed` is only what the agent says Ash said. Nor is its question a wall, as an agent with a shell runs as Ash and can edit the files. It's for mistakes, and for agents misled by something they read.
+InOut can't tell whether the user asked: `confirmed` is only what the agent says the user said. Nor is its question a wall, as an agent with a shell runs as the user and can edit the files. It's for mistakes, and for agents misled by something they read.
 
 ## Piece 1: projects
 
@@ -29,7 +29,7 @@ InOut doesn't archive the project itself: an agent may have closed the main agen
 
 ## Next
 
-1. Settings and themes: one server call and `inout set`, using `internal/settings`' own checks, with undo. `shell`, `view`, `edit`, `standingProjects`, `plugins` and `improvements.excerpts` ask Ash first.
+1. Settings and themes: one server call and `inout set`, using `internal/settings`' own checks, with undo. `shell`, `view`, `edit`, `standingProjects`, `plugins` and `improvements.excerpts` ask the user first.
 2. The window: one call that lists and runs actions by name. Splits are on the server. Folding, zoom and opening pages need a new message to the window.
 3. The rest: renaming projects, pins, deleting cards, and the commands that skip the question today (`inout plugin install --yes`, `inout improve apply`).
 

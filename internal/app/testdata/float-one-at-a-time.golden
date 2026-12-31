@@ -12,17 +12,17 @@
 │   4 InOut plugins          ◌1││ ✳ Project harness              ^⇧s││  │  row 9                                                                                                                    │  │
 │   5 InOut redesign         ◌1││ ✎ Notes                        ^⇧e││  │  row 10                                                                                                                   │  │
 │ ▾ kitchen-timer              ││ # Forum                       ^b f││  │  row 11                                                                                                                   │  │
-│   6 AB-616 Session policy  ◌1││                                   ││  │  row 12                                                                                                                   │  │
+│   6 AB-642 Picnic weekend  ◌1││                                   ││  │  row 12                                                                                                                   │  │
 │   7 RFC-117 Shopping API   ◌1││ SESSIONS 2                 ^t +new││  │  row 13                                                                                                                   │  │
-│   8 AB-478 PR 65 review    ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 14                                                                                                                   │  │
+│   8 AB-425 PR 12 review    ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 14                                                                                                                   │  │
 │   9 Dev Env tooling         ✓││▎2 1A1 Sending                    ◌││  │  row 15                                                                                                                   │  │
-│ ▾ factory-game-cyberpunk     ││                                   ││  │  row 16                                                                                                                   │  │
-│   Factory game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
+│ ▾ foundry-game-cardboard     ││                                   ││  │  row 16                                                                                                                   │  │
+│   Foundry game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
 │ ▾ No repo                    ││                                   ││  │  row 18                                                                                                                   │  │
 │   General                   ✓││                                   ││  │  row 19                                                                                                                   │  │
 │   book-clue-dev catch-up   ✦1││                                   ││  │  row 20                                                                                                                   │  │
-│   AB-430 runbook            ✓││                                   ││  │  row 21                                                                                                                   │  │
-│   AB-478/AB-887 tickets     ✓││                                   ││  │  row 22                                                                                                                   │  │
+│   AB-412 runbook            ✓││                                   ││  │  row 21                                                                                                                   │  │
+│   AB-425/AB-864 tickets     ✓││                                   ││  │  row 22                                                                                                                   │  │
 │ ▸ Archived (3)               ││                                   ││  │  row 23                                                                                                                   │  │
 │                              ││                                   ││  │  row 24                                                                                                                   │  │
 │                              ││                                   ││  │  row 25                                                                                                                   │  │

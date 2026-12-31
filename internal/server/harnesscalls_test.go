@@ -49,7 +49,7 @@ func withState(ts *Tabs, id, session string, state claude.State) {
 // it has, how many wait on A, and whether it's archived.
 func TestProjectsList(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "shell", "old")
-	a, err := srv.work.Create("AB-616 Sign-in", "AB-616", time.Now())
+	a, err := srv.work.Create("AB-642 Sign-in", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestProjectsList(t *testing.T) {
 	if err := srv.work.Archive(b.ID); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], a.ID, "planner", "main", "AB-616 Sign-in")
+	inProject(ts, ids["main"], a.ID, "planner", "main", "AB-642 Sign-in")
 	withState(ts, ids["main"], "s-main", claude.Done)
 	inProject(ts, ids["worker"], a.ID, "builder", "1B1", "Expired sign-in")
 	withState(ts, ids["worker"], "s-worker", claude.NeedsYou)
@@ -71,7 +71,7 @@ func TestProjectsList(t *testing.T) {
 	var got []projectSummary
 	opAnswer(t, srv, "projects-list", ids["harness"], nil, &got)
 	want := []projectSummary{
-		{ID: a.ID, Name: "AB-616 Sign-in", Ticket: "AB-616", Main: ids["main"], Sessions: 2, Waiting: 1},
+		{ID: a.ID, Name: "AB-642 Sign-in", Ticket: "AB-642", Main: ids["main"], Sessions: 2, Waiting: 1},
 		{ID: b.ID, Name: "Tidy up", Sessions: 1, Archived: true},
 	}
 	if !slices.Equal(got, want) {
@@ -90,11 +90,11 @@ func TestProjectsList(t *testing.T) {
 // names the project, a main agent gets its own.
 func TestProjectStatus(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "worker", "main", "sub", "loose")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-642")
 	withState(ts, ids["main"], "s-main", claude.Done)
 	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
 	withState(ts, ids["worker"], "s-worker", claude.NeedsYou)
@@ -112,7 +112,7 @@ func TestProjectStatus(t *testing.T) {
 
 	var got projectStatus
 	opAnswer(t, srv, "project-status", ids["harness"], map[string]any{"project": p.ID}, &got)
-	if got.ID != p.ID || got.Name != "AB-616" || got.Main != ids["main"] {
+	if got.ID != p.ID || got.Name != "AB-642" || got.Main != ids["main"] {
 		t.Fatalf("project-status gave %+v", got)
 	}
 	var lines []string
@@ -123,7 +123,7 @@ func TestProjectStatus(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%d %s|%s|%s|%s|%s|%s", tab.Depth, tab.ID, tab.Key, tab.Title, tab.Role, tab.State, tab.Now))
 	}
 	want := []string{
-		"0 " + ids["main"] + "|main|AB-616|planner|done|",
+		"0 " + ids["main"] + "|main|AB-642|planner|done|",
 		"1 " + ids["worker"] + "|1B1|Expired sign-in|builder|needs_you|Waiting on A for the copy",
 		"2 " + ids["sub"] + "|||||",
 	}
@@ -175,10 +175,10 @@ func TestSessionNow(t *testing.T) {
 func TestProjectCreatePlanned(t *testing.T) {
 	srv, ts, ids, _, argvFile := harnessServer(t)
 	var got projectCreated
-	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "AB-901 Reply", "ticket": "AB-901",
-		"shape": "planned", "prompt": "A wants the reply to AB-901 planned."}, &got)
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "AB-927 Reply", "ticket": "AB-927",
+		"shape": "planned", "prompt": "A wants the reply to AB-927 planned."}, &got)
 	p, ok := srv.work.Get(got.Project)
-	if !ok || p.ID != "ab-901-reply" || p.Name != "AB-901 Reply" || p.Ticket != "AB-901" || p.Main != got.Tab {
+	if !ok || p.ID != "ab-927-reply" || p.Name != "AB-927 Reply" || p.Ticket != "AB-927" || p.Main != got.Tab {
 		t.Fatalf("project %+v (answer %+v)", p, got)
 	}
 	rec := ts.Get(got.Tab).Record
@@ -186,12 +186,12 @@ func TestProjectCreatePlanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Kind != "claude" || rec.Role != "planner" || rec.Key != "main" || rec.Title != "AB-901 Reply" ||
-		rec.Name != "main AB-901 Reply" || rec.ProjectID != p.ID || rec.Parent != "" || rec.Cwd != paths.ProjectDir(p.ID) ||
+	if rec.Kind != "claude" || rec.Role != "planner" || rec.Key != "main" || rec.Title != "AB-927 Reply" ||
+		rec.Name != "main AB-927 Reply" || rec.ProjectID != p.ID || rec.Parent != "" || rec.Cwd != paths.ProjectDir(p.ID) ||
 		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: ids["harness"], Session: "sess-harness"}) {
 		t.Fatalf("record %+v", rec)
 	}
-	want := append(roleArgv(t, planner, "")[1:], "--session-id", rec.ClaudeSession, "--name=main AB-901 Reply", "--", "A wants the reply to AB-901 planned.")
+	want := append(roleArgv(t, planner, "")[1:], "--session-id", rec.ClaudeSession, "--name=main AB-927 Reply", "--", "A wants the reply to AB-927 planned.")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
@@ -299,7 +299,7 @@ func TestProjectCreateRefuses(t *testing.T) {
 // level, doesn't count as moving into a project that has one.
 func TestMoveTabLeavesOtherProjects(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a", "pmain", "qmain")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,14 +307,14 @@ func TestMoveTabLeavesOtherProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["qmain"], q.ID, "planner", "main", "AB-700")
 	ts.update(ids["pmain"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
 	if got, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": q.ID}); fail != "" || got != "moved 1 tabs" {
 		t.Fatalf("move-tab gave %q, %q", got, fail)
 	}
 	if r := ts.Get(ids["pmain"]).Record; r.ProjectID != p.ID || r.Key != "main" {
-		t.Fatalf("AB-616's main agent went along: %+v", r)
+		t.Fatalf("AB-642's main agent went along: %+v", r)
 	}
 }
 
@@ -323,9 +323,9 @@ func TestMoveTabLeavesOtherProjects(t *testing.T) {
 // under it. The project it left, now empty, is archived.
 func TestMoveMainIntoProjectWithMain(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a", "a1", "b")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
+	p, _ := srv.work.Create("AB-642", "", time.Now())
 	q, _ := srv.work.Create("AB-700", "", time.Now())
-	inProject(ts, ids["a"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["a"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["a1"], p.ID, "builder", "1", "one")
 	inProject(ts, ids["b"], q.ID, "planner", "main", "AB-700")
 	ts.update(ids["a1"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
@@ -351,7 +351,7 @@ func TestMoveMainIntoProjectWithMain(t *testing.T) {
 		t.Fatalf("AB-700 names %q as its main agent", got.Main)
 	}
 	if got, _ := srv.work.Get(p.ID); !got.Archived || got.Main != "" {
-		t.Fatalf("AB-616, left with no tabs, is %+v", got)
+		t.Fatalf("AB-642, left with no tabs, is %+v", got)
 	}
 	if ts.Get(ids["a"]) == nil {
 		t.Fatal("the tab was closed")
@@ -385,7 +385,7 @@ func TestMoveIntoArchivedProjectRefused(t *testing.T) {
 // and a project whose only other tab is still coming back isn't archived.
 func TestMoveCountsTabsStillComingBack(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a", "bmain")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
+	p, _ := srv.work.Create("AB-642", "", time.Now())
 	q, _ := srv.work.Create("AB-700", "", time.Now())
 	inProject(ts, ids["a"], p.ID, "builder", "1B1", "")
 	inProject(ts, ids["bmain"], q.ID, "planner", "main", "AB-700")
@@ -414,15 +414,15 @@ func TestMoveCountsTabsStillComingBack(t *testing.T) {
 // that project active.
 func TestMoveLeavesNonEmptyProjectAlone(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "pmain", "s")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
-	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-616")
+	p, _ := srv.work.Create("AB-642", "", time.Now())
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["s"], p.ID, "builder", "1", "one")
 	srv.work.SetMain(p.ID, ids["pmain"])
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["s"], "project": ""}); fail != "" {
 		t.Fatal(fail)
 	}
 	if got, _ := srv.work.Get(p.ID); got.Archived {
-		t.Fatal("AB-616 was archived with its main agent still in it")
+		t.Fatal("AB-642 was archived with its main agent still in it")
 	}
 }
 
@@ -430,7 +430,7 @@ func TestMoveLeavesNonEmptyProjectAlone(t *testing.T) {
 // level.
 func TestMoveTab(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a", "child", "pmain", "qmain")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestMoveTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["qmain"], q.ID, "planner", "main", "AB-700")
 	srv.work.SetMain(p.ID, ids["pmain"])
 	srv.work.SetMain(q.ID, ids["qmain"])
@@ -477,11 +477,11 @@ func TestMoveTab(t *testing.T) {
 		t.Fatalf("AB-700's main is %q / %q, want the one moved in", got.Main, srv.mainOf(q.ID))
 	}
 	if got, _ := srv.work.Get(p.ID); got.Main != "" {
-		t.Fatalf("AB-616 still names %q as its main agent", got.Main)
+		t.Fatalf("AB-642 still names %q as its main agent", got.Main)
 	}
 	var list []projectSummary
 	opAnswer(t, srv, "projects-list", ids["harness"], nil, &list)
-	// AB-616, left with no tabs, is archived and so listed last.
+	// AB-642, left with no tabs, is archived and so listed last.
 	if len(list) != 2 || list[0].ID != q.ID || list[0].Main != ids["pmain"] || list[1].Main != "" || !list[1].Archived {
 		t.Fatalf("projects-list gave %+v", list)
 	}
@@ -725,7 +725,7 @@ func TestProjectCreateKeepsItsRepo(t *testing.T) {
 // new project, with no other tabs.
 func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t)
-	p, err := srv.work.Create("AB-616", "AB-616", time.Now())
+	p, err := srv.work.Create("AB-642", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -741,7 +741,7 @@ func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {
 			in = append(in, r)
 		}
 	}
-	if len(in) != 1 || in[0].ID != got.Tab || in[0].Key != "main" || in[0].Role != "builder" || in[0].Title != "AB-616" {
+	if len(in) != 1 || in[0].ID != got.Tab || in[0].Key != "main" || in[0].Role != "builder" || in[0].Title != "AB-642" {
 		t.Fatalf("project's tabs %+v", in)
 	}
 	if q, _ := srv.work.Get(p.ID); q.Main != got.Tab {
@@ -756,8 +756,8 @@ func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {
 // under the new one with no key, so no two tabs share one.
 func TestProjectCreateCarryOnKeyZeroTaken(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a", "z")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
-	inProject(ts, ids["a"], p.ID, "builder", "main", "AB-616")
+	p, _ := srv.work.Create("AB-642", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "AB-642")
 	inProject(ts, ids["z"], p.ID, "builder", "0", "earlier")
 	srv.work.SetMain(p.ID, ids["a"])
 	var got projectCreated
@@ -776,8 +776,8 @@ func TestProjectCreateCarryOnKeyZeroTaken(t *testing.T) {
 // A tab still being restored counts when looking for a tab with key 0.
 func TestProjectCreateCarryOnKeyZeroPending(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
-	inProject(ts, ids["a"], p.ID, "builder", "main", "AB-616")
+	p, _ := srv.work.Create("AB-642", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "AB-642")
 	srv.work.SetMain(p.ID, ids["a"])
 	ts.mu.Lock()
 	ts.pending["zp"] = store.TabRecord{ID: "zp", Kind: "claude", ProjectID: p.ID, Key: "0"}
@@ -793,7 +793,7 @@ func TestProjectCreateCarryOnKeyZeroPending(t *testing.T) {
 // on is refused until it is back, and no tab opens.
 func TestProjectCreateCarryOnMainPending(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t)
-	p, _ := srv.work.Create("AB-616", "", time.Now())
+	p, _ := srv.work.Create("AB-642", "", time.Now())
 	ts.mu.Lock()
 	ts.pending["mp"] = store.TabRecord{ID: "mp", Kind: "claude", ProjectID: p.ID, Key: "main"}
 	ts.mu.Unlock()
@@ -853,23 +853,23 @@ func TestHarnessHistory(t *testing.T) {
 	now := time.Now()
 	write("old", now.Add(-48*time.Hour),
 		`{"type":"mode","mode":"normal"}`,
-		entry("user", "2026-12-01T09:00:00Z", "What's happening with AB-616?"),
+		entry("user", "2026-12-01T09:00:00Z", "What's happening with AB-642?"),
 		entry("assistant", "2026-12-01T09:00:05Z", []any{
-			map[string]any{"type": "thinking", "thinking": "ab-616 is in the thinking"},
-			map[string]any{"type": "text", "text": "Nothing yet.\nAB-616 has two sessions waiting."},
+			map[string]any{"type": "thinking", "thinking": "ab-642 is in the thinking"},
+			map[string]any{"type": "text", "text": "Nothing yet.\nAB-642 has two sessions waiting."},
 		}),
-		entry("user", "2026-12-01T09:01:00Z", []any{map[string]any{"type": "tool_result", "content": "AB-616 tool output"}}))
-	write("new", now.Add(-time.Hour), entry("user", "2026-12-03T10:00:00Z", "Archive ab-616 please"))
-	write("current", now, entry("user", "2026-12-04T10:00:00Z", "AB-616 again"))
+		entry("user", "2026-12-01T09:01:00Z", []any{map[string]any{"type": "tool_result", "content": "AB-642 tool output"}}))
+	write("new", now.Add(-time.Hour), entry("user", "2026-12-03T10:00:00Z", "Archive ab-642 please"))
+	write("current", now, entry("user", "2026-12-04T10:00:00Z", "AB-642 again"))
 
-	got, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": "ab-616"})
+	got, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": "ab-642"})
 	if fail != "" {
 		t.Fatal(fail)
 	}
 	want := strings.Join([]string{
-		"2026-12-03 A: Archive ab-616 please",
-		"2026-12-01 A: What's happening with AB-616?",
-		"2026-12-01 harness: AB-616 has two sessions waiting.",
+		"2026-12-03 A: Archive ab-642 please",
+		"2026-12-01 A: What's happening with AB-642?",
+		"2026-12-01 harness: AB-642 has two sessions waiting.",
 	}, "\n")
 	if got != want {
 		t.Fatalf("harness-history gave\n%s\nwant\n%s", got, want)
@@ -900,7 +900,7 @@ func TestHarnessHistory(t *testing.T) {
 // project's status; only a one-session project's session grows it.
 func TestHarnessToolsRefusedForOthers(t *testing.T) {
 	srv, ts, ids, dir, _ := harnessServer(t, "builder", "main", "othermain")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -908,7 +908,7 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["builder"], p.ID, "builder", "1B1", "")
 	inProject(ts, ids["othermain"], q.ID, "builder", "main", "AB-700")
 	float, err := ownedShell(ts, ids["harness"], dir)
@@ -953,7 +953,7 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 // must match exactly one repo the server knows.
 func TestProjectSetRepo(t *testing.T) {
 	srv, ts, ids, dir, _ := harnessServer(t, "main", "worker")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -961,7 +961,7 @@ func TestProjectSetRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["main"], p.ID, "planner", "main", "AB-642")
 	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
 	// A git repo called kitchen-timer, and a folder inside it.
 	repo := filepath.Join(dir, "kitchen-timer")
@@ -1038,11 +1038,11 @@ func TestProjectSetRepo(t *testing.T) {
 // comes back on launch only while it is active.
 func TestMoveLeavesStandingProjectUnarchived(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a")
-	p, _ := srv.work.Create("AB-616", "", time.Now())
-	inProject(ts, ids["a"], p.ID, "planner", "main", "AB-616")
+	p, _ := srv.work.Create("AB-642", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "planner", "main", "AB-642")
 	srv.work.SetMain(p.ID, ids["a"])
 	set := srv.tabs.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "AB-616"}}
+	set.StandingProjects = []settings.StandingProject{{Name: "AB-642"}}
 	srv.tabs.setSettings(set)
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": ""}); fail != "" {
 		t.Fatal(fail)
@@ -1056,14 +1056,14 @@ func TestMoveLeavesStandingProjectUnarchived(t *testing.T) {
 // tab open and session s done.
 func closingProject(t *testing.T, srv *Server, ts *Tabs, m, s string) (string, string) {
 	t.Helper()
-	p, err := srv.work.Create("AB-616", "AB-616", time.Now())
+	p, err := srv.work.Create("AB-642", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(paths.ProjectDir(p.ID), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, m, p.ID, "planner", "main", "AB-616")
+	inProject(ts, m, p.ID, "planner", "main", "AB-642")
 	withState(ts, m, "s-m", claude.Working)
 	inProject(ts, s, p.ID, "builder", "1B1", "Expired sign-in")
 	withState(ts, s, "s-s", claude.Done)
@@ -1174,7 +1174,7 @@ func TestProjectCloseByAnotherMainAgent(t *testing.T) {
 		t.Fatalf("project-close with its main agent working failed with %q", fail)
 	}
 	withState(ts, ids["m"], "s-m", claude.Done)
-	if got, fail := opCall(t, srv, "project-close", ids["other"], map[string]any{"project": " ab-616 "}); fail != "" || got != "closed "+p+": 3 tabs" {
+	if got, fail := opCall(t, srv, "project-close", ids["other"], map[string]any{"project": " ab-642 "}); fail != "" || got != "closed "+p+": 3 tabs" {
 		t.Fatalf("project-close gave %q, %q", got, fail)
 	}
 	if got, _ := srv.work.Get(p); !got.Archived {
@@ -1183,7 +1183,7 @@ func TestProjectCloseByAnotherMainAgent(t *testing.T) {
 	if got, _ := srv.work.Get(q.ID); got.Archived || ts.Get(ids["other"]) == nil {
 		t.Fatal("the caller's own project closed")
 	}
-	if got, fail := opCall(t, srv, "project-restore", ids["other"], map[string]any{"project": "AB-616"}); fail != "" || got != "restored "+p {
+	if got, fail := opCall(t, srv, "project-restore", ids["other"], map[string]any{"project": "AB-642"}); fail != "" || got != "restored "+p {
 		t.Fatalf("project-restore gave %q, %q", got, fail)
 	}
 	if got, _ := srv.work.Get(p); got.Archived {
@@ -1298,7 +1298,7 @@ func TestClosingAMainAgentOffersToArchive(t *testing.T) {
 		t.Fatalf("closing a session gave %q, %q, finished %v", got, fail, finished())
 	}
 	got, fail := opCall(t, srv, "close-tab", ids["harness"], map[string]any{"id": ids["m"]})
-	if want := "ok, but AB-616 is still open without its main agent: if it's finished, archive it with project_close " + p; fail != "" || got != want {
+	if want := "ok, but AB-642 is still open without its main agent: if it's finished, archive it with project_close " + p; fail != "" || got != want {
 		t.Fatalf("closing the main agent gave %q, %q", got, fail)
 	}
 	if !finished() {
@@ -1317,7 +1317,7 @@ func TestClosingAStandingMainAgentOffersNothing(t *testing.T) {
 	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
 	withState(ts, ids["m"], "s-m", claude.Done)
 	set := ts.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "AB-616"}}
+	set.StandingProjects = []settings.StandingProject{{Name: "AB-642"}}
 	ts.setSettings(set)
 	got, fail := opCall(t, srv, "close-tab", ids["harness"], map[string]any{"id": ids["m"]})
 	if q, _ := srv.work.Get(p); fail != "" || got != "ok" || q.MainFinished {
@@ -1361,7 +1361,7 @@ func TestProjectCloseStanding(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
 	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
 	set := ts.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "AB-616"}}
+	set.StandingProjects = []settings.StandingProject{{Name: "AB-642"}}
 	ts.setSettings(set)
 	got, fail := opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": p})
 	if fail != "can't close "+p+" yet: m is working" {
@@ -1421,11 +1421,11 @@ func TestProjectCloseRefusesStartingAndFloats(t *testing.T) {
 // is the project's only tab, with nothing else to wait for.
 func TestProjectCloseAnswersBeforeCallerGoes(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "m")
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["m"], p.ID, "planner", "main", "AB-616")
+	inProject(ts, ids["m"], p.ID, "planner", "main", "AB-642")
 	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p.ID+": 1 tabs" {
 		t.Fatalf("project-close gave %q, %q", got, fail)
 	}
@@ -1456,12 +1456,12 @@ func TestProjectCloseFinishedByStop(t *testing.T) {
 				t.Fatal(err)
 			}
 			srv.work = ws
-			p, err := ws.Create("AB-616", "", time.Now())
+			p, err := ws.Create("AB-642", "", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
 			m := mustNew(t, ts, "shell", dir, "m")
-			inProject(ts, m, p.ID, "planner", "main", "AB-616")
+			inProject(ts, m, p.ID, "planner", "main", "AB-642")
 			// Its holder kills it 3 s after the hangup it ignores.
 			stuck, err := ts.New("command", dir, "stuck", []string{"sh", "-c", "trap '' HUP; echo ready; while :; do sleep 0.1; done"})
 			if err != nil {

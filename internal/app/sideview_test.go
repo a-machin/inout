@@ -22,11 +22,11 @@ import (
 // over it.
 const sideText = `## Sign-in
 
-The browser asks the console for a session, and the console asks the provider.
+The browser asks the website for a session, and the website asks the provider.
 
 ` + "```" + `
 ┌─────────┐    ┌─────────┐    ┌──────────┐    ┌─────────┐
-│ browser │───▶│ console │───▶│ provider │───▶│ account │
+│ browser │───▶│ website │───▶│ provider │───▶│ account │
 └─────────┘    └─────────┘    └──────────┘    └─────────┘
 ` + "```" + `
 

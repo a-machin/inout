@@ -73,10 +73,10 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatal(why)
 	}
 	// Whichever project A asks from, the global float has the one.
-	if again, why := c.askTab("q2", "ab-616", "fake.all"); again != all {
+	if again, why := c.askTab("q2", "ab-642", "fake.all"); again != all {
 		t.Fatalf("asked again: %q %q, want %q", again, why, all)
 	}
-	here, why := c.askTab("q3", "ab-616", "fake.here")
+	here, why := c.askTab("q3", "ab-642", "fake.here")
 	other, _ := c.askTab("q4", "ab-700", "fake.here")
 	if here == "" || other == "" || here == other || here == all {
 		t.Fatalf("the projects' tabs are %q and %q (%s)", here, other, why)
@@ -85,7 +85,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatalf("%d tabs, want 3", n)
 	}
 	r := ts.Get(here).Record
-	if r.Space != "fake/fake.here" || r.ProjectID != "ab-616" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
+	if r.Space != "fake/fake.here" || r.ProjectID != "ab-642" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
 		t.Fatalf("the project's tab: %+v", r)
 	}
 	for _, bad := range [][2]string{{"", "fake.here"}, {"nope", "fake.here"}, {"", "fake.notes"}, {"", "fake.none"}} {
@@ -124,7 +124,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 	shownAt(2, map[string]any{"space": "fake.all", "tab": ids["main"]})
 	c.show(all, 100, 24, ids["main"], all) // a new size is no new showing
 	c.show(here, 80, 24, ids["main"], here)
-	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "ab-616"})
+	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "ab-642"})
 	if n := len(heard(msgs, "window/focus")); n != 1 {
 		t.Errorf("%d window/focus, want 1", n)
 	}

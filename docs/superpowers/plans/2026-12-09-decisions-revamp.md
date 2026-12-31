@@ -28,7 +28,7 @@ Refreshed on 9 Dec by workstream 1A (`1A1 Sending you can see`) after the projec
 
 ## Spike findings (Task 1, done)
 
-From `/private/tmp/claude-501/s/442293143410/scratchpad/submit-spike/log.txt` (Claude Code 2.1.340):
+From `/private/tmp/claude-501/s/123456789012/scratchpad/submit-spike/log.txt` (Claude Code 2.1.340):
 
 - `CLAUDE_CODE_PLUGIN_DIRS=<dir>` loads a mod.
 - Idle: the row "Prompt from the <name> plugin" appears and the text runs as its own turn. `$.prompt.submit` settles 300-500ms after the call, before `turn.start`, with `{text, origin:{kind:"plugin", name}}`.

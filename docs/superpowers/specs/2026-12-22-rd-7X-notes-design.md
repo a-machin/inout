@@ -1,6 +1,6 @@
 # Notes editor: moves as the screen looks, loses nothing
 
-Workstream 7X. The gaps are the "Notes" list in the project folder's `evidence/1F/known-gaps.md`. Ash asked for these to be settled without stopping, so each call below is Claude's.
+Workstream 7X. The gaps are the "Notes" list in the project folder's `evidence/1F/known-gaps.md`. The user asked for these to be settled without stopping, so each call below is Claude's.
 
 ## What changes
 
@@ -20,9 +20,9 @@ Workstream 7X. The gaps are the "Notes" list in the project folder's `evidence/1
 
 **The slow server.** Picked: `INOUT_NOTES_DIR` in the tab's environment, set where its command is (`asNotes`). Waiting longer as it ends isn't open to us, as the holder kills the program 3 seconds after the hangup.
 
-**Drag.** Picked: the editor selects. Giving the drag back to the window would select the screen, tab names and all, and stop at its edge. While text is selected, backspace and delete take it out. Typing doesn't replace it: a drag is how Ash copies in every other tab, there's no undo here, and carrying on typing after a copy would lose the text. Dragging past the top or bottom row scrolls.
+**Drag.** Picked: the editor selects. Giving the drag back to the window would select the screen, tab names and all, and stop at its edge. While text is selected, backspace and delete take it out. Typing doesn't replace it: a drag is how the user copies in every other tab, there's no undo here, and carrying on typing after a copy would lose the text. Dragging past the top or bottom row scrolls.
 
-**`edit`.** An old tab can be started from its saved command: `bringBack` runs a space's saved command when its holder has gone, as after a Mac restart. With `edit` gone that program ends at once and the tab isn't brought back. Its note is a file and stays. Ash's `tabs.json` has none of these (checked 22 Dec).
+**`edit`.** An old tab can be started from its saved command: `bringBack` runs a space's saved command when its holder has gone, as after a Mac restart. With `edit` gone that program ends at once and the tab isn't brought back. Its note is a file and stays. The user's `tabs.json` has none of these (checked 22 Dec).
 
 ## Not in this
 
