@@ -103,6 +103,11 @@ func TestDockKeysGoInAndOut(t *testing.T) {
 	if h.m.dock.in {
 		t.Error("dock/leave didn't hand the keys back")
 	}
+	h.press("ctrl+shift+j")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true, Text: "It was\u200b taken."})
+	if !strings.Contains(h.m.notice, "It was taken. (1 hidden character taken out)") {
+		t.Errorf("why it handed them back says %+q", h.m.notice)
+	}
 }
 
 // dockWindow is a window on a1 with a strip of 6 rows on tab dt.

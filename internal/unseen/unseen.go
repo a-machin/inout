@@ -49,11 +49,66 @@ func Text(s string) (string, int) {
 // Hidden is how many characters Said would say it took out of s, and at least 1 when
 // it would change s at all: for what's refused or left as it is, and never changed.
 func Hidden(s string) int {
+	if allSeen(s) {
+		return 0
+	}
 	out, n := Text(s)
 	if out != s {
 		n = max(n, 1)
 	}
 	return n
+}
+
+// Through is what a check for secrets, take, leaves of s, whatever is hidden in it.
+// It puts gone in place of a secret. One with something hidden in it can look like
+// none, and be whole again once that's taken out. So take goes over s as it's seen
+// too, and when that has a secret it's what's given, without what was hidden.
+func Through(s, gone string, take func(string) string) string {
+	if allSeen(s) {
+		return take(s)
+	}
+	seen := Out(s)
+	if seen == s {
+		return take(s)
+	}
+	asIs, out := take(s), take(seen)
+	if out == seen {
+		return asIs
+	}
+	if asIs != s {
+		// What take finds only in s as it is goes too, by the word.
+		left := map[string]bool{}
+		for _, w := range strings.Fields(Out(asIs)) {
+			left[w] = true
+		}
+		had := map[string]bool{}
+		for _, w := range strings.Fields(seen) {
+			had[w] = true
+		}
+		for _, w := range strings.Fields(out) {
+			if had[w] && !left[w] {
+				out = strings.ReplaceAll(out, w, gone)
+				had[w] = false
+			}
+		}
+	}
+	return out
+}
+
+// allSeen is whether s has only characters that are sure to show, for the texts there
+// are most of. When it's false s may still have nothing hidden.
+func allSeen(s string) bool {
+	for _, r := range s {
+		switch {
+		case r == '\n', r == '\t', r >= ' ' && r <= '~':
+		case r >= 0xc0 && r <= 0x24f: // Latin letters with accents
+		case r >= 0x2010 && r <= 0x2027: // dashes, quotes and dots
+		case r >= 0x2500 && r <= 0x257f: // lines of boxes
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // First says what the first thing is that Out would change in s and where, for a

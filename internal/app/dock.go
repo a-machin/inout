@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // jumpFor is how long a plugin may take to answer what the person asked for
@@ -240,7 +241,7 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	}
 	if msg.Leave {
 		m.dock.pending = ""
-		m.stripHandsBack(msg.Text)
+		m.stripHandsBack(unseen.Said(msg.Text))
 		m.dockOut()
 		return
 	}
@@ -266,7 +267,7 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	m.dock.want, m.dock.of, m.dock.keep = msg.Rows, target, msg.Keep
 	if msg.Text != "" && m.stripIn() != "" && (m.mode != modeTab || m.shell.float != nil) {
 		// The strip waits for a pause itself, which can pass while this is over it.
-		m.dock.handed, m.dock.why = m.focused, msg.Text
+		m.dock.handed, m.dock.why = m.focused, unseen.Said(msg.Text)
 	}
 	if msg.Rows <= 0 {
 		m.dock.pending = ""

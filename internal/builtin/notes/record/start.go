@@ -3,6 +3,8 @@ package record
 import (
 	"strings"
 	"sync/atomic"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // A page often shows only the start of a long text, so only that and a little more
@@ -40,6 +42,9 @@ func RedactStart(text string, n int) string {
 // redactStart is ok when a part of text was enough to go by.
 func redactStart(text string, n int) (string, bool) {
 	end := n + past
+	if end >= len(text) || unseen.Hidden(text) > 0 { // then Redact goes over it twice
+		return "", false
+	}
 	for {
 		if end >= len(text) {
 			return "", false

@@ -370,6 +370,20 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 			t.Errorf("%q gave %v", what, err)
 		}
 	}
+	for what, do := range map[string]string{"a\u2003b": "use plain spaces", "\x1b[32mok": `\033[32m`, "a\u200bb": "take them out"} {
+		if err := argvHides([]string{"echo", what}); err == nil || !strings.Contains(err.Error(), do) {
+			t.Errorf("%+q gave %v, without %q", what, err, do)
+		}
+	}
+	shell := &Tab{Record: store.TabRecord{Kind: "shell"}}
+	for what, do := range map[string]string{"\x1b^ifoo": "send that by itself", "a\u2003b": "use plain spaces", "a\u200bb": "without them"} {
+		if err := sentHides(shell, what); err == nil || !strings.Contains(err.Error(), do) {
+			t.Errorf("%+q to a shell gave %v, without %q", what, err, do)
+		}
+	}
+	if err := sentHides(nil, "a \u00a0b"); err == nil || !strings.Contains(err.Error(), "use plain spaces") {
+		t.Errorf("two kinds of space gave %v", err)
+	}
 	for _, what := range []string{"\x1b[h\x1b[e\x1b[l\x1b[l\x1b[o", "\x1b[104;105;100;101m", "\x1b[8mnot seen\x1b[0m",
 		"rm -r build\r# all fine", "rm\b\b", "\u009d0;not seen\u009c"} {
 		if err := argvHides([]string{"claude", what}); err == nil {

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // The floatterm's redaction (claude_notes.lua), ported pattern for pattern. Lua's %w,
@@ -602,8 +604,11 @@ func longBearer(m []int) (from, to int, ok bool) { return m[4], m[5], m[5]-m[4] 
 //
 // Two checks look for them in the same text, and what either finds goes: the one
 // InOut had first (first.go), so that nothing it hid is ever shown, and this one,
-// which knows more ways to write one and where it ends.
-func Redact(text string) string {
+// which knows more ways to write one and where it ends. Both go over the text as it's
+// seen as well, without the characters that don't show.
+func Redact(text string) string { return unseen.Through(text, redacted, redactAsIs) }
+
+func redactAsIs(text string) string {
 	text, urls := setLinksAside(text)
 	first, now := firstRedact(text), redact(text)
 	if first.was == nil && now.was == nil {

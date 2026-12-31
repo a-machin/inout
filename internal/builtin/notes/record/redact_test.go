@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 func TestRedact(t *testing.T) {
@@ -296,5 +298,22 @@ func TestRedactTakesALongOneWhole(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// What doesn't show changes nothing about what's a secret, all of the text or its start.
+func TestRedactSeesPastWhatIsHidden(t *testing.T) {
+	const key = "swordfish77lantern"
+	for _, at := range []string{"pass\u200cword: " + key, "password\u200b: " + key, "password: sword\u200cfish77lantern",
+		"password: sword\x1b[1mfish77lantern"} {
+		for _, got := range []string{Redact(at), RedactStart(at+strings.Repeat("\nzebra maple", 2000), 100)} {
+			seen := unseen.Out(got)
+			if strings.Contains(seen, "lantern") || strings.Contains(seen, "sword") || !strings.Contains(seen, redacted) {
+				t.Errorf("%+q left %.80q", at, got)
+			}
+		}
+	}
+	if s := "a\u200bb"; Redact(s) != s {
+		t.Error("a text with no secret in it changed")
 	}
 }

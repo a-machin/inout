@@ -159,6 +159,18 @@ func TestSessionNotesClearedStayCleared(t *testing.T) {
 	if notes, _ := shownNotes(ts, id); len(notes) != 0 {
 		t.Fatalf("one that was cleared came back without what was hidden in it: %q", notes)
 	}
+	ts.update(id, func(r *store.TabRecord) bool { // as InOut stored them once
+		r.AgentNotes.Cleared = append(r.AgentNotes.Cleared, "an\u2009old\u200c one")
+		return true
+	})
+	setNotes(t, srv, id, "an old one")
+	if notes, _ := shownNotes(ts, id); len(notes) != 0 {
+		t.Fatalf("one cleared before the update came back: %q", notes)
+	}
+	setNotes(t, srv, id, "\u200b", "e", "e\u200b")
+	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"e"}) {
+		t.Fatalf("one with nothing to see, or the same twice, shows: %q", notes)
+	}
 	// Clearing keeps only the latest 20.
 	for i := range 25 {
 		n := strings.Repeat("n", i+1)
