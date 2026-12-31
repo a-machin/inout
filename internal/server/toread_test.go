@@ -9,6 +9,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/shellmarks"
 )
 
 // commandToRead is goShell with a command typed in a new shell, id, and past
@@ -176,6 +177,41 @@ func TestAShellWithoutMarksEndsTheWaitToo(t *testing.T) {
 			other.next("that it's over", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
 			eventually(t, busy, "it to run", func() bool { return there(made) })
 		})
+	}
+}
+
+// A hook that clears ours, after the shell has said that it marks its commands:
+// nothing says that one ran, so the third enter is taken for it.
+func TestAShellThatStopsMarkingEndsTheWaitToo(t *testing.T) {
+	_, ts, _, other, id, made := commandToReadWith(t, "later() { preexec_functions=() }\nprecmd_functions+=(later)\n")
+	pressedRead(other, id, enterKey)
+	eventually(t, busy, "it to run", func() bool { return there(made) })
+	time.Sleep(300 * time.Millisecond)
+	if !ts.Get(id).Record.ToRead {
+		t.Fatal("the wait is over, so this shell marks its commands after all")
+	}
+	pressedRead(other, id, enterKey, enterKey)
+	other.next("that it's over", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
+	if ts.Get(id).Record.ToRead {
+		t.Error("the wait is still on")
+	}
+}
+
+// A window that missed hearing that it's over still marks its keys.
+func TestAWindowThatStillWaitsIsToldAgain(t *testing.T) {
+	_, ts, _, other, id, _ := commandToRead(t)
+	ts.setToRead(id, false, "") // with no word to it, as when the shell is started again
+	pressedRead(other, id, protocol.Key{Code: 'l', Text: "l"})
+	other.next("that it's over", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
+}
+
+// A command's start and end can be read at once, and its words aren't always
+// said.
+func TestACommandHeardOfAsItEndsEndsTheWait(t *testing.T) {
+	srv, ts, _, _, id, _ := commandToRead(t)
+	srv.commandRan(id, shellmarks.Run{Started: 1, Ended: true})
+	if ts.Get(id).Record.ToRead {
+		t.Error("the wait is still on")
 	}
 }
 

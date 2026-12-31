@@ -13,6 +13,11 @@ import (
 
 const unreadKey = "That key did nothing, as this command was typed for you and hasn't been read in this window yet. Read it, wait two seconds, then press enter"
 
+// unsaidEnters is how many enters, each from a user who had read the command, end
+// the wait in a shell that was to say what it runs and hasn't: something since
+// may have taken our hooks out.
+const unsaidEnters = 3
+
 // setToRead keeps whether tab id has a command to read, and what it is, and tells
 // the windows when it no longer does.
 func (s *Server) setToRead(id string, on bool, command string) {
@@ -34,13 +39,26 @@ func (ts *Tabs) setToRead(id string, on bool, command string) bool {
 	e := ts.tabs[id]
 	changed := e != nil && e.tab.Record.ToRead != on
 	if e != nil {
-		e.tab.Record.ToRead, e.tab.toRead = on, command
+		e.tab.Record.ToRead, e.tab.toRead, e.tab.toReadEnters = on, command, 0
 	}
 	ts.mu.Unlock()
 	if changed {
 		ts.markDirty()
 	}
 	return changed
+}
+
+// enteredUnsaid counts an enter in tab id that its shell hasn't said ran
+// anything, and gives how many there have been.
+func (ts *Tabs) enteredUnsaid(id string) int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return 0
+	}
+	e.tab.toReadEnters++
+	return e.tab.toReadEnters
 }
 
 // commandToRead is the command tab id has to read. ok is false for none.
@@ -80,6 +98,9 @@ func (c *client) marks() bool {
 // nothing, and says so. ctrl+c always goes, as it runs nothing.
 func (c *client) unread(id string, m protocol.Message, tm *term.Term) bool {
 	if _, ok := c.srv.tabs.commandToRead(id); !ok {
+		if m.Read { // it still waits for one, so it missed hearing that it's over
+			c.send(protocol.Message{Type: protocol.TypeTypedOver, Tab: id})
+		}
 		return false
 	}
 	if !m.Read && c.marks() && !(m.Key != nil && m.Key.Interrupts()) {
@@ -89,7 +110,7 @@ func (c *client) unread(id string, m protocol.Message, tm *term.Term) bool {
 	}
 	// An enter can add a line, or pick from a menu, so a shell that says what it
 	// runs is left to (commandRan).
-	if m.Key != nil && !tm.MarksCommands() && tm.EntersLine(m.Key.UV()) {
+	if m.Key != nil && tm.EntersLine(m.Key.UV()) && (!tm.MarksCommands() || c.srv.tabs.enteredUnsaid(id) >= unsaidEnters) {
 		c.srv.setToRead(id, false, "")
 	}
 	return false

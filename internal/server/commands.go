@@ -156,9 +156,7 @@ const notFound = 127
 // was typed there is that one, unless the user has made it another, and says
 // how it went. Only a shell that marks its commands says so.
 func (s *Server) commandRan(tab string, run shellmarks.Run) {
-	if !run.Ended || run.Words != "" { // both may have come at once
-		s.setToRead(tab, false, "")
-	}
+	s.setToRead(tab, false, "") // its start may only be read with its end
 	s.commands.mu.Lock()
 	x, ok := s.commands.typed[tab]
 	// The shell doesn't say the words of a command it doesn't know.

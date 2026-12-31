@@ -112,6 +112,8 @@ type Tab struct {
 	Typed time.Time
 	// toRead is the command Record.ToRead is about, "" after a restart.
 	toRead string
+	// toReadEnters is how many enters there have been since (unsaidEnters).
+	toReadEnters int
 	// Keyed is when A last pressed any key in it, zero when that was before
 	// the server started.
 	Keyed time.Time
