@@ -420,9 +420,12 @@ func (s *Server) actHistory(from store.TabRecord, pid int) string {
 }
 
 // actInWindow has the window the user last typed in do ask, asking again for a
-// while when they're in the middle of something there.
+// while when they're in the middle of something there. One that goes somewhere
+// also waits for a line half typed where their keys are, however long ago, or
+// the rest of it and its enter would go to whatever it opened.
 func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 	until := time.Now().Add(actBusyWait)
+	known, _ := acts.Find(ask.Name)
 	for {
 		w := s.lastUsed()
 		if w == nil {
@@ -433,6 +436,13 @@ func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 		w.mu.Unlock()
 		if !takes {
 			return protocol.Act{}, errors.New("the user's window is from an older build of InOut: it can do this once it has been closed and opened again")
+		}
+		if in := s.halfTypedIn(w); known.Goes && in != "" {
+			if time.Now().After(until) {
+				return protocol.Act{}, fmt.Errorf("nothing was done: the user has something half typed in %s, and the rest would go to the wrong place. Try again once they've sent or cleared it", in)
+			}
+			time.Sleep(actRetry)
+			continue
 		}
 		on := w.onNow()
 		got, err := s.askWindow(w, ask)
@@ -457,6 +467,18 @@ func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 		}
 		time.Sleep(actRetry)
 	}
+}
+
+// halfTypedIn is the name of the tab that has window w's keys when something is
+// half typed in it, else "".
+func (s *Server) halfTypedIn(w *client) string {
+	w.mu.Lock()
+	id := w.focused
+	w.mu.Unlock()
+	if t := s.tabs.Get(id); t != nil && halfTyped(t) {
+		return tabTitle(t.Record)
+	}
+	return ""
 }
 
 var errNoAnswer = errors.New("the window didn't answer, so look before asking again: it may still do it")

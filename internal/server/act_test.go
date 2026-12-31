@@ -143,6 +143,32 @@ func TestActGoesToTheWindowLastTypedIn(t *testing.T) {
 	}
 }
 
+// However long ago a line was half typed, going somewhere waits for it: the rest
+// would go to another Claude. What stays where it is doesn't.
+func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 50*time.Millisecond, 5*time.Millisecond
+	srv, ts, ids, _ := callServer(t, "one")
+	w, asked := actWindow(t, srv, did("done", ""))
+	w.mu.Lock()
+	w.focused = ids["one"]
+	w.mu.Unlock()
+	ts.setDraft(ids["one"], true)
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "previous-session"}); !strings.Contains(why, "half typed") {
+		t.Errorf("going with a line half typed: %q", why)
+	}
+	if got := asked(); len(got) != 0 {
+		t.Errorf("the window was asked %+v", got)
+	}
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); why != "" {
+		t.Errorf("zoom: %s", why)
+	}
+	ts.setDraft(ids["one"], false)
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "previous-session"}); why != "" {
+		t.Errorf("once it's sent: %s", why)
+	}
+}
+
 func TestActWaitsWhileAshIsTyping(t *testing.T) {
 	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
 	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond

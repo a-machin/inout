@@ -61,7 +61,8 @@ func (m *Model) actOpen(a protocol.Act) bool {
 }
 
 // busyFor reports whether a has to wait. One that goes somewhere takes the
-// keys, so it waits for anything Ash is doing. One that stays waits only for
+// keys, so it waits for anything Ash is doing, and while a plugin's strip has
+// them, as an answer may be half written there. One that stays waits only for
 // what it would change under them.
 func (m *Model) busyFor(a acts.Act) bool {
 	if m.typing() {
@@ -71,7 +72,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return m.mode == modeCopy || m.mode == modeGrab || m.mode == modeCard || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.placeShowing() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.placeShowing() || m.dockKeys() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
