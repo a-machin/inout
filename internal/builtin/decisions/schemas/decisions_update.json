@@ -1,0 +1,102 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Such as \"d3\"."
+    },
+    "repo": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string",
+      "description": "What changed, in one line. Required unless you withdraw it."
+    },
+    "withdraw": {
+      "type": "string",
+      "description": "Why it isn't needed any more, in one line. Give no other change with it."
+    },
+    "problem": {
+      "type": "string",
+      "description": "Replaces the line saying what it is about."
+    },
+    "addOptions": {
+      "type": "array",
+      "description": "As in decisions_add, numbered on from your last; a finding's \"Not sure, explain more\" stays after them.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string",
+            "description": "What you will do next if it's picked, and the command where you'd run one."
+          },
+          "pros": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notChosen": {
+            "type": "string",
+            "description": "Why you don't recommend it."
+          },
+          "run": {
+            "type": "string",
+            "description": "On hard-to-undo and leaves-machine options: the command or action, on one line."
+          }
+        },
+        "required": [
+          "label"
+        ]
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "properties": {
+        "option": {
+          "type": "number",
+          "description": "Its number, counting any you add."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "option",
+        "reason"
+      ]
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Replaces the list."
+    },
+    "blocks": {
+      "type": "string",
+      "description": "Replaces it; empty clears it."
+    },
+    "section": {
+      "type": "string",
+      "description": "Moves it, such as to needs-you.",
+      "enum": [
+        "needs-you",
+        "claudes-call",
+        "already-decided"
+      ]
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
