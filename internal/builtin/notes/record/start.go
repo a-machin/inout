@@ -11,7 +11,7 @@ import (
 // start of the whole text, and so the next one does too. It takes three things:
 //
 //   - No search for what closes a quote, a bracket or a block, or for where a list
-//     ends, ran out of text. ranOut counts those. One can change what a later pass
+//     ends, ran out of text, nor did firstLook. ranOut counts those. One can change what a later pass
 //     finds long before it, so it isn't enough that it started after what's shown.
 //   - The last line has nothing in it that the next line could say more of (settled).
 //   - There's no private key, which can end anywhere.

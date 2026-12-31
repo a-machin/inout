@@ -146,6 +146,9 @@ func firstLook(text string, at int, look func(text string) (start, end int), wan
 				break
 			}
 			if far == len(text) || strings.IndexByte("[{", text[at]) < 0 { // what's in brackets can start with something else
+				if strings.IndexByte("[{", text[at]) >= 0 {
+					ranOut.Add(1) // with more text after it, it would be taken
+				}
 				return start, end, false
 			}
 		}

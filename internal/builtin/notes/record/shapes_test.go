@@ -435,6 +435,23 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			compare(plain, n)
 		}
 	}
+	// What's in brackets is taken when there's a lot after it, and not near the end.
+	// And a block or a list, open where the part ends, can hide such a quote too.
+	plain := "and so on, line by line\n"
+	for _, open := range []string{
+		"credentials: {swordfish lantern}\n", "credentials: [swordfish, lantern]\n", "tokens: [maple, lantern]\n", "--auth [lantern maple]\n",
+		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "tokens: |\n" + strings.Repeat("  they said\n", 300) + "  \"hi\" to us\n\"\n",
+		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "tokens:\n" + strings.Repeat("- zebra7\n", 400) + "- \"zebra7\" x\n\"\n",
+		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "db_pass:\n```\n" + strings.Repeat("they said\n", 300) + "\"hi\" to us\n```\n\"\n",
+		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "secrets: [\n" + strings.Repeat("they said\n", 300) + "\"hi\", to us\n]\n\"\n",
+	} {
+		for before := 0; before < 200; before += 7 * cutStep {
+			text := strings.Repeat(plain, before) + open + strings.Repeat(plain, 400)
+			for _, n := range []int{200, 1000, 2048} {
+				compare(text, n)
+			}
+		}
+	}
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)
 	for _, secret := range []string{
