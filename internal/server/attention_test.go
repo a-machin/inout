@@ -161,11 +161,11 @@ func TestDockMethodsReachTheWindow(t *testing.T) {
 	a.next("the card", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeDock && m.Card && m.Text == "Kind: choice\nProblem: p" && m.Focused == tab.Record.ID
 	})
-	if _, err := callAs(t, srv, "fake", "dock/leave", map[string]any{"panel": "fake", "window": "client-1", "why": "d1 was\nwithdrawn"}); err != nil {
+	if _, err := callAs(t, srv, "fake", "dock/leave", map[string]any{"panel": "fake", "window": "client-1", "why": "d1 was\nwith\u200bdrawn"}); err != nil {
 		t.Fatal(err)
 	}
 	a.next("the keys handed back", func(m protocol.Message) bool {
-		return m.Type == protocol.TypeDock && m.Leave && m.Text == "d1 was withdrawn"
+		return m.Type == protocol.TypeDock && m.Leave && m.Text == "d1 was withdrawn (1 hidden character taken out)"
 	})
 	if _, err := callAs(t, srv, "fake", "dock/size", map[string]any{"panel": "fake", "window": "nobody", "rows": 1}); err == nil {
 		t.Error("a window that doesn't exist was told")

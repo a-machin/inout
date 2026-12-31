@@ -131,7 +131,7 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	var dropped string
 	shown, _ := agentNotesOf(r)
 	for _, n := range shown {
-		if !slices.Contains(kept, n) {
+		if !saidBefore(kept, n) {
 			if dropped != "" {
 				dropped += ", "
 			}

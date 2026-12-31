@@ -291,6 +291,7 @@ func TestFirstSaysWhereItIs(t *testing.T) {
 		"\u200b/clear":                 "U+200B at the start of line 1",
 		"one\ntwo\x1b[31m red":         `a terminal code on line 2, after "two"`,
 		"yes\r":                        `a return on line 1, after "yes"`,
+		"a\u2028b":                     `an unusual line break, U+2028 on line 1, after "a"`,
 		"a\n\u2003b":                   "an unusual space, U+2003 at the start of line 2",
 		"a\xffb":                       `a byte that isn't text on line 1, after "a"`,
 		"0123456789012345678901\u200b": `U+200B on line 1, after "23456789012345678901"`,
@@ -305,7 +306,7 @@ func TestFirstSaysWhereItIs(t *testing.T) {
 // was hidden goes too.
 func TestThroughTakesWhatIsHidden(t *testing.T) {
 	take := func(s string) string {
-		return regexp.MustCompile(`maple\d+|\bzebra\b`).ReplaceAllString(s, "[gone]")
+		return regexp.MustCompile(`maple\d+|\bzebra\b|tin\x{2003}a`).ReplaceAllString(s, "[gone]")
 	}
 	for in, want := range map[string]string{
 		"a maple77 b":                      "a [gone] b",
@@ -314,6 +315,10 @@ func TestThroughTakesWhatIsHidden(t *testing.T) {
 		"a mapl\u200be7\u200b7 b":          "a [gone] b",
 		"no secret\u200b here":             "no secret\u200b here",
 		"\u00e9 maple77":                   "\u00e9 [gone]",
+		"x\u200bzebra=maple77":             "[gone]",
+		"Data tin\u2003a ma\u200cple7 a":   "Data [gone] a [gone] a",
+		"maple77\n\x1b]0;build\nand on":    "[gone]\n\nand on",
+		"ma\u200cple77\r\nand on":          "[gone]\r\nand on",
 		"zebra\u200bs and ma\u200cple77 b": "[gone] and [gone] b",
 	} {
 		if got := Through(in, "[gone]", take); got != want {

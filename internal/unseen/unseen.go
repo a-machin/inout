@@ -49,9 +49,6 @@ func Text(s string) (string, int) {
 // Hidden is how many characters Said would say it took out of s, and at least 1 when
 // it would change s at all: for what's refused or left as it is, and never changed.
 func Hidden(s string) int {
-	if allSeen(s) {
-		return 0
-	}
 	out, n := Text(s)
 	if out != s {
 		n = max(n, 1)
@@ -64,35 +61,54 @@ func Hidden(s string) int {
 // none, and be whole again once that's taken out. So take goes over s as it's seen
 // too, and when that has a secret it's what's given, without what was hidden.
 func Through(s, gone string, take func(string) string) string {
-	if allSeen(s) {
-		return take(s)
-	}
-	seen := Out(s)
+	seen := Seen(s)
 	if seen == s {
 		return take(s)
 	}
 	asIs, out := take(s), take(seen)
-	if out == seen {
+	switch {
+	case out == seen:
 		return asIs
+	case asIs == s:
+		return out
 	}
-	if asIs != s {
-		// What take finds only in s as it is goes too, by the word.
-		left := map[string]bool{}
-		for _, w := range strings.Fields(Out(asIs)) {
-			left[w] = true
-		}
-		had := map[string]bool{}
-		for _, w := range strings.Fields(seen) {
-			had[w] = true
-		}
-		for _, w := range strings.Fields(out) {
-			if had[w] && !left[w] {
-				out = strings.ReplaceAll(out, w, gone)
-				had[w] = false
-			}
-		}
+	// Both found some, and not always the same. A word that was changed in s as it is,
+	// and one that was changed here into something else, goes whole.
+	left, had := map[string]bool{}, map[string]bool{}
+	for _, w := range word.FindAllString(Seen(asIs), -1) {
+		left[w] = true
 	}
-	return out
+	for _, w := range word.FindAllString(seen, -1) {
+		had[w] = true
+	}
+	return word.ReplaceAllStringFunc(out, func(w string) string {
+		if !left[w] && (had[w] || strings.Contains(w, gone)) {
+			return gone
+		}
+		return w
+	})
+}
+
+var word = regexp.MustCompile(`\S+`)
+
+// Seen is Out a line at a time, so a terminal code with no end takes only the rest of
+// its line with it, and a line's end stays as it's written.
+func Seen(s string) string {
+	if allSeen(s) {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		l, back := strings.CutSuffix(l, "\r")
+		if allSeen(l) {
+			continue
+		}
+		if l = Out(l); back {
+			l += "\r"
+		}
+		lines[i] = l
+	}
+	return strings.Join(lines, "\n")
 }
 
 // allSeen is whether s has only characters that are sure to show, for the texts there
@@ -101,9 +117,10 @@ func allSeen(s string) bool {
 	for _, r := range s {
 		switch {
 		case r == '\n', r == '\t', r >= ' ' && r <= '~':
-		case r >= 0xc0 && r <= 0x24f: // Latin letters with accents
+		case r >= 0xa1 && r <= 0x24f && r != 0xad: // accents, and signs such as a pound's
 		case r >= 0x2010 && r <= 0x2027: // dashes, quotes and dots
-		case r >= 0x2500 && r <= 0x257f: // lines of boxes
+		case r >= 0x2190 && r <= 0x21ff: // arrows
+		case r >= 0x2500 && r <= 0x27bf: // lines of boxes, ticks and other signs
 		default:
 			return false
 		}
@@ -137,6 +154,8 @@ func Where(s, said string) string {
 		what = "a return"
 	case r == utf8.RuneError && n == 1:
 		what = "a byte that isn't text"
+	case r == '\u2028', r == '\u2029':
+		what = "an unusual line break, " + what
 	case unicode.IsSpace(r):
 		what = "an unusual space, " + what
 	}

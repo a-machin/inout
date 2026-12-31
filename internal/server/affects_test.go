@@ -193,7 +193,7 @@ func TestEveryNameOfferedWorks(t *testing.T) {
 		store.TabRecord{ID: "t2", Name: "Docs"}, store.TabRecord{ID: "t3", Title: "t1"}, store.TabRecord{ID: "t4", Key: "1B1"}, store.TabRecord{ID: "t5", Key: "all"},
 		store.TabRecord{ID: "t6", Title: "Oven\u200b"})
 	who := whoThereIs(rs, "t0")
-	for _, want := range []string{`"Docs", `, `"t2" (Docs)`, `"t3" (t1)`, `"1B1"`, `"t5" (all)`, `"t6" (Oven`} {
+	for _, want := range []string{`"Docs", `, `"t2" (Docs)`, `"t3" (t1)`, `"1B1"`, `"t5" (all)`, `"t6" (Oven)`} {
 		if !strings.Contains(who, want) {
 			t.Errorf("%s isn't in %s", want, who)
 		}

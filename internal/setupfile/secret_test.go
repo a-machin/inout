@@ -68,3 +68,17 @@ func TestAFileNotShownSaysWhenToReadIt(t *testing.T) {
 		t.Errorf("it says %q", got)
 	}
 }
+
+// What's hidden is taken out along with a secret, and isn't one.
+func TestTheLineOfASecretIsItsOwn(t *testing.T) {
+	for text, want := range map[string]int{
+		"# note\u200b\npassword: maple77":       2,
+		"# note\u200b\npass\u200bword: maple77": 2,
+		"password: maple77\n# note\u200b":       1,
+		"# note\u200b":                          0,
+	} {
+		if got := secretLine(text); got != want {
+			t.Errorf("%+q is on line %d, want %d", text, got, want)
+		}
+	}
+}

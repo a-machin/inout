@@ -308,7 +308,7 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 		"password: sword\x1b[1mfish77lantern"} {
 		for _, got := range []string{Redact(at), RedactStart(at+strings.Repeat("\nzebra maple", 2000), 100)} {
 			seen := unseen.Out(got)
-			if strings.Contains(seen, "lantern") || strings.Contains(seen, "sword") || !strings.Contains(seen, redacted) {
+			if strings.Contains(seen, "lantern") || strings.Contains(seen, "fish77") || !strings.Contains(seen, redacted) {
 				t.Errorf("%+q left %.80q", at, got)
 			}
 		}
