@@ -760,7 +760,7 @@ func (f *changesFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	w, page := f.size(m)
 	lines := f.list(m, w)
 	i := f.top + e.Y - 2
-	if e.Y < 2 || e.Y-2 >= page || i >= len(lines) || !lines[i].head {
+	if e.Y < 2 || e.Y-2 >= page || i < 0 || i >= len(lines) || !lines[i].head {
 		return nil
 	}
 	if f.filter != nil {

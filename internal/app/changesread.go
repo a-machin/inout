@@ -259,35 +259,40 @@ func (f *changesFloat) allRead() {
 }
 
 // steady makes a change to what the page lists, and keeps what the user is
-// looking at where it is: the highlighted edit, or the one at the top when they've
-// scrolled away from that.
+// looking at where it is: the highlighted edit, or, when they've scrolled away
+// from that, the one whose lines are at the top.
 func (f *changesFloat) steady(m *Model, change func()) {
 	w, page := f.size(m)
-	pick := f.state(m).pick
-	at := func(key string) int {
+	// head is the line edit key starts on in lines, -1 when it isn't listed.
+	head := func(lines []changeLine, key string) int {
 		shown := f.shown(m)
-		return slices.IndexFunc(f.list(m, w), func(l changeLine) bool { return l.head && shown[l.entry].key == key })
+		return slices.IndexFunc(lines, func(l changeLine) bool { return l.head && shown[l.entry].key == key })
 	}
-	key, was := pick, at(pick)
+	lines, pick := f.list(m, w), f.state(m).pick
+	picked := head(lines, pick)
+	key, was := pick, picked
 	if was < f.top || was >= f.top+page {
 		key, was = "", -1
-		shown := f.shown(m)
-		for i, l := range f.list(m, w) {
-			if f.top > 0 && i >= f.top && l.head {
-				key, was = shown[l.entry].key, i
-				break
+		if f.top > 0 && f.top < len(lines) {
+			below := lines[f.top:]
+			if i := slices.IndexFunc(below, func(l changeLine) bool { return l.entry >= 0 }); i >= 0 {
+				key = f.shown(m)[below[i].entry].key
+				was = head(lines, key) // above the top when it's a long patch
 			}
 		}
 	}
-	found := at(pick) >= 0
 	change()
 	f.listed = shownList{}
-	if !found && !f.wheeled && at(pick) >= 0 {
+	lines = f.list(m, w)
+	if picked < 0 && !f.wheeled && head(lines, pick) >= 0 {
 		f.moved = true // the edit to be shown has come
 		return
 	}
-	if now := at(key); was >= 0 && now >= 0 && !f.moved {
-		f.top += now - was
+	if was < 0 || f.moved {
+		return
+	}
+	if now := head(lines, key); now >= 0 {
+		f.top = max(f.top+now-was, 0)
 	}
 }
 

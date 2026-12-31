@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,8 +130,8 @@ func TestChangesDropsASessionItCannotRead(t *testing.T) {
 	}
 }
 
-// rowOf is the row of the window with want in it.
-func rowOf(h *harness, want string) int {
+// rowShowing is the row of the window with want in it.
+func rowShowing(h *harness, want string) int {
 	h.t.Helper()
 	at := slices.IndexFunc(strings.Split(h.plain(), "\n"), func(l string) bool { return strings.Contains(l, want) })
 	if at < 0 {
@@ -147,9 +148,9 @@ func TestChangesStaysPutAsEditsCome(t *testing.T) {
 	f, read := freshChanges(h, "main") // which has no edits of its own
 	msg := readNext(h, read)
 	h.press("j", "enter")
-	was, pick := rowOf(h, "old57"), f.state(h.m).pick
+	was, pick := rowShowing(h, "old57"), f.state(h.m).pick
 	readNext(h, msg.next)
-	if now := rowOf(h, "old57"); now != was || f.state(h.m).pick != pick {
+	if now := rowShowing(h, "old57"); now != was || f.state(h.m).pick != pick {
 		t.Fatalf("the open edit went from row %d to %d:\n%s", was, now, h.plain())
 	}
 	h.press("g", "g")
@@ -223,5 +224,94 @@ func TestChangesDrawsOnlyWhatIsInView(t *testing.T) {
 		if (l.head || l.entry >= 0) && l.draw == nil {
 			t.Fatalf("an edit's line is worked out before it's in view: %q", l.text)
 		}
+	}
+}
+
+// longLog is a transcript of one edit that adds n lines to file.
+func longLog(session, file, hour string, n int) string {
+	added := strings.Repeat(`\nmore`, n)
+	return fmt.Sprintf(`{"type":"assistant","sessionId":%[1]q,"timestamp":"2026-12-17T%[3]s:00:00Z","message":{"content":[{"type":"tool_use","id":"long","name":"Edit","input":{"file_path":%[2]q,"old_string":"first","new_string":"first%[4]s\nlast"}}]}}
+{"type":"user","sessionId":%[1]q,"timestamp":"2026-12-17T%[3]s:00:00Z","message":{"content":[{"type":"tool_result","tool_use_id":"long"}]}}
+`, session, file, hour, added)
+}
+
+// With the user part way down a long patch, edits that come under it or over
+// it leave the patch where it is.
+func TestChangesHoldsALongPatchStill(t *testing.T) {
+	for _, on := range []string{"a", "main"} { // the new edits go under it, and over it
+		h := changesWindow(t)
+		writeLog(h, "session-a", longLog("session-a", "/home/me/inout/alpha.go", "09", 90), false)
+		writeLog(h, "session-f", editLog("session-f", "/home/me/inout/beta.go", 10, 20), false)
+		f, read := freshChanges(h, on)
+		msg := readNext(h, read)
+		h.press("enter")
+		h.plain()
+		h.press("j", "j", "j", "j", "j")
+		h.plain()
+		lines := f.list(h.m, 100)
+		if f.top == 0 || lines[f.top].head || lines[f.top].entry != 0 {
+			t.Fatalf("on %s: the top line, %d, isn't inside the patch", on, f.top)
+		}
+		into := func() int {
+			w, _ := f.size(h.m)
+			lines := f.list(h.m, w)
+			return f.top - slices.IndexFunc(lines, func(l changeLine) bool {
+				return l.head && strings.HasSuffix(f.shown(h.m)[l.entry].Path, "alpha.go")
+			})
+		}
+		was := into()
+		readNext(h, msg.next)
+		h.plain()
+		if now := into(); now != was {
+			t.Fatalf("on %s: the top went from %d lines into the patch to %d", on, was, now)
+		}
+	}
+}
+
+// The pointer can move after a session is read and before the page is drawn
+// again, when the highlighted edit has gone up the list by more than the page
+// had scrolled.
+func TestChangesPointerBeforeTheNextDrawing(t *testing.T) {
+	h := changesWindow(t)
+	writeLog(h, "session-a", editLog("session-a", "/home/me/inout/alpha.go", 9, 59), false)
+	writeLog(h, "session-f", editLog("session-f", "/home/me/inout/beta.go", 8, 5), false)
+	f, read := freshChanges(h, "main")
+	loadActivity(h, read)
+	h.press("G") // beta.go's oldest, under all of alpha.go's
+	h.plain()
+	top := f.top
+	pick := f.shown(h.m)[len(f.shown(h.m))-1]
+	// The same edit, now in a session with a newer one.
+	log := editLog("session-f", "/home/me/inout/beta.go", 8, 5) + editLog("session-f", "/home/me/inout/beta.go", 10, 1)
+	writeLog(h, "session-f", log, false)
+	loadActivity(h, h.press("r"))
+	if f.state(h.m).pick != pick.key || top == 0 {
+		t.Fatalf("the highlight isn't on the last edit, or the page never scrolled: top %d", top)
+	}
+	_, page := f.size(h.m)
+	for y := range page + 3 {
+		f.HoverAt(h.m, 5, y) // it mustn't look before the first line
+	}
+	if f.top < 0 {
+		t.Fatalf("the top line is %d", f.top)
+	}
+	h.plain()
+}
+
+// An edit opened from the timeline is in view even when its session's edits
+// were on the page already.
+func TestShowEditScrollsToAnEditKeptFromBefore(t *testing.T) {
+	h := changesWindow(t)
+	writeLog(h, "session-a", editLog("session-a", "/home/me/inout/alpha.go", 9, 59), false)
+	f, read := freshChanges(h, "a")
+	readNext(h, read) // and the page is closed before the second
+	last := f.shown(h.m)[58]
+	if pick := f.state(h.m).pick; pick != "" {
+		t.Fatalf("an edit was picked: %q", pick)
+	}
+	h.press("esc")
+	loadActivity(h, h.m.showEdit("session-a", last.Event))
+	if got := h.plain(); !strings.Contains(got, "+ new0") {
+		t.Fatalf("the edit isn't in view:\n%s", got)
 	}
 }
