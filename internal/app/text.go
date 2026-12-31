@@ -39,15 +39,17 @@ func cleanWhole(s string) string {
 }
 
 // noneHidden is s without escape codes, control characters and what else doesn't show,
-// and how many of the last there were. A program's bell in its title, say, is
+// and how many there were in codes or of the last. A program's bell in its title, say, is
 // nothing to tell anyone of.
 func noneHidden(s string) (string, int) {
-	return unseen.Count(strings.Map(func(r rune) rune {
+	s, codes := unseen.Codes(s)
+	s, hidden := unseen.Count(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' {
 			return -1
 		}
 		return r
-	}, strings.ToValidUTF8(ansi.Strip(s), "")))
+	}, strings.ToValidUTF8(s, "")))
+	return s, codes + hidden
 }
 
 // isPlain reports whether s has nothing to clean but spaces at its ends, as

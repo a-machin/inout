@@ -542,6 +542,7 @@ type Server struct {
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
 	lists       map[string]*listRows
+	typedInto   sync.Map // plugin id -> what the user last typed in its box (see lastTyped)
 	plugInputs  map[string]*pluginInput
 
 	// notices is each plugin's allowance of notifications, under noticeMu.
@@ -966,6 +967,7 @@ func (s *Server) registerTabCalls() {
 			return nil, err
 		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Own:  hides(a.Prompt) && s.usersOwn(pid, caller, nil), // typed in their own shell
 			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
 		if err != nil {
 			return nil, err

@@ -800,7 +800,10 @@ func wakeText(p work.Post) string {
 	}
 	from, kind := typedLine(from), typedLine(p.Kind)
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
-	first, hidden := unseen.Count(first)
+	hidden := 0
+	if !p.From.Users() {
+		first, hidden = unseen.Text(first)
+	}
 	first = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
 			return ' '
@@ -822,13 +825,18 @@ func wakeText(p work.Post) string {
 // character of theirs can press a key there, and what doesn't show is taken out
 // and said to be.
 func typedLine(text string) string {
-	text, hidden := unseen.Count(ansi.Strip(text))
+	text, hidden := unseen.Text(text)
 	return claude.OneLineWhole(text) + unseen.Note(hidden)
 }
 
+// usersLine and usersWhole are typedLine and typedWhole for the user's own words,
+// which lose only what could press a key.
+func usersLine(text string) string  { return claude.OneLineWhole(ansi.Strip(text)) }
+func usersWhole(text string) string { return claude.Lines(ansi.Strip(text), math.MaxInt) }
+
 // typedWhole is typedLine with all of it and its line breaks.
 func typedWhole(text string) string {
-	text, hidden := unseen.Count(ansi.Strip(text))
+	text, hidden := unseen.Text(text)
 	return unseen.With(claude.Lines(text, math.MaxInt), hidden)
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -711,6 +712,10 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		typed := s.lastTyped(c.Plugin)
+		if p.Claude != nil {
+			p.Claude.AppendSystemPrompt = unseen.SaidBut(p.Claude.AppendSystemPrompt, typed)
+		}
 		claudeArgs, err := p.Claude.args()
 		if err != nil {
 			return nil, err
@@ -736,7 +741,7 @@ func (s *Server) registerPluginMethods() {
 			p.Prompt = ""
 		}
 		tab, err := s.tabs.OpenFor(c.Plugin, p.After, Opening{Kind: p.Kind, Cwd: p.Cwd, Name: claude.OneLine(p.Name),
-			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs, First: p.First})
+			Prompt: p.Prompt, Typed: typed, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs, First: p.First})
 		if err != nil {
 			return nil, err
 		}

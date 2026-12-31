@@ -151,7 +151,7 @@ func (m *Model) correctionRows(id string) (lines, labels []string) {
 func (m *Model) strikeText(id, text string) string {
 	wrong := m.fixed().WrongIn(id)
 	if len(wrong) > 0 {
-		text = unseen.Said(ansi.Strip(text)) // as the words were read
+		text = unseen.Said(text) // as the words were read
 	}
 	for _, words := range wrong {
 		words = unseen.Out(words)

@@ -32,6 +32,23 @@ func TestHooksGiveNothingHidden(t *testing.T) {
 	}
 }
 
+// The user's own post comes to a session as they wrote it, beside others' that don't.
+func TestAHookLeavesTheUsersWordsAlone(t *testing.T) {
+	var b bytes.Buffer
+	writeOutput(&b, "PostToolUse", "", hookAnswer{Context: "a\u200bb. mine\u200b.", Own: []string{"mine\u200b."}})
+	if got := b.String(); !strings.Contains(got, "ab. mine\u200b. (1 hidden character taken out)") {
+		t.Errorf("it gave %+q", got)
+	}
+}
+
+// A post is the user's by its author, and one of a session called A isn't.
+func TestAHooksPostsOfTheUsersAreLeftAlone(t *testing.T) {
+	forumServerSays(t, `{"project":"till","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"mine\u200b."},{"id":"p2","from":{"key":"A","tab":"t9"},"kind":"note","text":"theirs\u200b."}]}`, 0)
+	if got := runHook("PostToolUse"); !strings.Contains(got, "mine\u200b.") || !strings.Contains(got, "theirs. (1 hidden character taken out)") {
+		t.Errorf("it gave %+q", got)
+	}
+}
+
 func replyWith(t *testing.T, out string) *hookReply {
 	t.Helper()
 	r := parseHookReply([]byte(out))

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,10 +11,13 @@ import (
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/devservers"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -208,6 +212,173 @@ func TestAPluginsMessageHidesNothing(t *testing.T) {
 	deliver(t, srv, tab.Record.ID, "a", tags, "s1", true)
 	if d := deliveryTo(t, c); d["text"] != tagsOut {
 		t.Errorf("the watcher got %+q", d["text"])
+	}
+	c.conn.Close()
+	eventually(t, 5*time.Second, "the watcher to go", func() bool { return !srv.watchers.has(tab.Record.ID) })
+}
+
+// A watcher that claims is given the text again, and types that.
+func TestAClaimedMessageHidesNothing(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	c := claiming(t, srv, tab.Record.ID)
+	deliver(t, srv, tab.Record.ID, "a", tags, "s1", true)
+	deliveryTo(t, c)
+	if got := claimAs(srv, tab.Record.ID, "s1", "a", "k1"); hidesTags(got) || !strings.Contains(got, tagsOut) {
+		t.Errorf("the claim gave %+q", got)
+	}
+}
+
+// A command with something hidden in it is refused, not changed, whoever it's from.
+func TestACommandIsNeverChanged(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "main")
+	for _, command := range []string{"/model opus\u200b", "!rm -r build\u200b", "\u200b/clear"} {
+		if _, err := ts.Open(ids["main"], Opening{Kind: "claude", Prompt: command}); err == nil {
+			t.Errorf("a session started one with %+q", command)
+		}
+		if _, err := ts.OpenFor("fake", "", Opening{Kind: "claude", Prompt: command}); err == nil {
+			t.Errorf("a plugin started one with %+q", command)
+		}
+		if _, err := callMethod(t, srv, "claude/deliver", map[string]any{"tab": ids["main"], "id": "a", "text": command, "visible": true}); err == nil {
+			t.Errorf("a plugin's message can be %+q", command)
+		}
+	}
+	if _, err := saidPrompt("/model opus"); err != nil {
+		t.Error(err)
+	}
+}
+
+// What a plugin starts a session with is cleaned, but for what the user typed in its
+// box.
+func TestWhatAPluginStartsASessionWithHidesNothing(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	open := func() string {
+		t.Helper()
+		out, err := callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "prompt": tags,
+			"claude": map[string]any{"appendSystemPrompt": "a\u200bb " + tags}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var made struct{ Tab string }
+		must(t, json.Unmarshal(out, &made))
+		return strings.Join(ts.Get(made.Tab).Record.Argv, "\n")
+	}
+	if all := open(); hidesTags(all) || !strings.Contains(all, "\n"+tagsOut) || !strings.Contains(all, "=ab hello (4 hidden") {
+		t.Errorf("it's started with %+q", all)
+	}
+	w := windowOn(t, srv, x)
+	typedIn(t, srv, w, x)
+	id := showInput(t, srv, "fake", x, "Ask", "")
+	w.next("the input", isInput(id))
+	w.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: id, Text: " " + tags + " "})
+	eventually(t, 5*time.Second, "the answer", func() bool { return len(heard(msgs, "input/answered")) == 1 })
+	if all := open(); !strings.Contains(all, "\n"+tags) || strings.Contains(all, "\u200b") || !strings.Contains(all, "=ab "+tags+" (1 hidden") {
+		t.Errorf("with the user's own words it's started with %+q", all)
+	}
+}
+
+// Nothing hidden is typed at an agent, or changed on the way: it's refused. Keys go to
+// a shell as they are.
+func TestNothingHiddenIsSentToATab(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind    string
+		claude  bool
+		text    string
+		refused bool
+	}{
+		"to a Claude":                    {"claude", false, tags, true},
+		"a path to a Claude":             {"claude", false, "/work/a\u200b shop", true},
+		"a code to a Claude":             {"claude", false, "a\x1b]0;SECRET\x07b", true},
+		"a path with an emoji":           {"claude", false, "/work/\u2b50\ufe0f shop", false},
+		"to a Claude started in a shell": {"shell", true, tags, true},
+		"to a shell":                     {"shell", false, "rm -r build\u200b", true},
+		"a key to a shell":               {"shell", false, "\x03\x1b[A", false},
+	} {
+		tab := &Tab{Record: store.TabRecord{Kind: c.kind}}
+		if c.claude {
+			tab.Record.Claude = &claude.Session{}
+		}
+		if err := sentHides(tab, c.text); (err != nil) != c.refused || err != nil && hidesTags(err.Error()) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	srv, _, ids, _ := callServer(t, "b")
+	tabID, _ := startID(t, srv, "new-tab", ids["b"], map[string]any{"kind": "shell"})
+	if _, fail := opCall(t, srv, "send-tab", ids["b"], map[string]any{"id": tabID, "text": tags}); !strings.Contains(fail, "nothing was typed") {
+		t.Errorf("send_to_tab gave %q", fail)
+	}
+}
+
+// The user's own posts and cards go to a session as they wrote them.
+func TestTheUsersPostsAndCardsAreLeftAlone(t *testing.T) {
+	for name, text := range map[string]string{
+		"a post":         wakeText(work.Post{ID: "p1", From: work.From{Key: "A"}, Kind: "note", Text: tags}),
+		"a card's title": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: tags}),
+		"a card's notes": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: "x", Notes: tags}),
+	} {
+		if !strings.Contains(text, tags) || strings.Contains(text, "taken out") {
+			t.Errorf("%s became %+q", name, text)
+		}
+	}
+	if text := boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: tags, Edited: 7}); hidesTags(text) {
+		t.Errorf("one that's been edited became %+q", text)
+	}
+}
+
+// `inout tab new --claude` typed in the user's own shell has their own words in it.
+func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
+	srv, ts, ids, _, _ := askServer(t)
+	own, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	for _, c := range []struct {
+		from string
+		want string
+	}{{own.Record.ID, tags}, {ids["agent"], tagsOut}} {
+		id, _ := startID(t, srv, "new-tab", c.from, map[string]any{"kind": "claude", "prompt": tags})
+		if all := strings.Join(ts.Get(id).Record.Argv, "\n"); !strings.HasSuffix(all, "\n"+c.want) {
+			t.Errorf("it's started with %+q", all)
+		}
+	}
+}
+
+// Both calls that write a role refuse one with something hidden: the one that asks the
+// user does before they're asked.
+func TestNoRoleWithSomethingHiddenIsWritten(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t, "agent")
+	args := map[string]any{"name": "timer", "content": "---\nname: timer\ndescription: x\n---\n" + tags}
+	if _, fail := opCall(t, srv, "role-write", ids["harness"], args); !strings.Contains(fail, "don't show") {
+		t.Errorf("the harness's gave %q", fail)
+	}
+	if _, asked, fail := yesCall(t, srv, "role-write", ids["agent"], askYes, args); len(asked) > 0 || !strings.Contains(fail, "don't show") {
+		t.Errorf("a session's asked %d times and gave %q", len(asked), fail)
+	}
+}
+
+// A project's first message is typed as it's written, so an agent can't put something
+// hidden in one.
+func TestAnAgentHidesNothingInAStandingProject(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	value := `[{"name": "Garden", "prompt": "Water it.\u200b"}]`
+	raw, _ := json.Marshal(settingsAsked{Name: "standingProjects", Value: &value})
+	if _, err := srv.settingsCall(ids["agent"], raw, func(questionArgs) (string, error) { return askYes, nil }); err == nil || !strings.Contains(err.Error(), "don't show") {
+		t.Errorf("it gave %v", err)
+	}
+}
+
+// A notification says what was hidden in it.
+func TestANotificationHidesNothing(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "a")
+	n := &notified{}
+	srv.notify = n.notify
+	set := ts.cfg()
+	set.Notify, set.Notifications = true, everyKind
+	ts.setSettings(set)
+	srv.tellDesktop(ids["a"], "", tags)
+	if got := n.take(); len(got) != 1 || !strings.HasSuffix(got[0], tagsOut) {
+		t.Errorf("notified %+q", got)
 	}
 }
 

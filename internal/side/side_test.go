@@ -19,7 +19,7 @@ func clean(t *testing.T, text string) string {
 }
 
 func TestNewCleans(t *testing.T) {
-	if got := clean(t, "a\x1b[31mb\x1b]0;t\x07\r\n\tc‮\xff"); got != "ab\n    c�\n\n(1 hidden character taken out)" {
+	if got := clean(t, "a\x1b[31mb\x1b]0;t\x07\r\n\tc‮\xff"); got != "ab\n    c�\n\n(7 hidden characters taken out)" {
 		t.Errorf("got %q", got)
 	}
 }

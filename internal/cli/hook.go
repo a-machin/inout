@@ -140,6 +140,7 @@ type hookAnswer struct {
 	Finish  bool     `json:"finish,omitempty"`  // Finish up and stop is in there
 	Rules   bool     `json:"rules,omitempty"`   // the plugins' instructions are in there
 	Stopped bool     `json:"stopped,omitempty"` // that the user stopped its command is in there
+	Own     []string `json:"-"`                 // the user's own words in Context, which go as they are
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -199,7 +200,7 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 			if answer.Context != "" {
 				answer.Context += "\n\n"
 			}
-			answer.Context += text
+			answer.Context, answer.Own = answer.Context+text, given.Own
 		}
 	}
 	if moved != "" { // where it is now goes last, as it's what matters most
@@ -354,6 +355,7 @@ type corrected struct {
 type forumGiven struct {
 	IDs       []string    `json:"ids"`
 	Corrected []corrected `json:"corrected,omitempty"`
+	Own       []string    `json:"-"` // the user's own posts, as they're in the text
 }
 
 // forumText is the forum posts waiting for tab, and what it read that has been
@@ -374,17 +376,24 @@ func forumText(tab string) (string, forumGiven) {
 	for _, p := range f.Posts {
 		given.IDs = append(given.IDs, p.ID)
 		from := p.From.Name()
-		shown, hidden := unseen.Count(p.Text)
+		shown, hidden := p.Text, 0
+		if !p.From.Users() {
+			shown, hidden = unseen.Text(shown)
+		}
 		lines := strings.Split(strings.TrimSpace(shown), "\n")
 		cut := len(lines) > postLines
 		if cut {
 			lines = lines[:postLines]
 		}
+		shown = strings.Join(lines, "\n")
+		if p.From.Users() {
+			given.Own = append(given.Own, shown)
+		}
 		id := p.ID
 		if p.Corrects != "" {
 			id += ", corrects " + p.Corrects
 		}
-		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + unseen.With(strings.Join(lines, "\n"), hidden))
+		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + unseen.With(shown, hidden))
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
@@ -411,7 +420,7 @@ func forumText(tab string) (string, forumGiven) {
 // PostToolUseFailure or UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
-	a.Context, a.Block = unseen.Said(a.Context), unseen.Said(a.Block)
+	a.Context, a.Block = unseen.SaidBut(a.Context, a.Own...), unseen.Said(a.Block)
 	var out any
 	switch {
 	case event == "SessionStart":

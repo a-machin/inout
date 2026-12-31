@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -38,6 +39,24 @@ var (
 	errNotKnownIdle = errors.New("may be in a turn InOut didn't see start")
 )
 
+// sentHides is why text a session sends to tab can't be typed there as it is: it
+// has something in it that the user can't see. It's never changed instead, as it can
+// be a command or have a path in it. A shell and what runs in it take keys too.
+func sentHides(tab *Tab, text string) error {
+	if tab != nil && !runsClaude(tab) && !otherAgent(tab) {
+		text = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, text)
+	}
+	if n := unseen.Hidden(text); n > 0 {
+		return fmt.Errorf("can't take that text, as it has characters in it that don't show (%d) and the user couldn't see them. So nothing was typed: send it without them", n)
+	}
+	return nil
+}
+
 // typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
 	_, err := s.sendFor(caller, id, text, enter)
@@ -55,9 +74,8 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 	if !s.up(id) {
 		return nil, s.whyAsleep(id)
 	}
-	sent := text
-	if t := s.tabs.Get(id); t != nil && (t.Record.Kind == "claude" || otherAgent(t)) {
-		text = unseen.Said(text) // to a shell it's a command, which goes as it is
+	if err := sentHides(s.tabs.Get(id), text); err != nil {
+		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
 	}
 	return s.queueText(id, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
@@ -69,7 +87,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		from, _ := s.callerRecord("send-tab", caller)
 		why := typingHeld(tab, openedBy(from, tab.Record))
 		if why == nil {
-			why = untypable(tab, sent) // which refuses keys in it
+			why = untypable(tab, text) // which refuses keys in it
 		}
 		if why != nil {
 			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)

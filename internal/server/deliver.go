@@ -405,6 +405,9 @@ func (s *Server) registerDeliverMethods() {
 		case p.Text == "":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give some text"}
 		}
+		if _, err := saidPrompt(p.Text); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: err.Error()}
+		}
 		// Plugins know a float as its tab, so a float's id means its tab. A
 		// float's own shell belongs to no tab, so nothing can be left for it,
 		// and it mustn't go to its main agent instead.

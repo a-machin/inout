@@ -10,7 +10,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/unseen"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // MaxText is the most text a view holds, in bytes, counted before it is
@@ -67,8 +66,9 @@ func New(title, text string, f Format, at time.Time) (View, error) {
 // character that starts one is left to do it.
 func cleanText(text string) string {
 	text = strings.ToValidUTF8(text, "\ufffd")
-	text, hidden := unseen.Count(lineBreaks.Replace(ansi.Strip(text)))
-	if hidden > 0 {
+	text, codes := unseen.Codes(text)
+	text, hidden := unseen.Count(lineBreaks.Replace(text))
+	if hidden += codes; hidden > 0 {
 		text += "\n\n" + strings.TrimSpace(unseen.Note(hidden))
 	}
 	return strings.Map(func(r rune) rune {

@@ -61,6 +61,10 @@ func TestLanguagesAndEmojiAreLeftAlone(t *testing.T) {
 		"Khmer, stacked":        "\u1781\u17d2\u1789",
 		"signs":                 "= | + \u2264 \u221e \u2713 \u279c \u2502 e\u0301",
 		"lines":                 "one\n\ttwo",
+		"Bengali's other r":     "\u09b0\u200c\u09cd\u09af",
+		"wrestlers, with skin":  "\U0001f9d1\U0001f3fb\u200d\U0001faef\u200d\U0001f9d1\U0001f3ff",
+		"dancers, with skin":    "\U0001f468\U0001f3fb\u200d\U0001f430\u200d\U0001f468\U0001f3ff",
+		"emoji as keyed":        "\u2b50\ufe0f \U0001f600\ufe0f \U0001f916\ufe0e",
 	} {
 		if got, n := Count(s); got != s || n != 0 {
 			t.Errorf("%s: %+q became %+q, %d taken out", what, s, got, n)
@@ -86,16 +90,21 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"\u2800\u200d+", "+ (2 hidden characters taken out)"},
 		{"a" + tagged("pu")[4:] + "b", "ab (3 hidden characters taken out)"},
 		{"\u6599\U000e0101", "\u6599 (1 hidden character taken out)"},
-		{"\U0001f600\ufe0f", "\U0001f600"}, // it looks the same, and keyboards add it
-		{"\u26a1\ufe0f\ufe0f", "\u26a1 (1 hidden character taken out)"},
+		{"\u26a1\ufe0f\ufe0f", "\u26a1\ufe0f (1 hidden character taken out)"},
 		{"\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466\u200d\U0001f466", "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466\U0001f466 (1 hidden character taken out)"},
 		{"1\ufe0f2\ufe0f", "12 (2 hidden characters taken out)"},
 		{"\u845b\U000e0100", "\u845b (1 hidden character taken out)"},
 		{"\u2764\u200d", "\u2764 (1 hidden character taken out)"},
 		{"\u0645\u200c\u200c\u200d\u0645", "\u0645\u0645 (3 hidden characters taken out)"},
 		{"\u0645\u200d", "\u0645 (1 hidden character taken out)"},
-		{"a\u2003\u2009\u00a0b\u2028c", "a   b\nc"},
-		{"a\x9bb\x1b[c", "a\ufffdb[c (1 hidden character taken out)"},
+		{"a\u2003\u2009\u00a0b\u2028c", "a   b\nc (4 hidden characters taken out)"},
+		{"a\x9bb\x1b[c", "a (5 hidden characters taken out)"},
+		{"All fine.\x1b]0;SECRET\x07 Thanks.", "All fine. Thanks. (11 hidden characters taken out)"},
+		{"a\x1b_SECRET\x1b\\b", "ab (10 hidden characters taken out)"},
+		{"a\x1bPSECRET\x1b\\b", "ab (10 hidden characters taken out)"},
+		{"a\x1b]0;SECRET", "a (10 hidden characters taken out)"}, // with no end
+		{"a\x1b[2Jb", "ab (4 hidden characters taken out)"},
+		{"\x1b[1;31mred\x1b[0m", "red"}, // a colour says nothing
 		{"\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u200c\u0645", "\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u0645 (1 hidden character taken out)"},
 		{"\u0915\u200c\u0915\u200c\u0915", "\u0915\u0915\u0915 (2 hidden characters taken out)"},
 		{"\u0645\u200d\u062d", "\u0645\u062d (1 hidden character taken out)"},
@@ -110,7 +119,6 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"a" + strings.Repeat("\u0336\u0338", 4), "a\u0336\u0338\u0336\u0338 (4 hidden characters taken out)"},
 		{"\u2588\u200b\u0301", "\u2588 (2 hidden characters taken out)"},
 		{"\u0627\u200d.", "\u0627. (1 hidden character taken out)"},
-		{"\U0001f916\ufe0e", "\U0001f916"},
 		{"a\x00b", "ab (1 hidden character taken out)"},
 		{"", ""},
 	} {
@@ -234,6 +242,30 @@ func TestASecondPassChangesNothing(t *testing.T) {
 		once, _ := Count(string(s))
 		if twice, more := Count(once); twice != once || more != 0 {
 			t.Fatalf("%+q became %+q, then %+q", string(s), once, twice)
+		}
+	}
+}
+
+// What's refused counts whatever would be changed, a colour too.
+func TestHiddenIsZeroOnlyWhenNothingWouldChange(t *testing.T) {
+	for s, want := range map[string]int{"a b": 0, "\u2b50\ufe0f": 0, "a\u200bb": 1, "\x1b[31mred": 1, "a\u2003b": 1} {
+		if got := Hidden(s); got != want {
+			t.Errorf("%+q has %d, want %d", s, got, want)
+		}
+	}
+}
+
+// The user's words among others' stay as they are, wherever and however often they
+// come, and what's round them doesn't.
+func TestTheUsersWordsAreLeftAlone(t *testing.T) {
+	const own = "my\u200bwords"
+	for in, want := range map[string]string{
+		own:                                    own,
+		"a\u200bb " + own + " c\u200bd " + own: "ab " + own + " cd " + own + " (2 hidden characters taken out)",
+		"other\u200bwords":                     "otherwords (1 hidden character taken out)",
+	} {
+		if got := SaidBut(in, "", "words", own); got != want {
+			t.Errorf("%+q became %+q, want %+q", in, got, want)
 		}
 	}
 }

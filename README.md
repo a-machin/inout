@@ -1357,9 +1357,11 @@ Updating a tab or all of them, having every working session [finish up and stop]
 
 ### Words that don't show
 
-Some characters don't show on a screen, and an agent reads them all the same. So InOut takes them out of what others wrote before it gives it to a session or shows it to you: posts, cards, notes, a wait's answer, what one session sends another, and what its tools and plugins say. Where it did, the text says so, such as "(3 hidden characters taken out)". What's stored isn't changed. In the notes tab, which is for editing them, each one has a � in its place.
+Some characters don't show on a screen, nor do words inside a terminal code, and an agent reads them all the same. So InOut takes them out of what others wrote before it gives it to a session or shows it to you: posts, cards, notes, a wait's answer, what one session sends another, and what its tools and plugins say. Where it did, the text says so, such as "(3 hidden characters taken out)". What's stored isn't changed. In the notes tab, which is for editing them, each one has a � in its place.
 
-Joined emoji, flags, and the joiners that Persian, Hindi and other scripts are written with stay. So does what you type or paste into a session, and a command an agent sends to a shell. A role with hidden characters in it can't be saved by an agent until they're out.
+Joined emoji, flags, and the joiners that Persian, Hindi and other scripts are written with stay. Your own words are never changed: what you type or paste, your posts, your cards until someone edits them, and a question you type into a plugin's box.
+
+Where taking something out would change what it does, InOut refuses it or leaves it and says so. Text one session sends to another tab is refused, and so are a command an agent or plugin starts a session with, a role or a standing project's prompt an agent writes, and a plugin's tool with hidden characters in the names it takes. A folder's path in an answer is left as it is, with a warning beside it.
 
 ### How main agents do it
 

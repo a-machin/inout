@@ -19,6 +19,9 @@ func TestDrawnTextSaysWhatWasHidden(t *testing.T) {
 		if got := clean("a\u200bb\u202ec"); got != "abc (2 hidden characters taken out)" {
 			t.Errorf("%s gave %+q", name, got)
 		}
+		if got := clean("a\x1b]0;SECRET\x07b"); got != "ab (11 hidden characters taken out)" {
+			t.Errorf("%s gave %+q", name, got)
+		}
 		if got := clean(fine); got != fine {
 			t.Errorf("%s made %+q of an emoji and a word", name, got)
 		}

@@ -249,8 +249,8 @@ func (m *Model) headline(i int) string {
 	for len(m.heads) <= i {
 		p := m.posts[len(m.heads)]
 		var hidden, more int
-		p.Summary, hidden = unseen.Count(ansi.Strip(p.Summary))
-		p.Text, more = unseen.Count(ansi.Strip(p.Text))
+		p.Summary, hidden = unseen.Text(p.Summary)
+		p.Text, more = unseen.Text(p.Text)
 		h := p.Headline()
 		if h == "" {
 			h = "(empty)"

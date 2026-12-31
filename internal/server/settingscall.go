@@ -524,6 +524,9 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+			if hiddenIn(to) > hiddenIn(was) { // their prompts are typed as they are
+				return nil, errors.New("that value has characters in it that don't show, which the user couldn't see: take them out")
+			}
 			if setupfile.OverHiddenPrompt(was, to) {
 				return nil, errors.New("one of those projects has a prompt that wasn't shown to you, and this would write over it: give it a new prompt, or the user can make the change in Settings")
 			}

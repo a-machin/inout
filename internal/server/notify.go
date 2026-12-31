@@ -14,8 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -208,7 +206,7 @@ func (s *Server) mayTell(project string, set settings.Settings) bool {
 // none, with the sound A chose, if notifications are on and it isn't quiet
 // time. Clicking it goes to the tab, if A turned that on and this computer can.
 func (s *Server) tellDesktop(id, project, text string) {
-	text = unseen.Said(ansi.Strip(text))
+	text = unseen.Said(text)
 	set := s.tabs.cfg()
 	if !s.mayTell(project, set) {
 		return

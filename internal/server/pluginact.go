@@ -170,8 +170,32 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 // hides is whether text has a character in it that shows as nothing, so the
 // user would say yes to more than they can see.
 func hides(text string) bool {
-	_, n := unseen.Count(text)
-	return n > 0
+	return unseen.Hidden(text) > 0
+}
+
+// hiddenIn is how many characters that don't show are in the strings of raw.
+func hiddenIn(raw json.RawMessage) int {
+	var in func(v any) int
+	in = func(v any) (n int) {
+		switch v := v.(type) {
+		case string:
+			n = unseen.Hidden(v)
+		case []any:
+			for _, one := range v {
+				n += in(one)
+			}
+		case map[string]any:
+			for name, one := range v {
+				n += in(name) + in(one)
+			}
+		}
+		return n
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return 0
+	}
+	return in(v)
 }
 
 // choosable is whether a row's id can be shown to the user just as the plugin

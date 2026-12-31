@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -526,8 +527,18 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
 			continue
 		}
-		in, hidden := cleanJSON(t.InputSchema)
-		about, more := unseen.Count(t.Description)
+		in, hidden, left := cleanSchema(t.InputSchema)
+		if left > 0 { // it's listed, so it isn't just missing
+			why := fmt.Sprintf("InOut turned this tool off: the names or values it takes have %d characters in them that don't show, and the user couldn't see them.", left)
+			m.AddTool(&sdk.Tool{Name: t.Name, Description: why, InputSchema: json.RawMessage(`{"type":"object"}`)},
+				func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+					res := text(why)
+					res.IsError = true
+					return res, nil
+				})
+			continue
+		}
+		about, more := unseen.Text(t.Description)
 		m.AddTool(&sdk.Tool{Name: t.Name, Description: unseen.With(about, hidden+more), InputSchema: in}, s.pluginToolHandler(t.Name))
 	}
 	return nil
@@ -589,7 +600,7 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 			res.IsError = true
 			return res, nil
 		}
-		return &res, nil
+		return cleanAnswer(&res, ""), nil
 	}
 }
 

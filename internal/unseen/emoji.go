@@ -72,9 +72,9 @@ func joins(a, b rune) bool {
 	case b == 0x2640 || b == 0x2642: // a woman or a man doing something
 		return unicode.Is(doing, a)
 	case person(a):
-		return person(b) || unicode.Is(jobs, b)
-	case person(b): // holding hands, a couple, a kiss
-		return a == 0x1f91d || a == 0x2764 || a == 0x1f48b
+		return person(b) || unicode.Is(jobs, b) || b == 0x1f430 || b == 0x1faef
+	case person(b): // holding hands, a couple, a kiss, dancers with rabbit's ears, wrestlers
+		return a == 0x1f91d || a == 0x2764 || a == 0x1f48b || a == 0x1f430 || a == 0x1faef
 	case b == 0x27a1: // facing the other way
 		return strings.ContainsRune("\u2640\u2642\U0001f3c3\U0001f6b6\U0001f9ce\U0001f9af\U0001f9bc\U0001f9bd", a)
 	}

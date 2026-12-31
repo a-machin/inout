@@ -445,7 +445,7 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 // noneHidden refuses a role that has characters in it that don't show: it's kept
 // as it's written, and the user is asked about what they see.
 func noneHidden(content string) error {
-	if _, n := unseen.Count(content); n > 0 {
+	if n := unseen.Hidden(content); n > 0 {
 		return fmt.Errorf("the role has %d characters in it that don't show, which the user couldn't see: take them out", n)
 	}
 	return nil

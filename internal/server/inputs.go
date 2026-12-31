@@ -118,6 +118,9 @@ func (s *Server) inputAnswered(in *pluginInput, text string, cancelled bool) {
 // inputAnsweredFor is inputAnswered with ask, for the plugin to give tab/goto
 // ("" for none), and reports whether the plugin was told.
 func (s *Server) inputAnsweredFor(in *pluginInput, text string, cancelled bool, ask string) bool {
+	if !cancelled {
+		s.typedInto.Store(in.plugin, strings.TrimSpace(text)) // before it can use it
+	}
 	params := map[string]any{"input": in.id, "text": text, "cancelled": cancelled, "tab": in.tab}
 	if ask != "" {
 		params["ask"] = ask
@@ -127,6 +130,14 @@ func (s *Server) inputAnsweredFor(in *pluginInput, text string, cancelled bool, 
 		return false
 	}
 	return true
+}
+
+// lastTyped is what the user last typed into plugin's box, "" for nothing yet: their
+// own words, which nothing is taken out of when it starts a session with them.
+func (s *Server) lastTyped(plugin string) string {
+	words, _ := s.typedInto.Load(plugin)
+	text, _ := words.(string)
+	return text
 }
 
 // inputAnswer is A's answer to a plugin's input in window c. The first

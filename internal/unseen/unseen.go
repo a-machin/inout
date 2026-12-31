@@ -3,8 +3,9 @@
 //
 // Everything that doesn't show is taken out but in the few places where it's known
 // to change what's seen: in an emoji, or in a word of a script that's written with
-// it. Even there it has to be alone, and only so many can be in one emoji or word,
-// so that nothing can be spelled out with them.
+// it. Even there it has to be alone, and only so many can be in one emoji or word.
+// That leaves little room for a message, not none: which of two looks an emoji is
+// given, or which kind of space is between two words, could still say yes or no.
 package unseen
 
 import (
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -30,21 +33,76 @@ const (
 	mostMarks   = 4 // accents and strokes on one letter, which could be drawn over each other
 )
 
-// Out is s without what doesn't show.
+// Out is s without terminal codes and what else doesn't show.
 func Out(s string) string {
-	s, _ = Count(s)
+	s, _ = Text(s)
 	return s
 }
 
-// Count is Out, and how many characters it took out.
+// Text is Out, and how many characters it took out.
+func Text(s string) (string, int) {
+	s, codes := Codes(s)
+	s, n := Count(s)
+	return s, codes + n
+}
+
+// Hidden is how many characters Said would say it took out of s, and at least 1 when
+// it would change s at all: for what's refused or left as it is, and never changed.
+func Hidden(s string) int {
+	out, n := Text(s)
+	if out != s {
+		n = max(n, 1)
+	}
+	return n
+}
+
+// Count is s without the characters that don't show, and how many there were. An
+// unusual space made a plain one counts too, as a path with one is another path
+// without it. Of a terminal code only the escape goes, so the rest is seen.
 func Count(s string) (string, int) {
 	n := 0
-	return Replace(s, func(rune) string { n++; return "" }), n
+	return replace(s, func(rune) string { n++; return "" }, func() { n++ }), n
+}
+
+// colour is a code that only colours what's after it.
+var colour = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
+// Codes is s without its terminal codes, and how many characters were in them, as a
+// terminal shows none of the words in one. Colours don't count: programs' output is
+// full of them, and they have no words.
+func Codes(s string) (string, int) {
+	if !strings.Contains(s, "\x1b") && utf8.ValidString(s) {
+		return s, 0
+	}
+	out := ansi.Strip(s)
+	n := utf8.RuneCountInString(s) - utf8.RuneCountInString(out)
+	for _, c := range colour.FindAllString(s, -1) {
+		n -= len(c)
+	}
+	return out, max(n, 0)
 }
 
 // Said is Out, saying at its end when something was taken out. What's shown to the
 // user or given to an agent goes through this, so neither takes it for the whole.
-func Said(s string) string { return With(Count(s)) }
+func Said(s string) string { return With(Text(s)) }
+
+// SaidBut is Said, leaving each of own in it as it is: the user's words among
+// others', which are never changed.
+func SaidBut(s string, own ...string) string {
+	own = slices.DeleteFunc(slices.Clone(own), func(w string) bool { return w == "" || Out(w) == w })
+	return With(textBut(s, own))
+}
+
+func textBut(s string, own []string) (string, int) {
+	for i, words := range own {
+		if before, after, ok := strings.Cut(s, words); ok {
+			before, n := textBut(before, own[i+1:])
+			after, m := textBut(after, own[i:])
+			return before + words + after, n + m
+		}
+	}
+	return Text(s)
+}
 
 // With is s with the note that n characters were taken out of it. After a block of
 // code it's a paragraph of its own, or the block wouldn't end.
@@ -74,13 +132,13 @@ func Note(n int) string {
 
 // Replace is s with instead in place of each character that doesn't show. A space
 // of an unusual width becomes a plain one, but for a few that names have in them.
-// Escape sequences are the caller's to take out first: only the escape itself is
-// one that doesn't show. What it leaves is just what Out does, and a second time
-// changes nothing. It reads s once, however odd it is.
+// Terminal codes are the caller's to take out first (see Codes): only the escape
+// itself is one that doesn't show. What it leaves is just what Count does, and a
+// second time changes nothing. It reads s once, however odd it is.
 //
-// A selector that gives an emoji the look it has anyway goes without instead being
-// asked: keyboards add them, and nothing is lost.
-func Replace(s string, instead func(r rune) string) string { return replace(s, instead, false) }
+// A selector that gives an emoji the look it has anyway stays: keyboards add them,
+// and a file's name may have one.
+func Replace(s string, instead func(r rune) string) string { return replace(s, instead, func() {}) }
 
 // Marked is s with mark in place of each character that doesn't show, and every
 // other one as it is, so each stays in its place: for drawing words being edited.
@@ -88,7 +146,7 @@ func Marked(s []rune, mark rune) []rune {
 	if !slices.ContainsFunc(s, func(r rune) bool { return r >= 0x7f }) {
 		return s // as most lines are, and controls are left too
 	}
-	out := []rune(replace(string(s), func(rune) string { return string(mark) }, true))
+	out := []rune(replace(string(s), func(rune) string { return string(mark) }, func() {}))
 	if len(out) != len(s) {
 		return s // it isn't text
 	}
@@ -100,8 +158,8 @@ func Marked(s []rune, mark rune) []rune {
 	return out
 }
 
-// replace is Replace, or with all set keeps the selectors that aren't needed.
-func replace(s string, instead func(r rune) string, all bool) string {
+// replace is Replace, calling odd for each space it writes as another.
+func replace(s string, instead func(r rune) string, odd func()) string {
 	if plain(s) {
 		return s
 	}
@@ -135,7 +193,11 @@ func replace(s string, instead func(r rune) string, all bool) string {
 		case r == '\r' && next == '\n':
 			b.WriteRune(r)
 		case unicode.IsSpace(r):
-			b.WriteRune(space(r, spaced))
+			as := space(r, spaced)
+			if as != r {
+				odd()
+			}
+			b.WriteRune(as)
 			inWord, sinceBreak, under, marks, before, base, spaced = 0, 0, 0, 0, r, 0, true
 			continue
 		case shows(r) && fits(before, under, r, marks):
@@ -160,10 +222,9 @@ func replace(s string, instead func(r rune) string, all bool) string {
 		case inWord < mostInWord && shapes(before, r):
 			b.WriteRune(r)
 			inWord++
-		case !needless && drawnSo(before, r): // people's keyboards add it, so it isn't one to tell anyone of
-			if needless = true; all {
-				b.WriteRune(r)
-			}
+		case !needless && drawnSo(before, r): // people's keyboards add it
+			b.WriteRune(r)
+			needless = true
 			continue
 		case r == joiner && inEmoji < mostInEmoji && joins(base, next):
 			b.WriteRune(r)
@@ -373,7 +434,8 @@ func ofWord(before, r, next rune) bool {
 	switch r {
 	case nonJoiner:
 		if of(before, stacked) { // it stops two letters stacking, and shows the sign at a word's end
-			return strings.ContainsRune(viramas, before) || strings.ContainsRune(shifters, next)
+			return strings.ContainsRune(viramas, before) || strings.ContainsRune(shifters, next) ||
+				before == '\u09b0' && next == '\u09cd' // Bengali's other way to join an r to what's after it
 		}
 		// One of the two can be of another script: a Persian ending on an English
 		// word, or on a quote.
