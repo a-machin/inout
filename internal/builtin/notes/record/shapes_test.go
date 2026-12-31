@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -195,10 +196,26 @@ func TestRedactKeepsTheDocs(t *testing.T) {
 	}
 }
 
-// Whatever else changes, Redact never shows what the check InOut had first hid.
-// Random texts are put together from the parts people write one with, and each has
-// a made-up secret in two halves with something between them.
-func TestRedactShowsNothingTheFirstHid(t *testing.T) {
+// tries is how many random texts a test makes, usual unless INOUT_TEST_REDACT says
+// how many. Then they start somewhere new each time. Give it 400000 after changing
+// what Redact takes: INOUT_TEST_REDACT=400000 scripts/test ./internal/builtin/notes/record
+func tries(t *testing.T, usual int) (int, *rand.Rand) {
+	asked := os.Getenv("INOUT_TEST_REDACT")
+	if asked == "" {
+		return usual, rand.New(rand.NewPCG(7, 7))
+	}
+	n, err := strconv.Atoi(asked)
+	if err != nil || n < 1 {
+		t.Fatalf("INOUT_TEST_REDACT is a number of texts, not %q", asked)
+	}
+	start := rand.Uint64()
+	t.Logf("%d texts from %d", n, start)
+	return n, rand.New(rand.NewPCG(start, 7))
+}
+
+// maker makes random texts from the parts people write a secret with. Each has a
+// made-up one in two halves with something between them.
+func maker(random *rand.Rand) func() string {
 	parts := func(s string) []string { return strings.Split(s, "·") }
 	names := parts(`password·"password"·DB_PASS·token·"apiKey"·**Password**·--password·--token·Authorization·Cookie: sid·curl -u sam·mysql -p·docker login -p ·sshpass -p ·the password is·secret_key·"name": "TOKEN", "value"·| Password |·bearer·IDENTIFIED BY`)
 	links := parts("=·: · = ·:· := · ·=\"·\": \"·='·: '·\": '·:\n  ·: `·=\\\"·\\\": \\\"·==·:** · (prod): ·: |\n  ·=[·: {·://sam:·=>·->")
@@ -207,10 +224,8 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 	starts := parts("·ok ·# ·- ·  ·export ·{·say \"·it's '·https://x.example/a?b=1 ·user: sam\n")
 	joins := parts("-key-· key · secret ·-secret-·-here-·_name_· your ·-value-·-· ·_· the ·-token ·: · = ·${Hunter name ")
 	joining, opening := parts("-key-· key · secret ·-here-·_name_·-value-·-· ·_"), parts("·[·<·{·(·\"·'·`")
-	random := rand.New(rand.NewPCG(7, 7))
 	any := func(of []string) string { return of[random.IntN(len(of))] }
-	hid := 0
-	for range 20000 {
+	return func() string {
 		// Half of them are plain words, with one between them that by itself says
 		// there's no password. Some are all such words: <hidden-key-optional>.
 		before, one, two, between := any(signs), "QWa1", "QWb2", any(signs)
@@ -224,6 +239,16 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 		if random.IntN(3) == 0 {
 			text += any(signs) + any(names) + any(links) + "QWc3" + any(ends)
 		}
+		return text
+	}
+}
+
+// Whatever else changes, Redact never shows what the check InOut had first hid.
+func TestRedactShowsNothingTheFirstHid(t *testing.T) {
+	all, random := tries(t, 5000)
+	text, hid := maker(random), 0
+	for range all {
+		text := text()
 		first, now := firstRedact(text).text, Redact(text)
 		for _, half := range []string{"QWa1", "QWb2", "QWc3", "lantern", "maple", "hidden", "optional"} {
 			if !strings.Contains(text, half) || strings.Contains(first, half) {
@@ -237,7 +262,7 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 			t.Fatalf("%q has another number of lines: %q", text, now)
 		}
 	}
-	if hid < 13000 {
+	if hid < all*13/20 {
 		t.Errorf("the first check hid only %d halves, so this says little", hid)
 	}
 	// Words are hidden too, but for those that say nothing.
@@ -249,6 +274,141 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 	} {
 		if got := Redact(text); got != want {
 			t.Errorf("%q becomes %q, not %q", text, got, want)
+		}
+	}
+}
+
+// What's left out where a text has nothing for a pass to find changes nothing,
+// in either check. Capitals, an old long s and a kelvin sign are all the same to
+// a pattern that takes any case.
+func TestRedactSkipsNothing(t *testing.T) {
+	compare := func(text string) {
+		t.Helper()
+		held, _ := setLinksAside(text)
+		first, now := firstRedact(held).text, redact(held).text
+		seeAll = true
+		defer func() { seeAll = false }()
+		heldAll, _ := setLinksAside(text)
+		if held != heldAll {
+			t.Fatalf("%q\nlinks  %q\nwhole  %q", text, held, heldAll)
+		}
+		if all := firstRedact(held).text; first != all {
+			t.Fatalf("the first check: %q\nleaves %q\nwhole  %q", text, first, all)
+		}
+		if all := redact(held).text; now != all {
+			t.Fatalf("%q\nleaves %q\nwhole  %q", text, now, all)
+		}
+	}
+	key := strings.Repeat("aB3dE6gH", 6)
+	for _, text := range []string{
+		"paſſword: zebra7", "PAſſWORD=zebra7", "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
+		"x_ghp_abc1", "AKIAIOSFODNN7EXAMPLE", key, "12345678:" + key, "SG." + key + "." + key, "glpat-" + key, "whsec_" + key, "npm_" + key, "hf_" + key, "PMAK-" + key, "shpat_" + key,
+		"dop_v1_" + key, "AGE-SECRET-KEY-1" + key, "gsk_" + key, "xai-" + key, "lin_api_" + key, "pypi-" + key, "tskey-auth-" + key, "pplx-" + key, "r8_" + key, "ATATT3" + key, "hvs." + key,
+		"figd_" + key, "dckr_pat_" + key, "nvapi-" + key, "AIza" + key, "GOCSPX-" + key, "ya29." + key, "sk-ant-" + key, "sk-proj-" + key, "rk_live_" + key, "sk_test_" + key, "pk_a1b2c3d4", "xapp-1-abc1",
+		"eyJabc.eyJdef.ghi1", "key " + strings.Repeat("0a1b", 8), "KEY: " + strings.Repeat("0A1B", 8), "till login\t-p\tzebra7", "sign-in as sam: Zebra71", "Pass was Zebra71", "log in with sam / Zebra71",
+		"identified by 'zebra7'", "with password 'zebra7'", "<DbToken>zebra7</DbToken>", "| pin | zebra7 |", "|keys|\n|---|\n|zebra7|", "name: X_PAT\nvalue: zebra7", "Bearer abcdefgh1", "db://sam:zebra7@x",
+		"## Signing key\n\nzebra7", "use zebra7 as the passcode", "otp: 482193", "my_pat=zebra7", "secret (prod) : zebra7", "access key \t= zebra7",
+	} {
+		compare(text)
+	}
+	for _, shape := range secretShapes {
+		for _, secret := range madeUp {
+			text := strings.ReplaceAll(shape.text, "%s", secret)
+			compare(text)
+			compare(strings.ToUpper(text))
+		}
+	}
+	all, random := tries(t, 2000)
+	text := maker(random)
+	for range all {
+		compare(text())
+	}
+	// And code, which has few secrets in it but much that's like one.
+	files, _ := filepath.Glob("../../../*/*.go")
+	const size = 2 << 10
+	for read := 0; read < docPieces && len(files) > 0; {
+		data, err := os.ReadFile(files[random.IntN(len(files))])
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := random.IntN(len(data))
+		compare(string(data[at:min(at+size, len(data))]))
+		read++
+	}
+}
+
+// What RedactStart has is what Redact has there, wherever the text is cut and
+// whatever lies over that place or where it stops reading.
+func TestRedactStartIsTheSame(t *testing.T) {
+	compare := func(text string, n int) bool {
+		t.Helper()
+		start, whole := RedactStart(text, n), Redact(text)
+		if len(start) <= n && start != whole || !strings.HasPrefix(whole, start) {
+			same := 0
+			for same < min(len(start), len(whole)) && start[same] == whole[same] {
+				same++
+			}
+			t.Fatalf("%d of %q\nis    %q\nwhole %q", n, text, start[max(0, same-200):], whole[max(0, same-200):min(len(whole), same+200)])
+		}
+		_, part := redactStart(text, n)
+		return part
+	}
+	all, random := tries(t, startTexts)
+	if all != startTexts {
+		all = all/100 + 1 // these are far longer than the other tests' texts
+	}
+	text := maker(random)
+	// Long ones, which can start before the cut and end after it, or never.
+	middle := func() string {
+		return strings.Repeat([]string{"zebra7 maple\n", "  lantern\n", "x1y2z3", "a, \"b\"\n\n", "'zebra7'", "\n", "  - zebra7\n"}[random.IntN(7)], random.IntN(1500))
+	}
+	long := []func() string{
+		func() string { return "password: \"\"\"\n" + middle() + "\"\"\"\n" },
+		func() string { return "password = \"" + middle() + "\"\n" },
+		func() string { return "password:\n```\n" + middle() + "\n```\n" },
+		func() string { return "secrets: [\n" + middle() + "]\n" },
+		func() string { return "tokens: {" + middle() + "}\n" },
+		func() string { return "password: |\n" + middle() },
+		func() string { return "passwords:\n- zebra7\n" + middle() },
+		func() string { return "-----BEGIN PRIVATE KEY-----\n" + middle() + "-----END PRIVATE KEY-----\n" },
+		func() string { return "https://sam:" + strings.ReplaceAll(middle(), "\n", "") + "@example.com\n" },
+		func() string { return "curl -u 'sam:" + middle() + "' \\\n" + middle() + " x\n" },
+		func() string { return "use zebra7 as the password " + strings.Repeat(" \n", random.IntN(4000)) },
+		func() string { return "```\n" },
+	}
+	parts := 0
+	for range all {
+		n := 20 + random.IntN(2000)
+		var out strings.Builder
+		for size := n + reach + random.IntN(4000); out.Len() < size; {
+			switch random.IntN(40) {
+			case 0:
+				out.WriteString(long[random.IntN(len(long))]())
+			case 1, 2, 3, 4, 5, 6, 7, 8:
+				out.WriteString(text() + "\n")
+			default:
+				out.WriteString("\tfor _, one := range of { count += one.size } // and so on\n")
+			}
+		}
+		if compare(out.String(), n) {
+			parts++
+		}
+	}
+	if parts < all/5 {
+		t.Errorf("only %d of %d were read in part, so this says little", parts, all)
+	}
+	// The same secrets with the cut at every place in them.
+	after := strings.Repeat("and so on, line by line\n", 400)
+	for _, secret := range []string{
+		"password: \"zebra7 maple\"\n", "password:\n```\nzebra7\nmaple\n```\n", "password: [\n  \"zebra7\",\n  \"maple\"\n]\n", "https://sam:zebra7@example.com/a\n",
+		"-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----\n", "ghp_zebra7maple\n", "| Password | zebra7 |\n", "the password is zebra7.\n",
+	} {
+		text := "Before.\n" + secret + after
+		for n := 1; n < len(secret)+20; n++ {
+			compare(text, n)
+			if start := RedactStart(text, n); strings.Contains(start, "zebra") {
+				t.Fatalf("cut at %d, %q leaves %q", n, secret, start[:min(len(start), 200)])
+			}
 		}
 	}
 }

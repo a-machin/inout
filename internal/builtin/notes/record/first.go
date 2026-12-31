@@ -8,7 +8,8 @@ import (
 // This file is the check InOut had first. Redact takes out all it does as well
 // as what the newer one finds, so that nothing it hid is ever shown: it stops at
 // & and quotes, but it also takes things nobody thought to ask of the newer one.
-// Don't improve it. TestRedactShowsNothingTheFirstHid is about it.
+// Don't improve it. TestRedactShowsNothingTheFirstHid is about it. A pass is only
+// left out where it could find nothing (skip.go).
 
 // firstLikelyName is a name that mostly has a secret, but not when its value is a
 // variable or a path: DB_PASS="$X". PASS and PWD on their own are a test's
@@ -117,14 +118,14 @@ var (
 // firstInPrograms are passwords given to programs that have their own way to take
 // one, and in XML and SQL. Each program has its own: in one pattern, Go would
 // read the rest of the line for one program at every match of another.
-var firstInPrograms = []func() *regexp.Regexp{
-	onUse(`(\bcurl\b(?:[^\n|;&]|\\\n)*?\s(?:-u|--user|-U|--proxy-user)[ =]*["']?[^\s:"'@]+:)[^\s"'$][^\s"']*`),
-	onUse(`(\bsshpass[ \t]+-p[ \t]*["']?)[^\s"'$:-][^\s"']*`),
-	onUse(`(\bmysql\w*\b[^\n|;&]*?[ \t]-p["']?)[^\s"'$:-][^\s"']*`),
-	onUse(`(\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+["']?)[^\s"'$:-][^\s"']*`),
-	onUse(`(\bdocker[ \t]+login\b[^\n|;&]*?[ \t]-p[ \t]+["']?)[^\s"'$:-][^\s"']*`),
-	onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+(</)`),
-	onUse(`((?i:\bidentified by) ["'])[^"'\n]+`),
+var firstInPrograms = []seek{
+	{having("curl"), onUse(`(\bcurl\b(?:[^\n|;&]|\\\n)*?\s(?:-u|--user|-U|--proxy-user)[ =]*["']?[^\s:"'@]+:)[^\s"'$][^\s"']*`)},
+	{having("sshpass"), onUse(`(\bsshpass[ \t]+-p[ \t]*["']?)[^\s"'$:-][^\s"']*`)},
+	{having("mysql"), onUse(`(\bmysql\w*\b[^\n|;&]*?[ \t]-p["']?)[^\s"'$:-][^\s"']*`)},
+	{having("redis-cli"), onUse(`(\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+["']?)[^\s"'$:-][^\s"']*`)},
+	{having("docker"), onUse(`(\bdocker[ \t]+login\b[^\n|;&]*?[ \t]-p[ \t]+["']?)[^\s"'$:-][^\s"']*`)},
+	{mayTag, onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+(</)`)},
+	{havingSmall("identified by"), onUse(`((?i:\bidentified by) ["'])[^"'\n]+`)},
 }
 
 var (
@@ -201,25 +202,28 @@ func firstRedactTables(text string) (cuts []span) {
 // are set aside.
 func firstRedact(text string) *working {
 	w := workingOn(text)
-	w.take(matches(privateKey(), w.text, whole))
-	w.take(matches(privateKeyCut(), w.text, whole))
-	w.take(matches(firstAuthorization(), w.text, afterFirst))
-	w.take(matches(firstCookie(), w.text, afterFirst))
-	w.take(matches(bearer(), w.text, longBearer))
-	w.take(matches(firstLogin(), w.text, func(m []int) (from, to int, ok bool) { return m[3], m[1] - 1, true }))
+	w.takePrivateKeys()
+	w.pass(strings.Contains(w.text, "uthorization"), func(text string) []span { return matches(firstAuthorization(), text, afterFirst) })
+	w.pass(strings.Contains(w.text, "ookie:"), func(text string) []span { return matches(firstCookie(), text, afterFirst) })
+	w.pass(strings.Contains(w.text, "earer"), func(text string) []span { return matches(bearer(), text, longBearer) })
+	w.pass(strings.Contains(w.text, "://"), func(text string) []span {
+		return matches(firstLogin(), text, func(m []int) (from, to int, ok bool) { return m[3], m[1] - 1, true })
+	})
 	for _, password := range firstInPrograms {
-		w.take(matches(password(), w.text, func(m []int) (from, to int, ok bool) {
-			if len(m) > 4 {
-				return m[3], m[4], true // up to what closes it
-			}
-			return m[3], m[1], true
-		}))
+		w.pass(password.may(w), func(text string) []span {
+			return matches(password.re(), text, func(m []int) (from, to int, ok bool) {
+				if len(m) > 4 {
+					return m[3], m[4], true // up to what closes it
+				}
+				return m[3], m[1], true
+			})
+		})
 	}
-	w.take(matches(firstHexKey(), w.text, afterFirst))
-	w.take(firstRedactValues(w.text))
-	w.take(firstRedactFlags(w.text))
-	w.take(firstRedactSaid(w.text))
-	w.take(firstRedactTables(w.text))
+	w.pass(hasHex(w.text), func(text string) []span { return matches(firstHexKey(), text, afterFirst) })
+	w.pass(givesName(w.small()), firstRedactValues)
+	w.pass(w.mayFlag(), firstRedactFlags)
+	w.pass(hasAny(w.text, " is", " was") && saysSecret(w.small()), firstRedactSaid)
+	w.pass(strings.Contains(w.text, "|") && saysSecret(w.small()), firstRedactTables)
 	w.takeKeys()
 	return w
 }

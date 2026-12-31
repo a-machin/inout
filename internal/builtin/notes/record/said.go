@@ -105,25 +105,31 @@ func anyGives(words string, quoted bool) bool {
 
 // takeSaid takes out the secrets given in a sentence.
 func (w *working) takeSaid() {
-	w.take(redactBeside(w.text, saidIs(), func(word string, quoted, last bool) bool {
-		if quoted {
-			return anyGives(word, true) || strongly(word)
-		}
-		return givesIt(word, last)
-	}))
+	w.pass(hasAny(w.text, " is", " was") && saysSecret(w.small()), func(text string) []span {
+		return redactBeside(text, saidIs(), func(word string, quoted, last bool) bool {
+			if quoted {
+				return anyGives(word, true) || strongly(word)
+			}
+			return givesIt(word, last)
+		})
+	})
 	// Nothing here says it's the secret and not a word about one, so it has to
 	// look like one.
 	looks := func(word string, quoted, last bool) bool {
 		return len(strings.Fields(word)) <= 4 && loosely(word)
 	}
-	w.take(redactBeside(w.text, saidBeside(), func(word string, quoted, last bool) bool {
-		return looks(word, quoted, last) && !(aLibrary().MatchString(word) && !last)
-	}))
-	w.take(redactBeside(w.text, saidLater(), looks))
-	w.take(redactBeside(w.text, saidBefore(), looks))
-	w.take(redactBeside(w.text, saidShort(), func(word string, quoted, last bool) bool {
-		return len(strings.Fields(word)) <= 4 && strongly(word)
-	}))
+	w.pass(saysSecret(w.small()), func(text string) []span {
+		return redactBeside(text, saidBeside(), func(word string, quoted, last bool) bool {
+			return looks(word, quoted, last) && !(aLibrary().MatchString(word) && !last)
+		})
+	})
+	w.pass(saysSecret(w.small()), func(text string) []span { return redactBeside(text, saidLater(), looks) })
+	w.pass(hasAny(w.text, " as ", " is ") && saysSecret(w.small()), func(text string) []span { return redactBeside(text, saidBefore(), looks) })
+	w.pass(hasAny(w.small(), "pass ", "pw ", "pin ", "creds ", "credentials ", "login ", "log in ", "log-in ", "sign in ", "sign-in ", "signin "), func(text string) []span {
+		return redactBeside(text, saidShort(), func(word string, quoted, last bool) bool {
+			return len(strings.Fields(word)) <= 4 && strongly(word)
+		})
+	})
 }
 
 // redactBeside redacts the second group of each match of re, or all that's in the

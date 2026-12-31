@@ -47,7 +47,7 @@ func TestRedact(t *testing.T) {
 // fine-grained and Slack tokens and JWTs were slow, as the rest of the text was
 // read again at each. The others are here so they don't become slow.
 func TestRedactKeepsUpWithALongCommand(t *testing.T) {
-	const size = 128 << 10
+	const size = longSize
 	for name, piece := range map[string]string{
 		"names":              "key=",
 		"quoted names":       `key="`,
@@ -199,6 +199,19 @@ func TestRedactKnowsKeysByTheirStart(t *testing.T) {
 	}
 }
 
+// A word that says nothing by itself goes when the rest of the value is before
+// it, and so does what the next name on the line is given.
+func TestRedactTakesTheWordAfter(t *testing.T) {
+	for text, word := range map[string]string{
+		`secrets (prod): \string} none\"`: "none",
+		"Secret=;Password : swordfish":    "swordfish",
+	} {
+		if got := Redact(text); strings.Contains(got, word) {
+			t.Errorf("%q leaves %q", text, got)
+		}
+	}
+}
+
 // What comes after a secret in a command or in JSON stays, and so does JSON's shape.
 func TestRedactKeepsWhatComesAfter(t *testing.T) {
 	for text, want := range map[string]string{
@@ -270,7 +283,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 // Wherever a long one is cut to look at its start, all of it goes.
 func TestRedactTakesALongOneWhole(t *testing.T) {
 	for _, size := range []int{900, 3900, 5000, 9000} {
-		for off := 0; off < 24; off++ {
+		for off := 0; off < 24; off += cutStep {
 			pad := strings.Repeat("p", off)
 			for name, text := range map[string]string{
 				"yaml":     "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",

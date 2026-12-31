@@ -445,11 +445,11 @@ var (
 // one, and in XML and SQL, each up to where the password starts. Each program
 // has its own: in one pattern, Go would read the rest of the line for one
 // program at every match of another.
-var inPrograms = []func() *regexp.Regexp{
-	onUse(`\bsshpass[ \t]+-p[ \t]*`),
-	onUse(`\bmysql\w*\b[^\n|;&]*?[ \t"]-p`),
-	onUse(`\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+`),
-	onUse(`\b(?:IDENTIFIED BY|WITH (?:ENCRYPTED )?PASSWORD|SET PASSWORD =) `),
+var inPrograms = []seek{
+	{having("sshpass"), onUse(`\bsshpass[ \t]+-p[ \t]*`)},
+	{having("mysql"), onUse(`\bmysql\w*\b[^\n|;&]*?[ \t"]-p`)},
+	{having("redis-cli"), onUse(`\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+`)},
+	{having("IDENTIFIED BY", "PASSWORD"), onUse(`\b(?:IDENTIFIED BY|WITH (?:ENCRYPTED )?PASSWORD|SET PASSWORD =) `)},
 }
 
 var (
@@ -533,20 +533,20 @@ func redactNamed(text string) (cuts []span) {
 const beforeKey = `(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9])`
 
 // keyStarts are keys known by how they start.
-var keyStarts = []func() *regexp.Regexp{
-	onUse(beforeKey + `gh[pousr]_[A-Za-z0-9]+`),
-	onUse(beforeKey + `github_pat_[A-Za-z0-9_]+`),
-	onUse(beforeKey + `(?:xox[a-z]-|xapp-[0-9])[A-Za-z0-9-]+`),                                               // Slack
-	onUse(beforeKey + `sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{12,}`),                                          // Anthropic, OpenAI
-	onUse(beforeKey + `(?:sk-|sk-(?:admin|or(?:-v1)?)-|[sr]k_(?:live|test)_)[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`), // and OpenRouter, Stripe
-	onUse(beforeKey + `(?:gl(?:pat|dt|rt|ptt|cbt|soat)-|whsec_)[A-Za-z0-9_-]{8,}`),
-	onUse(beforeKey + `(?:AIza|GOCSPX-)[A-Za-z0-9_-]{8,}`), // Google
-	onUse(beforeKey + `ya29\.[A-Za-z0-9._-]{8,}`),
-	onUse(beforeKey + `SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`), // SendGrid
+var keyStarts = []seek{
+	{starting("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), onUse(beforeKey + `gh[pousr]_[A-Za-z0-9]+`)},
+	{starting("github_pat_"), onUse(beforeKey + `github_pat_[A-Za-z0-9_]+`)},
+	{starting("xox", "xapp-"), onUse(beforeKey + `(?:xox[a-z]-|xapp-[0-9])[A-Za-z0-9-]+`)},                                                                                      // Slack
+	{starting("sk-ant-", "sk-proj-", "sk-svcacct-"), onUse(beforeKey + `sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{12,}`)},                                                           // Anthropic, OpenAI
+	{starting("sk-", "sk_live_", "sk_test_", "rk_live_", "rk_test_"), onUse(beforeKey + `(?:sk-|sk-(?:admin|or(?:-v1)?)-|[sr]k_(?:live|test)_)[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`)}, // and OpenRouter, Stripe
+	{starting("glpat-", "gldt-", "glrt-", "glptt-", "glcbt-", "glsoat-", "whsec_"), onUse(beforeKey + `(?:gl(?:pat|dt|rt|ptt|cbt|soat)-|whsec_)[A-Za-z0-9_-]{8,}`)},
+	{starting("AIza", "GOCSPX-"), onUse(beforeKey + `(?:AIza|GOCSPX-)[A-Za-z0-9_-]{8,}`)}, // Google
+	{starting("ya29."), onUse(beforeKey + `ya29\.[A-Za-z0-9._-]{8,}`)},
+	{starting("SG."), onUse(beforeKey + `SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`)}, // SendGrid
 	// The start of these can be a name's too: npm_config_cache, pypi-publish.
-	onUse(beforeKey + `(?:npm_|hf_|PMAK-|shp(?:at|ss|ca)_|dop_v1_|AGE-SECRET-KEY-1|gsk_|xai-|lin_api_|pypi-|tskey-[a-z]+-|pplx-|r8_)[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`),
-	onUse(beforeKey + `(?:ATATT3|hvs\.|figd_|dckr_pat_|nvapi-)[A-Za-z0-9_-]{20,}`),
-	onUse(beforeKey + `[0-9]{8,10}:[A-Za-z0-9_-]{30,}`), // a Telegram bot's
+	{starting("npm_", "hf_", "PMAK-", "shpat_", "shpss_", "shpca_", "dop_v1_", "AGE-SECRET-KEY-1", "gsk_", "xai-", "lin_api_", "pypi-", "tskey-", "pplx-", "r8_"), onUse(beforeKey + `(?:npm_|hf_|PMAK-|shp(?:at|ss|ca)_|dop_v1_|AGE-SECRET-KEY-1|gsk_|xai-|lin_api_|pypi-|tskey-[a-z]+-|pplx-|r8_)[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`)},
+	{starting("ATATT3", "hvs.", "figd_", "dckr_pat_", "nvapi-"), onUse(beforeKey + `(?:ATATT3|hvs\.|figd_|dckr_pat_|nvapi-)[A-Za-z0-9_-]{20,}`)},
+	{hasBotToken, onUse(beforeKey + `[0-9]{8,10}:[A-Za-z0-9_-]{30,}`)}, // a Telegram bot's
 }
 
 // skKey is any other key that starts as Stripe's and OpenAI's do. It has a number
@@ -562,26 +562,32 @@ func redactKeys(text string) string {
 
 func (w *working) takeStarts() {
 	for _, key := range keyStarts {
-		w.take(matches(key(), w.text, afterFirst))
+		w.pass(key.may(w), func(text string) []span { return matches(key.re(), text, afterFirst) })
 	}
-	w.take(matches(skKey(), w.text, func(m []int) (from, to int, ok bool) {
-		key := w.text[m[4]:m[5]]
-		start := len(key) < 16 && strings.HasSuffix(key, "-") // only how one starts: sk-ant-api03-
-		return m[4], m[5], !start && strings.ContainsAny(key, "0123456789")
-	}))
+	w.pass(starts(w.text, "sk-", "sk_", "rk-", "rk_", "pk-", "pk_"), func(text string) []span {
+		return matches(skKey(), text, func(m []int) (from, to int, ok bool) {
+			key := text[m[4]:m[5]]
+			start := len(key) < 16 && strings.HasSuffix(key, "-") // only how one starts: sk-ant-api03-
+			return m[4], m[5], !start && strings.ContainsAny(key, "0123456789")
+		})
+	})
 }
 
 // takeKeys takes out what's a key by itself, whatever is said of it.
 func (w *working) takeKeys() {
-	w.take(matches(alnumRun(), w.text, func(m []int) (from, to int, ok bool) {
-		return m[0], m[1], m[1]-m[0] == 20 && awsKeyID().MatchString(w.text[m[0]:m[1]])
-	}))
+	w.pass(hasAny(w.text, "AKIA", "ASIA"), func(text string) []span {
+		return matches(alnumRun(), text, func(m []int) (from, to int, ok bool) {
+			return m[0], m[1], m[1]-m[0] == 20 && awsKeyID().MatchString(text[m[0]:m[1]])
+		})
+	})
 	// A JWT is whole here, and a long random string before its start is looked
 	// at, as each has characters in it the next would stop at.
-	w.take(matches(jwt(), w.text, afterFirst))
-	w.take(matches(keyRun(), w.text, func(m []int) (from, to int, ok bool) {
-		return m[0], m[1], looksRandom(w.text[m[0]:m[1]])
-	}))
+	w.pass(strings.Contains(w.text, "eyJ"), func(text string) []span { return matches(jwt(), text, afterFirst) })
+	w.pass(hasLongRun(w.text), func(text string) []span {
+		return matches(keyRun(), text, func(m []int) (from, to int, ok bool) {
+			return m[0], m[1], looksRandom(text[m[0]:m[1]])
+		})
+	})
 	w.takeStarts()
 }
 
@@ -598,12 +604,29 @@ func longBearer(m []int) (from, to int, ok bool) { return m[4], m[5], m[5]-m[4] 
 // InOut had first (first.go), so that nothing it hid is ever shown, and this one,
 // which knows more ways to write one and where it ends.
 func Redact(text string) string {
+	text, urls := setLinksAside(text)
+	first, now := firstRedact(text), redact(text)
+	if first.was == nil && now.was == nil {
+		return putLinksBack(text, urls)
+	}
+	hide := now.taken(len(text))
+	hideBoth(text, first.taken(len(text)), hide)
+	return putLinksBack(without(text, hide), urls)
+}
+
+func setLinksAside(text string) (string, []string) {
 	var urls []string
 	text = link().ReplaceAllStringFunc(text, func(url string) string {
 		urls = append(urls, redactURL(url))
 		return "\x01" + strconv.Itoa(len(urls)) + "\x02"
 	})
-	text = takeBoth(text, firstRedact(text).taken(len(text)), redact(text).taken(len(text)))
+	return text, urls
+}
+
+func putLinksBack(text string, urls []string) string {
+	if len(urls) == 0 {
+		return text
+	}
 	return linkHeld().ReplaceAllStringFunc(text, func(held string) string {
 		n, _ := strconv.Atoi(held[1 : len(held)-1])
 		if n < 1 || n > len(urls) {
@@ -613,36 +636,49 @@ func Redact(text string) string {
 	})
 }
 
+func (w *working) takePrivateKeys() {
+	may := strings.Contains(w.text, "PRIVATE KEY")
+	w.pass(may, func(text string) []span { return matches(privateKey(), text, whole) })
+	// One cut off before its end.
+	w.pass(may, func(text string) []span { return matches(privateKeyCut(), text, whole) })
+}
+
 // redact is what the newer check leaves of text, whose links are set aside.
 func redact(text string) *working {
 	w := workingOn(text)
-	w.take(matches(privateKey(), w.text, whole))
-	// One cut off before its end.
-	w.take(matches(privateKeyCut(), w.text, whole))
+	w.takePrivateKeys()
 	always := func(string, bool) bool { return true }
-	w.take(redactAt(w.text, authorization(), toLine, always))
-	w.take(redactAt(w.text, cookie(), toEnd, always))
-	w.take(matches(bearer(), w.text, longBearer))
-	w.take(matches(login(), w.text, func(m []int) (from, to int, ok bool) {
-		return m[4], m[5], !isVariable(w.text[m[4]:m[5]])
-	}))
+	w.pass(strings.Contains(w.text, "uthorization"), func(text string) []span { return redactAt(text, authorization(), toLine, always) })
+	w.pass(strings.Contains(w.text, "ookie"), func(text string) []span { return redactAt(text, cookie(), toEnd, always) })
+	w.pass(strings.Contains(w.text, "earer"), func(text string) []span { return matches(bearer(), text, longBearer) })
+	w.pass(strings.Contains(w.text, "://"), func(text string) []span {
+		return matches(login(), text, func(m []int) (from, to int, ok bool) {
+			return m[4], m[5], !isVariable(text[m[4]:m[5]])
+		})
+	})
 	for _, password := range inPrograms {
-		w.take(redactAt(w.text, password(), toSpace, inProgram))
+		w.pass(password.may(w), func(text string) []span { return redactAt(text, password.re(), toSpace, inProgram) })
 	}
-	w.take(redactAt(w.text, signsIn(), toSpace, func(value string, quoted bool) bool {
-		return inProgram(value, quoted) && !portValue().MatchString(value)
-	}))
+	w.pass(hasAny(w.text, " -p", "\t-p"), func(text string) []span {
+		return redactAt(text, signsIn(), toSpace, func(value string, quoted bool) bool {
+			return inProgram(value, quoted) && !portValue().MatchString(value)
+		})
+	})
 	// The same in small letters is also how people write.
-	w.take(redactAt(w.text, sqlSmall(), toSpace, func(value string, quoted bool) bool { return quoted || loosely(value) }))
-	w.take(redactCurl(w.text))
-	w.take(redactNamed(w.text))
-	w.take(matches(inTag(), w.text, func(m []int) (from, to int, ok bool) { return m[3], m[4], true }))
-	w.take(matches(hexKey(), w.text, afterFirst))
-	w.take(redactBelow(w.text))
-	w.take(redactValues(w.text))
-	w.take(redactFlags(w.text))
+	w.pass(hasAny(w.small(), "identified by", "password"), func(text string) []span {
+		return redactAt(text, sqlSmall(), toSpace, func(value string, quoted bool) bool { return quoted || loosely(value) })
+	})
+	w.pass(strings.Contains(w.text, "curl"), redactCurl)
+	w.pass(strings.Contains(w.small(), "value") && hasAny(w.small(), "pass", "pwd", "secret", "token", "key", "_pat"), redactNamed)
+	w.pass(mayTag(w), func(text string) []span {
+		return matches(inTag(), text, func(m []int) (from, to int, ok bool) { return m[3], m[4], true })
+	})
+	w.pass(hasHex(w.text), func(text string) []span { return matches(hexKey(), text, afterFirst) })
+	w.pass(saysSecret(w.small()), redactBelow)
+	w.pass(givesName(w.small()), redactValues)
+	w.pass(w.mayFlag(), redactFlags)
 	w.takeSaid()
-	w.take(redactTables(w.text))
+	w.pass(strings.Contains(w.text, "|") && hasAny(w.small(), "pass", "pw", "pin", "login", "credential", "secret", "token", "key"), redactTables)
 	w.takeKeys()
 	return w
 }

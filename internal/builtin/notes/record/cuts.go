@@ -16,24 +16,26 @@ type span struct {
 }
 
 // working is a text as the passes so far have left it, and where in the first
-// text each byte of it was: -1 for what was put in.
+// text each byte of it was: -1 for what was put in. was is nil until something is
+// taken, as nothing is from most texts.
 type working struct {
 	text string
 	was  []int32
+	low  string // the text in small letters, once small has made it
 }
 
-func workingOn(text string) *working {
-	w := &working{text: text, was: make([]int32, len(text))}
-	for i := range w.was {
-		w.was[i] = int32(i)
-	}
-	return w
-}
+func workingOn(text string) *working { return &working{text: text} }
 
 // take makes cuts, which are in order and don't overlap.
 func (w *working) take(cuts []span) {
 	if len(cuts) == 0 {
 		return
+	}
+	if w.was == nil {
+		w.was = make([]int32, len(w.text))
+		for i := range w.was {
+			w.was[i] = int32(i)
+		}
 	}
 	var out strings.Builder
 	was, from := make([]int32, 0, len(w.was)), 0
@@ -47,12 +49,15 @@ func (w *working) take(cuts []span) {
 		from = c.to
 	}
 	out.WriteString(w.text[from:])
-	w.text, w.was = out.String(), append(was, w.was[from:]...)
+	w.text, w.was, w.low = out.String(), append(was, w.was[from:]...), ""
 }
 
 // taken is which bytes of the first text, of size bytes, are gone.
 func (w *working) taken(size int) []bool {
 	gone := make([]bool, size)
+	if w.was == nil {
+		return gone
+	}
 	for i := range gone {
 		gone[i] = true
 	}
@@ -112,9 +117,9 @@ func lineBreak(text string, at int) bool {
 	return at > 0 && text[at-1] == '\\' && strings.IndexByte("nrt", text[at]) >= 0
 }
 
-// takeBoth is text without what either check took, but for harmless signs and
-// words that say nothing.
-func takeBoth(text string, first, now []bool) string {
+// hideBoth adds what the first check took to now, which is what the newer one
+// did, but for harmless signs and words that say nothing.
+func hideBoth(text string, first, now []bool) {
 	for from := 0; from < len(text); from++ {
 		if !first[from] || now[from] {
 			continue
@@ -134,14 +139,18 @@ func takeBoth(text string, first, now []bool) string {
 		}
 		from = to
 	}
+}
+
+// without is text with what's hidden taken out.
+func without(text string, hidden []bool) string {
 	var out strings.Builder
 	for from := 0; from < len(text); {
 		to := from
-		for to < len(text) && now[to] == now[from] {
+		for to < len(text) && hidden[to] == hidden[from] {
 			to++
 		}
 		switch part := text[from:to]; {
-		case !now[from]:
+		case !hidden[from]:
 			out.WriteString(part)
 		case strings.Contains(part, "PRIVATE KEY"):
 			out.WriteString(redacted)
