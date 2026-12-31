@@ -415,7 +415,7 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 		}
 		runes := []rune(plain)
 		at := random.IntN(len(runes) + 1)
-		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060", "\x1b[1m", "\u00a0", "\u2028", "\r", "\xff"}[random.IntN(8)] + string(runes[at:])
+		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060", "\x1b[1m", "\x1b]0;", "\u00a0", "\u2028", "\r", "\xff"}[random.IntN(9)] + string(runes[at:])
 		got, less := unseen.Seen(Redact(hidden)), []string{unseen.Seen(redactAsIs(hidden))}
 		if unseen.Seen(hidden) == plain { // it isn't where one belongs, or a space
 			less = append(less, Redact(plain))
@@ -424,6 +424,13 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 			for _, less := range less {
 				if strings.Contains(unseen.Seen(hidden), half) && !strings.Contains(less, half) && strings.Contains(got, half) {
 					t.Fatalf("%+q\nleaves %q\nnot    %q", hidden, got, less)
+				}
+				// And from its own line, though it's on others.
+				was, now, then := strings.Split(unseen.Seen(hidden), "\n"), strings.Split(got, "\n"), strings.Split(less, "\n")
+				for i := range was {
+					if len(now) == len(was) && len(then) == len(was) && strings.Contains(was[i], half) && !strings.Contains(then[i], half) && strings.Contains(now[i], half) {
+						t.Fatalf("%+q\nline %d leaves %q\nnot    %q", hidden, i+1, now[i], then[i])
+					}
 				}
 			}
 		}
