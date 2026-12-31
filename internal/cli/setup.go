@@ -331,19 +331,23 @@ func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
 
 // removeTheRest says how to remove what --uninstall leaves: InOut itself, and
 // the folders with what the user has made in it. Nothing here deletes those.
-func removeTheRest(exe, home string) string {
+func removeTheRest(exe, home, goos string) string {
+	font := ""
+	if goos == "linux" {
+		font = " If setup wrote an emoji font file for you, run inout setup --undo-emoji-font too."
+	}
 	config, state := tilde(paths.ConfigDir(), home), tilde(paths.StateDir(), home)
 	exe = tilde(exe, home)
 	return fmt.Sprintf(`
 InOut itself is still installed. To remove it too:
-1. Keep what you want of yours. Nothing else has a copy.
-   %s has your settings, themes, agents and roles.
-   %s/notes has your sessions' notes, %s/projects your projects, forums and boards, and %s/harness the harness's memory and the top level's notes.
-   A repo that had notes in .nvim/fterm/notes still has them there.
-2. In InOut, choose %q in the palette. It ends everything running in your tabs.
-3. Delete %s, %s.old, %s and %s.
+1. Copy out what you want to keep. Step 3 deletes everything in these two folders.
+   %[1]s: your settings, themes, agents and roles.
+   %[2]s: your projects with their forums and boards (projects), your notes (notes), your sessions' notes (tab-notes), the harness's memory (harness), pins (pins), what plugins keep (plugin-data) and the history of your instruction files (instructions.git).
+   These stay where they are: notes in a repo's .nvim/fterm/notes, worktrees made for sessions, and decisions in ~/.claude/decisions.
+2. In InOut, choose %[3]q in the palette. It ends everything running in your tabs.%[5]s
+3. Delete %[4]s, %[4]s.old, %[1]s and %[2]s.
 4. If setup added ~/.local/bin to your shell's PATH and nothing else uses it, take that line out.
-`, config, state, state, state, keys.QuitAll.Label(), exe, exe, config, state)
+`, config, state, keys.QuitAll.Label(), exe, font)
 }
 
 // appendLine adds line to the end of the file at path, on a line of its
@@ -468,7 +472,7 @@ func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 	}
 	if uninstall {
 		code := InstallClaude([]string{"--uninstall"}, stdout, stderr, getenv)
-		fmt.Fprint(stdout, removeTheRest(inoutPath(), home))
+		fmt.Fprint(stdout, removeTheRest(inoutPath(), home, runtime.GOOS))
 		return code
 	}
 	if undoFont {

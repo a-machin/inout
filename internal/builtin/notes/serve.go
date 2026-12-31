@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -692,8 +693,15 @@ func (p *plugin) refresh() {
 		note    notesfile.Note
 	}
 	var all []found
+	dirs := map[string]string{} // once each, so one refresh has one answer
 	for _, project := range projects {
-		notes, err := p.notes.List(p.notesDir(project))
+		dir := p.notesDir(project)
+		same := slices.Contains(slices.Collect(maps.Values(dirs)), dir)
+		dirs[project] = dir
+		if same {
+			continue // a link to one that's listed: a note is listed once
+		}
+		notes, err := p.notes.List(dirs[project])
 		if err != nil {
 			p.log.Printf("reading the notes in %s: %v", project, err)
 		}
@@ -709,7 +717,7 @@ func (p *plugin) refresh() {
 	rows := make([]row, 0, len(all))
 	picks := map[string]pick{}
 	for _, f := range all {
-		id := filepath.Join(p.notesDir(f.project), f.note.ID+".md")
+		id := filepath.Join(dirs[f.project], f.note.ID+".md")
 		var detail []string
 		if f.note.ClaudeTitle != "" {
 			detail = append(detail, f.note.ClaudeTitle)
@@ -747,7 +755,7 @@ func (p *plugin) refresh() {
 		switch {
 		case p.unread(t.ID):
 			want[t.ID] = "●"
-		case t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(p.notesDir(t.Project), t.Note+".md")):
+		case t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(dirs[t.Project], t.Note+".md")):
 			want[t.ID] = "✎"
 		}
 	}

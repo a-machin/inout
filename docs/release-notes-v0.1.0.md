@@ -13,11 +13,11 @@ The first release. InOut keeps your shells and Claude Code sessions in one windo
 - `inout setup`, which installing runs, adds InOut's hooks and MCP server to Claude Code's settings for your user. `inout setup --uninstall` takes them out again and says how to remove InOut itself.
 - Some of what InOut does uses your Claude plan, such as summaries of sessions. The setting `tokenUse` turns most of that down, and [What it changes, spends and sends](what-it-touches.md) lists it.
 - InOut looks for a new release every six hours and installs it, with your tabs still running. `inout update --undo` goes back to the one before, and the setting `autoUpdate` turns it off.
-- Your sessions' notes are kept in InOut's own folder, `~/.local/share/inout/notes`. A repo that already has notes in `.nvim/fterm/notes`, from InOut before this release, keeps using that folder.
+- Your sessions' notes are kept in InOut's own folder, `~/.local/share/inout/tab-notes`. A repo that already has notes in `.nvim/fterm/notes`, from InOut before this release, keeps using that folder.
 
 ## Known faults
 
 - **Linux hasn't been tested for this release.** It's meant to work, so please say what doesn't.
-- Notes belong to a repo by where it is on your computer. If you move or rename the repo's folder, new notes start in a new folder. The old ones are still in `~/.local/share/inout/notes`.
+- Notes belong to a repo by where it is on your computer. If you move or rename the repo's folder, new notes start in a new folder. The old ones are still in `~/.local/share/inout/tab-notes`.
 - Running the install line a second time stops, as the folder it copies InOut into is already there. To get a newer InOut, run `inout update`.
 - The window's text calls the session that looks after a project a "harness" in some places and a "main agent" in others. They're the same thing.

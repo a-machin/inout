@@ -377,9 +377,9 @@ func TestGoOffPathIsFound(t *testing.T) {
 func TestUninstallSaysHowToRemoveTheRest(t *testing.T) {
 	t.Setenv("INOUT_CONFIG_DIR", "/home/sam/.config/inout")
 	t.Setenv("INOUT_STATE_DIR", "/home/sam/.local/share/inout")
-	got := removeTheRest("/home/sam/.local/bin/inout", "/home/sam")
+	got := removeTheRest("/home/sam/.local/bin/inout", "/home/sam", "linux")
 	at := -1
-	for _, want := range []string{"~/.config/inout has your settings", "~/.local/share/inout/notes", ".nvim/fterm/notes", keys.QuitAll.Label(), "Delete ~/.local/bin/inout, ~/.local/bin/inout.old, ~/.config/inout and ~/.local/share/inout."} {
+	for _, want := range []string{"~/.config/inout: your settings", "~/.local/share/inout: your projects", "(tab-notes)", ".nvim/fterm/notes", keys.QuitAll.Label(), "--undo-emoji-font", "Delete ~/.local/bin/inout, ~/.local/bin/inout.old, ~/.config/inout and ~/.local/share/inout."} {
 		i := strings.Index(got, want)
 		if i <= at {
 			t.Errorf("%q is missing or too early in\n%s", want, got)

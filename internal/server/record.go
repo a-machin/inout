@@ -318,12 +318,13 @@ func readDetailWith(path, session string, safe func(string) string) (*protocol.R
 // the tab's record.
 func (ts *Tabs) autoSource(id string) (path, session string) {
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
 	e := ts.tabs[id]
 	if e == nil {
+		ts.mu.Unlock()
 		return "", ""
 	}
 	r := e.tab.Record
+	ts.mu.Unlock() // autoPath reads the disk
 	session = r.ClaudeSession
 	if r.Claude != nil && r.Claude.ID != "" {
 		session = r.Claude.ID

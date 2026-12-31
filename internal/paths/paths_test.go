@@ -171,12 +171,43 @@ func TestNotes(t *testing.T) {
 	if got := Notes(old); got != inOld {
 		t.Errorf("a repo with notes in it: %s", got)
 	}
-	if got := Notes(one); filepath.Dir(got) != filepath.Join(state, "notes") || got == Notes(two) || got != Notes(link) {
+	if got := Notes(one); filepath.Dir(got) != filepath.Join(state, "tab-notes") || got == Notes(two) || got != Notes(link) {
 		t.Errorf("%s, %s and by a link %s", got, Notes(two), Notes(link))
 	}
 	for _, repo := range []string{one, two, old, link} {
 		if got := NotesFrom(PluginData("notes"), repo); got != Notes(repo) {
 			t.Errorf("the plugin looks in %s, not %s", got, Notes(repo))
 		}
+	}
+
+	// Once a repo's notes are here they stay, whatever turns up in the repo.
+	here := Notes(one)
+	for _, dir := range []string{here, filepath.Join(one, ".nvim", "fterm", "notes")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Notes(one); got != here {
+		t.Errorf("moved from %s to %s", here, got)
+	}
+	// Notes in a repo stay there while that folder is away.
+	for _, repo := range []string{old, one} {
+		if err := KeepNotes(repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(filepath.Join(old, ".nvim"), filepath.Join(at, "away")); err != nil {
+		t.Fatal(err)
+	}
+	if got, plugin := Notes(old), NotesFrom(PluginData("notes"), old); got != inOld || plugin != inOld {
+		t.Errorf("with its folder away: %s, and the plugin %s", got, plugin)
+	}
+	if got := Notes(one); got != here {
+		t.Errorf("one with its notes here moved to %s", got)
+	}
+	// A repo on a disk that isn't there may have notes, so none start here.
+	gone := filepath.Join(at, "gone")
+	if got := Notes(gone); got != filepath.Join(gone, ".nvim", "fterm", "notes") {
+		t.Errorf("a repo that isn't there: %s", got)
 	}
 }

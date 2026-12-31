@@ -1,11 +1,14 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -49,8 +52,21 @@ func (s *Server) notesPath(id string) (string, error) {
 	if tab == nil {
 		return "", errors.New("no such tab")
 	}
-	dir := paths.Notes(s.tabs.repoForNotes(tab.Record))
+	repo, known := s.tabs.repoForNotes(tab.Record)
+	if !known || worktreeCutOff(repo) {
+		return "", errors.New("its notes go with its git repo, which can't be found just now: try again in a moment")
+	}
+	dir := paths.Notes(repo)
+	if _, err := os.Stat(dir); err != nil {
+		// Never made on a disk that isn't there now.
+		if _, err := os.Stat(repo); err != nil {
+			return "", fmt.Errorf("the folder its notes go with can't be read: %w", err)
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := paths.KeepNotes(repo); err != nil {
 		return "", err
 	}
 	noteID := tab.Record.NoteID
@@ -97,7 +113,7 @@ func (s *Server) notesPath(id string) (string, error) {
 func (ts *Tabs) attachNote(id, noteID string) {
 	repo := ""
 	if t := ts.Get(id); t != nil {
-		repo = ts.repoForNotes(t.Record) // may ask git, so not under ts.mu
+		repo, _ = ts.repoForNotes(t.Record) // may ask git, so not under ts.mu
 	}
 	real := map[string]string{"": "", repo: linksFollowed(repo)}
 	var changed []string
@@ -163,11 +179,43 @@ func linksFollowed(path string) string {
 // repoForNotes is repoOf for making or giving a note. A tab whose repo is its
 // own folder may only be put down as that because git couldn't say, so git is
 // asked again, or the note would be left behind once it does.
-func (ts *Tabs) repoForNotes(rec store.TabRecord) string {
+func (ts *Tabs) repoForNotes(rec store.TabRecord) (repo string, known bool) {
 	if rec.Repo == rec.Cwd {
 		rec.Repo = ""
 	}
-	return ts.repoOf(rec)
+	if rec.Repo != "" {
+		return rec.Repo, true
+	}
+	root, answered := ts.roots.atOnce(rec.Cwd)
+	return cmp.Or(root, rec.Cwd), answered
+}
+
+// worktreeCutOff is whether dir is in a git worktree whose main checkout isn't
+// there now, on a disk that's unplugged say. git then says it isn't a repo.
+func worktreeCutOff(dir string) bool {
+	for {
+		git := filepath.Join(dir, ".git")
+		if info, err := os.Lstat(git); err == nil {
+			if !info.Mode().IsRegular() {
+				return false
+			}
+			b, _ := os.ReadFile(git)
+			at, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+			if !ok {
+				return false
+			}
+			if !filepath.IsAbs(at) {
+				at = filepath.Join(dir, at)
+			}
+			_, err = os.Stat(at)
+			return err != nil
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
 }
 
 // newNoteID is a note id, YYYYMMDD-xxxx, whose file isn't in dir yet.

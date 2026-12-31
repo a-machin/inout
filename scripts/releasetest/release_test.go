@@ -73,12 +73,17 @@ func newRepo(t *testing.T) repo {
 	return r
 }
 
-// commit puts a file on main and on origin, as when a batch is merged.
-func (r repo) commit(name, text string) {
+func (r repo) commitHere(name, text string) {
 	r.t.Helper()
 	r.write(name, text)
 	r.git("add", name)
 	r.git("commit", "-qm", "Add "+name)
+}
+
+// commit puts a file on main and on origin, as when a batch is merged.
+func (r repo) commit(name, text string) {
+	r.t.Helper()
+	r.commitHere(name, text)
 	r.git("push", "-q", "origin", "main")
 }
 
@@ -122,7 +127,38 @@ func TestReleaseRefuses(t *testing.T) {
 		"main not on origin":          {func(r repo) { r.git("commit", "-q", "--allow-empty", "-m", "More") }, "not the same as origin/main"},
 		"another branch":              {func(r repo) { r.git("switch", "-qc", "till") }, "Not on main"},
 		"something like a credential": {func(r repo) { r.commit("a.txt", "token = gh"+"p_abc") }, "p_abc"},
-		"a commit released already":   {func(r repo) { r.git("tag", "-a", "v0.1.0", "-m", "x") }, "already tagged v0.1.0"},
+		"one in a message, in a list": {func(r repo) {
+			r.git("commit", "-q", "--allow-empty", "-m", "More", "-m", "- the token is gh"+"p_abc")
+			r.git("push", "-q", "origin", "main")
+		}, "p_abc"},
+		"one a merge added": {func(r repo) {
+			r.git("switch", "-qc", "till")
+			r.commitHere("b.txt", "one")
+			r.git("switch", "-q", "main")
+			r.commitHere("c.txt", "two")
+			r.git("merge", "-q", "--no-ff", "--no-commit", "till")
+			r.write("b.txt", "one\ngh"+"p_abc")
+			r.git("add", "b.txt")
+			r.git("commit", "-qm", "Merge")
+			r.git("push", "-q", "origin", "main")
+		}, "p_abc"},
+		"one past a stray byte":          {func(r repo) { r.commit("a.txt", strings.Repeat("till\n", 2000)+"\x00\ncaf\xe9 gh"+"p_abc") }, "p_abc"},
+		"one beside something fine":      {func(r repo) { r.commit("a.txt", "sam@example.com EXAMPLE_KEY=gh"+"p_abc") }, "p_abc"},
+		"a host that starts like github": {func(r repo) { r.commit("a.txt", "git"+"@github.com.till.co:sam/till") }, "till.co"},
+		"an author github doesn't have": {func(r repo) {
+			r.git("commit", "-q", "--allow-empty", "--author", "Kim <kim@till.example>", "-m", "More")
+			r.git("push", "-q", "origin", "main")
+		}, "kim@till.example"},
+		"a tag that never got to github": {func(r repo) {
+			r.git("tag", "-a", "v0.1.0", "-m", "x")
+			r.commit("a.txt", "more")
+		}, "github doesn't have it"},
+		"github with commits of its own": {func(r repo) {
+			r.git("commit", "-q", "--allow-empty", "-m", "Theirs")
+			r.git("push", "-q", "github", "main")
+			r.git("reset", "-q", "--hard", "HEAD~1")
+		}, "github's main has commits"},
+		"a commit released already": {func(r repo) { r.git("tag", "-a", "v0.1.0", "-m", "x") }, "already tagged v0.1.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)
@@ -142,7 +178,54 @@ func TestReleaseRefuses(t *testing.T) {
 func TestReleaseGoesOnceWhatWasFoundIsRead(t *testing.T) {
 	r := newRepo(t)
 	r.commit("a.txt", "token = gh"+"p_abc")
-	if out, err := r.run([]string{"READ=1"}, "scripts/release"); err != nil || !strings.Contains(out, "Released v0.1.0") {
+	read := "READ=" + r.git("rev-parse", "--short", "HEAD")
+	r.commit("b.txt", "more")
+	for _, no := range []string{read, "READ=1"} {
+		if out, err := r.run([]string{no}, "scripts/release"); err == nil || r.git("tag") != "" {
+			t.Errorf("%s, and main is past it: %s", no, out)
+		}
+	}
+	read = "READ=" + r.git("rev-parse", "--short", "HEAD")
+	if out, err := r.run([]string{read}, "scripts/release"); err != nil || !strings.Contains(out, "Released v0.1.0") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// A commit that lands on main while the tests run hasn't been checked, so it
+// isn't tagged or pushed.
+func TestReleaseStopsIfMainMoves(t *testing.T) {
+	r := newRepo(t)
+	r.commit("scripts/test", "#!/bin/sh\ngit commit -q --allow-empty -m Late\n")
+	out, err := r.run([]string{"SKIP_TESTS=", "SKIP_LINUX=1"}, "scripts/release")
+	if err == nil || !strings.Contains(out, "main moved while this ran") || r.git("tag") != "" {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// Someone else's push to origin while the tests run stops it before there's a
+// tag, which origin would have taken without main.
+func TestReleaseStopsIfOriginMoves(t *testing.T) {
+	r := newRepo(t)
+	r.commit("scripts/test", `#!/bin/sh
+git push -q origin "$(git commit-tree -p HEAD -m Theirs 'HEAD^{tree}'):refs/heads/main"
+`)
+	out, err := r.run([]string{"SKIP_TESTS=", "SKIP_LINUX=1"}, "scripts/release")
+	if err == nil || !strings.Contains(out, "origin's main moved") || r.git("tag") != "" || r.git("ls-remote", "--tags", "origin") != "" {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// A github with nothing in it has every commit looked at.
+func TestReleaseReadsAllForAnEmptyGithub(t *testing.T) {
+	r := newRepo(t)
+	r.commit("a.txt", "token = gh"+"p_abc")
+	r.git("push", "-q", "github", "main")
+	github := filepath.Join(filepath.Dir(r.dir), "github")
+	if err := os.RemoveAll(github); err != nil {
+		t.Fatal(err)
+	}
+	r.git("init", "-q", "--bare", github)
+	if out, err := r.run(nil, "scripts/release"); err == nil || !strings.Contains(out, "p_abc") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

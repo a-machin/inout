@@ -1,32 +1,72 @@
 #!/bin/sh
 # Looks through every commit github doesn't have yet for what shouldn't be made
 # public: anything like a credential, an email address, a work host or an
-# address inside a network. github is public, and what goes up can't be taken
-# back. scripts/release runs it first.
-#   scripts/check-push           lists what it finds and ends with 1
-#   scripts/check-push --read    says you've read those and they're made up
+# address inside a network, in the changes and in the messages, and any author's
+# address github doesn't have. github is public, and what goes up can't be taken
+# back. scripts/release runs it first. It only knows the shapes below, so it
+# doesn't replace reading what you push.
+#   scripts/check-push                  lists what it finds and ends with 1
+#   scripts/check-push --read <commit>  says you've read those, up to <commit>,
+#                                       and they're fine to publish
 set -eu
 cd "$(dirname "$0")/.."
 
 case "${1:-}" in
-	"" | --read) ;;
-	*) echo "Usage: scripts/check-push [--read]" >&2; exit 2 ;;
+	"") ;;
+	--read) [ "${#2}" -ge 7 ] 2>/dev/null || { echo "Give the commit you read up to: scripts/check-push --read <commit>" >&2; exit 2; } ;;
+	*) echo "Usage: scripts/check-push [--read <commit>]" >&2; exit 2 ;;
 esac
+head=$(git rev-parse HEAD)
 
 new=HEAD
 if git rev-parse --verify --quiet refs/remotes/github/main >/dev/null; then
 	new=refs/remotes/github/main..HEAD
 fi
+export LC_ALL=C # so a byte that isn't UTF-8 doesn't hide its line
+at=$(mktemp -d)
+trap 'rm -rf "$at"' EXIT
+
+# A file for each step, not one pipeline, so any step failing stops this.
+# --cc has what a merge changed itself, which -p leaves out.
+git -c log.showRoot=true log -p --cc --no-color --no-ext-diff --no-textconv --format='%x01%h' "$new" >"$at/changes"
+git log --no-color --format='%x01%h%n%B' "$new" >"$at/messages"
+for f in changes messages; do
+	tr -d '\000' <"$at/$f" >"$at/$f.text"
+done
+awk '/^\001/ { commit = substr($0, 2); file = ""; next }
+	/^\+\+\+ / { file = substr($0, 5) }
+	/^\+|^Binary files / { print commit " " file ": " $0 }' "$at/changes.text" >"$at/lines"
+awk '/^\001/ { commit = substr($0, 2); next } { print commit " message: " $0 }' "$at/messages.text" >>"$at/lines"
+# Every address github has already is out there, so only new ones are said.
+: >"$at/there"
+[ "$new" = HEAD ] || git log --format='%ae%n%ce' refs/remotes/github/main | sort -u >"$at/there"
+git log --format='%ae%n%ce' "$new" | sort -u >"$at/authors"
+comm -23 "$at/authors" "$at/there" | sed 's/^/an author: /' >"$at/new-authors"
+# What's fine is taken out of a line, so the rest of the line is still read.
+# A host that only starts with one of these is still read.
+sed -E -e 's/(noreply@anthropic\.com|[A-Za-z0-9._-]+@example\.com|git@github\.com)(\.?([^A-Za-z0-9.-]|$))/\2/g' \
+	-e 's/AKIA[0-9A-Z]*EXAMPLE//g' "$at/lines" >"$at/rest"
 # The letters in brackets keep this file from being what it finds.
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-git log -p --format='%h %s%n%b' "$new" >"$log" # by itself, so git failing stops this
-found=$(grep -E '^(\+|[0-9a-f]{7,} )|^[^-@ ]' "$log" |
-	grep -nEi 'gh[po]_|github_pa[t]_|glpa[t]-|xox[abp]-|AKIA[0-9A-Z]{16}|PRIVATE[ ]KEY|sk-an[t]-|sk_liv[e]|eyJ[A-Za-z0-9_-]{20,}\.|[a-z0-9._-]+@[a-z0-9.-]+\.(com|nz|net|org|io)|\.(ghe\.com|atlassian\.net|amazonaws\.com|cloudfront\.net)|(^|[^0-9.])(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+' |
-	grep -vE 'noreply@anthropic\.com|@example\.com|EXAMPLE|git@github\.com' || true)
-[ -n "$found" ] || exit 0
-printf '%s\n' "$found" # whole lines: a cut one could hide a real one
-if [ "${1:-}" != --read ]; then
-	echo "Read these. If they're all made up, run it again with --read (READ=1 for scripts/release)." >&2
-	exit 1
-fi
+grep -aEi -e 'gh[opsur]_|github_pa[t]_|glpa[t]-|xox[a-z]-|xap[p]-|A[KS]IA[0-9A-Z]{16}|AIz[a][0-9A-Za-z_-]{30}|PRIVATE[ ]KEY|sk-(an[t]|pro[j])-|sk_liv[e]|np[m]_[0-9A-Za-z]{30}|hooks[.]slack\.com/services/|[0-9]{8,10}:A[A][0-9A-Za-z_-]{33}|eyJ[A-Za-z0-9_-]{20,}\.' \
+	-e '[a-z0-9._-]+@[a-z0-9.-]+\.(com|net|org|edu|io|ai|dev|app|co|nz|au|uk|eu|de|fr)([^a-z0-9]|$)' \
+	-e '\.(ghe\.com|atlassian\.net|amazonaws\.com|cloudfront\.net)|(^|[^0-9.])(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+' \
+	-e ': Binar[y] files ' \
+	"$at/rest" >"$at/found" && status=0 || status=$?
+# A full disk can make grep say it found something and write nothing, and make
+# the shell say 1, which is grep's "nothing found". Neither is a clean result.
+case $status in
+	0) [ -s "$at/found" ] || status=2 ;;
+	1) echo ok >"$at/written" && [ -s "$at/written" ] || status=2 ;;
+esac
+[ "$status" -le 1 ] || { echo "The search itself failed, so nothing is known." >&2; exit 2; }
+cat "$at/new-authors" >>"$at/found"
+[ -s "$at/found" ] || exit 0
+cat "$at/found" # whole lines: a cut one could hide a real one
+short=$(git rev-parse --short HEAD)
+case "${1:-}:$head" in
+	"--read:${2:-}"*) ;;
+	*)
+		echo "Read these, and look at any binary file named. If they're all fine to publish, run it again with --read $short (READ=$short for scripts/release)." >&2
+		exit 1
+		;;
+esac

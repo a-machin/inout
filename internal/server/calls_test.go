@@ -426,6 +426,17 @@ func TestNotesPathInARepoWithOldNotes(t *testing.T) {
 			t.Errorf("a tab in %s got %q %s, want one in %s", cwd, path, fail, old)
 		}
 	}
+	// A worktree cut off from its main checkout, as on a disk that's away,
+	// doesn't start notes of its own.
+	if worktreeCutOff(worktree) || worktreeCutOff(main) || worktreeCutOff(dir) {
+		t.Error("cut off with everything there")
+	}
+	must(t, os.Rename(main, main+"-away"))
+	must(t, os.MkdirAll(filepath.Join(worktree, "sub"), 0o700))
+	if !worktreeCutOff(worktree) || !worktreeCutOff(filepath.Join(worktree, "sub")) {
+		t.Error("not cut off with its main checkout away")
+	}
+	must(t, os.Rename(main+"-away", main))
 	if b, _ := os.ReadFile(filepath.Join(old, "20261203-ab12.md")); string(b) != "# Till\nmine\n" {
 		t.Errorf("the old note holds %q", b)
 	}

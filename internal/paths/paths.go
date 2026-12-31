@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -135,7 +137,8 @@ func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes
 // Notes is the folder with the notes files of the tabs in repo, a git repo's
 // main checkout or a folder outside git. It's in InOut's own folder, so
 // nothing is written in anyone's repo. InOut used to write them in the repo
-// itself, and a repo that has that folder keeps using it.
+// itself, and a repo that has that folder keeps using it. One that has its
+// folder here keeps that, so notes don't go from view if the other turns up.
 func Notes(repo string) string { return notesIn(StateDir(), repo) }
 
 // NotesFrom is Notes for a built-in plugin's program, which isn't told
@@ -144,16 +147,58 @@ func NotesFrom(pluginData, repo string) string {
 	return notesIn(stateFrom(pluginData), repo)
 }
 
-func notesIn(state, repo string) string {
-	inRepo := filepath.Join(repo, ".nvim", "fterm", "notes")
-	if info, err := os.Stat(inRepo); state == "" || err == nil && info.IsDir() {
-		return inRepo
+// notesInRepo ends the name of the file, beside where a repo's notes folder
+// would be, that says its notes are in the repo.
+const notesInRepo = ".in-repo"
+
+// KeepNotes writes down that repo's notes are in the repo, when they are, so
+// that they aren't started afresh elsewhere while that folder is away: with a
+// branch that doesn't have it checked out, say.
+func KeepNotes(repo string) error {
+	own, inRepo := ownNotes(StateDir(), repo), filepath.Join(repo, ".nvim", "fterm", "notes")
+	if Notes(repo) != inRepo {
+		return nil
 	}
+	if info, err := os.Stat(inRepo); err != nil || !info.IsDir() {
+		return nil
+	}
+	if _, err := os.Stat(own + notesInRepo); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(own+notesInRepo, []byte(inRepo+"\n"), 0o600)
+}
+
+// ownNotes is the folder for repo's notes in the state folder.
+func ownNotes(state, repo string) string {
 	if real, err := filepath.EvalSymlinks(repo); err == nil {
 		repo = real // a repo reached by a link is the same repo
 	}
 	sum := sha256.Sum256([]byte(repo)) // two repos can have one name
-	return filepath.Join(state, "notes", filepath.Base(repo)+"-"+hex.EncodeToString(sum[:6]))
+	return filepath.Join(state, "tab-notes", filepath.Base(repo)+"-"+hex.EncodeToString(sum[:6]))
+}
+
+func notesIn(state, repo string) string {
+	inRepo := filepath.Join(repo, ".nvim", "fterm", "notes")
+	if state == "" {
+		return inRepo
+	}
+	own := ownNotes(state, repo)
+	if _, err := os.Stat(own + notesInRepo); err == nil {
+		return inRepo
+	}
+	if _, err := os.Stat(own); err == nil {
+		return own
+	}
+	if _, err := os.Stat(inRepo); !errors.Is(err, fs.ErrNotExist) {
+		return inRepo
+	}
+	if _, err := os.Stat(repo); err != nil {
+		return inRepo // on a disk that isn't there now, say, so it may have some
+	}
+	return own
 }
 
 // stateFrom is the state folder that has a plugin's data folder in it, or ""

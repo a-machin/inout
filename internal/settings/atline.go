@@ -9,7 +9,7 @@ import (
 // lineEditors are the editors known to take +<line> before a file to open
 // it at that line. Others (helix, VS Code) would take it as a file name, so
 // they open the file without a line.
-var lineEditors = []string{"vi", "vim", "nvim", "view", "nano", "emacs", "emacsclient", "micro", "kak"}
+var lineEditors = []string{"vi", "vim", "nvim", "view", "less", "nano", "emacs", "emacsclient", "micro", "kak"}
 
 // AtLine is a copy of program, the view or edit setting's, with the argument
 // that opens a file at line when it takes one. The file goes after it. Line 0
