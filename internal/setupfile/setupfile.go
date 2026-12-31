@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Format is the version of the file. It goes up only when an InOut that
@@ -320,8 +321,9 @@ func secretLine(text string) int {
 		return 0
 	}
 	was, now := strings.Split(text, "\n"), strings.Split(clean, "\n")
+	seen := strings.Split(unseen.Seen(text), "\n") // what's hidden is taken out too, which isn't a secret
 	for i := range was {
-		if i >= len(now) || was[i] != now[i] {
+		if i >= len(now) || was[i] != now[i] && (i >= len(seen) || seen[i] != now[i]) {
 			return i + 1
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 func TestRedact(t *testing.T) {
@@ -105,6 +107,15 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"joined":             "--password 'a'\\''",
 		"empty, open":        "password=\"\"\"\n",
 		"in fences":          "password:\n```\n",
+		"in empty fences":    "password:\n```\n\n",
+		"in indented fences": "password:\n  ```\n\n",
+		"fences":             "```\n\n",
+		"in a list, fences":  "- password:\n  ```\n  x\n",
+		"in a quote, fences": "> password:\n> ```\n",
+		"fences, deeper in":  "password:\n```\n     ```\n",
+		"backticks":          "password=```",
+		"empty in a quote":   ">\n> ```\n",
+		"variables, fenced":  "DB_PASS:\n```\n$HOME\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Repeat(piece, size/len(piece)) + ".a.a"
@@ -150,6 +161,25 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"password=ab" + strings.Repeat("c", 3000) + "zebra7", "Authorization: Token " + strings.Repeat("ab ", 900) + "zebra7",
 		"run --password Zq7,zebra7:x1 --now", "run --token ab12;zebra7=ef56= x",
 		"password = \"\"\"\n" + lines + "\"\"\"", "password: \"" + lines + "\"", "SIGNING_KEY='" + lines + "'", "--password \"" + lines + "\"", "password:\n```\n" + lines + "```",
+		"password:\n```\n\nzebra7 maple", "password:\r\n```\r\n\r\n \r\nzebra7\r\n", "password:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600),
+		// A block that isn't seen to close must not take the next name with it before what that's given is found.
+		"password:\n```\n\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n", "DB_PASS:\n```\n$HOME\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n",
+		"password:\n```\n\npassphrase:\nswordfish horse battery zebra7\n", "  password:\n  ```\n\n  passphrase:\n  swordfish horse battery zebra7\n  ```\n",
+		// Long ones, and one in a text that starts inside another.
+		"credentials:\n```\nsk" + "-ant-abcdefghijklmnop\nzebra7 maple\n" + strings.Repeat("and so on\n", 600) + "```\n", "auth:\n```\n\nuser sam zebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
+		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
+		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\nRun:\n```sh\nmake test\n```\n",
+		"password: >\n  ```\n  zebra7\n  ```\nnext: 1", "password:\n>\n  ```\n\n  a\n  zebra7\n", "--login ```zebra7\nx y z\n> password:\n> ```\n> abc1\n",
+		"1. ```sh\n   make\n   ```\n2. password:\n   ```\n   abc1\n   zebra7\n   ```\n3. ```sh\n   ls\n   ```\n", "password:\n- ```\n  abc1\n  zebra7\n  ```\n",
+		"````md\npassword:\n```\n\nuser sam\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n````\n", "> password:\n> ```js\n> abc1\n> zebra7\n> ```\n", ">password:\n>\n>````SH title\n>abc1\n>zebra7\n>````\n",
+		"password:\n````\nabc1\n```\nzebra7\n````\n", "> login:\n> ```\n> zebra7 x\n> ```\n", "- DB_PASS:\n  ```\n\n  ~/notes\n  zebra7\n  ```\n",
+		"and so on\n```\n- ```\n  ls\n  ```\n- password:\n  ```\n  abc1\n  zebra7\n  ```\nand so on\n  ```\n",
+		// With part of it gone already, at its start, in its middle and at its end.
+		"- password:\n  ```\n  -----BEGIN PRIVATE KEY-----\n  abc1\n  -----END PRIVATE KEY-----\n  zebra7\n  ```\n", "- password:\n  ```\n  abc1\n  zebra7 --token abc2 zebra7\n  zebra7\n  ```\n", "- password:\n  ```\n  abc1\n  zebra7\n  --token zebra7\n  ```\n",
+		// In a list, in a quote and in both, with a password that isn't on the first line.
+		"- password:\n  ```\n  abc1\n  zebra7\n  ```\n", "* **Password:**\n\n\t```\n\n\tzebra7\n\t```\n", "> password:\n> ```zebra7\n> ```\n", ">> token:\n>> ```json\n>> {}\n>> zebra7\n>> ```\n",
+		"- password:\n  ```\n  abc1\n  zebra7\n```\n", "- password:\n  ```\n  a\n      ```\n  zebra7\n  ```\n", "- first:\n  ```\n  ls\n  ```\n- password:\n  ```\n  abc1\n  zebra7\n  ```\n",
+		"password:\n```\n\n| user | login |\n|---|---|\n| sam | zebra7 |\n",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
 		"curl -d 'a;b' -u sam:zebra7 https://x.example", `curl -d "a&b" --user=sam:zebra7 https://x.example`, `["curl", "-u", "sam:zebra7"]`,
@@ -232,6 +262,8 @@ func TestRedactKeepsWhatComesAfter(t *testing.T) {
 		"curl https://x.example -u \"sam:abc1\ndef2\"":                                                         "curl https://x.example -u \"sam:[redacted]\n[redacted]\"",
 		"curl https://x.example && docker run -u 1000:1000 soup":                                               "curl https://x.example && docker run -u 1000:1000 soup",
 		`{"password": {"type": "string", "default": "abc1"}}`:                                                  `{"password": {[redacted]}}`,
+		"login:\n```\nbuild42 --token abcdef\n```\n":                                                           "login:\n```\nbuild42 --token [redacted]\n```\n",
+		"login:\n```\nbuild42 --password='a b'\n```\n":                                                         "login:\n```\nbuild42 --password='[redacted]'\n```\n",
 		"password:\r\nswordfish\r\nx":                                                                          "password:\r\n[redacted]\r\nx",
 	} {
 		if got := Redact(text); got != want {
@@ -273,9 +305,24 @@ func TestRedactKeepsTheRest(t *testing.T) {
 
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
+		"Copy this:\n```\nDB_USER=sam\nDB_PASSWORD=\n```\n\nThen start it.\n", "Copy this:\n```\nDB_PASSWORD=\n```\n\n" + strings.Repeat("Then start it.\n", 400) + "```\nmake test\n```\n",
+		"- ```sh\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n", "- Example:\n  ````md\n  ```\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n  ````\n", "- Steps:\n\n  ```sh\n  make test\n  ```\n\n  Then start it.\n", "- Copy this:\n  ```\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n",
+		"Steps:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "Login:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "DB_PASS:\n```\n$HOME\n```\n",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
 		if got := Redact(text); got != text {
+			t.Errorf("%q becomes %q", text, got)
+		}
+	}
+}
+
+// A quoted sample's closing ``` can go, but not what's written under it.
+func TestRedactKeepsWhatsUnderASample(t *testing.T) {
+	for _, text := range []string{
+		"> Copy this:\n> ```\n> DB_PASSWORD=\n> ```\n>\n> Then start it.\n",
+		"> ````md\n> ```\n> DB_PASSWORD=\n> ```\n> Then start it.\n> ````\n",
+	} {
+		if got := Redact(text); !strings.Contains(got, "\n> Then start it.\n") {
 			t.Errorf("%q becomes %q", text, got)
 		}
 	}
@@ -287,12 +334,105 @@ func TestRedactTakesALongOneWhole(t *testing.T) {
 		for off := 0; off < 24; off += cutStep {
 			pad := strings.Repeat("p", off)
 			for name, text := range map[string]string{
-				"yaml":     "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
-				"fence":    "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
-				"one line": "password=" + pad + strings.Repeat("zebra7.", size/7),
+				"yaml":  "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
+				"fence": "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				// What it starts with says nothing of the rest.
+				"fence, an empty line first": "password:\n```\n\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"fence, more empty lines":    "password:\r\n```\r\n\r\n \r\n" + pad + "x\r\n" + strings.Repeat("a zebra7\r\n", size/10) + "```\r\n",
+				"fence, a variable first":    "DB_PASS:\n```\n$HOME\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"fence, in a list":           "- password:\n  ```\n\n  " + pad + "x\n" + strings.Repeat("  a zebra7\n", size/11) + "  ```\n",
+				"fence, in a quote":          "> password:\n> ```\n> " + pad + "x\n" + strings.Repeat("> a zebra7\n", size/11) + "> ```\n",
+				"one line":                   "password=" + pad + strings.Repeat("zebra7.", size/7),
 			} {
 				if got := Redact(text); strings.Contains(got, "zebra7") {
 					t.Fatalf("%s of %d, %d further on: %d left", name, size, off, strings.Count(got, "zebra7"))
+				}
+			}
+		}
+	}
+}
+
+// What doesn't show changes nothing about what's a secret, all of the text or its start.
+func TestRedactSeesPastWhatIsHidden(t *testing.T) {
+	const key = "swordfish77lantern"
+	for _, at := range []string{"pass\u200cword: " + key, "password\u200b: " + key, "password: sword\u200cfish77lantern",
+		"password: sword\x1b[1mfish77lantern"} {
+		for _, got := range []string{Redact(at), RedactStart(at+strings.Repeat("\nzebra maple", 2000), 100)} {
+			seen := unseen.Out(got)
+			if strings.Contains(seen, "lantern") || strings.Contains(seen, "fish77") || !strings.Contains(seen, redacted) {
+				t.Errorf("%+q left %.80q", at, got)
+			}
+		}
+	}
+	// Hidden only as it's written, and its words are further on too.
+	line, _, _ := strings.Cut(Redact("x\u200bpwd: correct horse\npassword: zebra7\nhe is correct\nthe horse ran\n"), "\n")
+	if strings.Contains(line, "correct") || strings.Contains(line, "horse") {
+		t.Errorf("one whose words are further on left %+q", line)
+	}
+	// Only its own line changes, though its words are common ones.
+	if got, want := Redact("\u200bnotes\npassword: the red kettle\nthe tests pass\nthe build is done\n"), "\nthe tests pass\nthe build is done\n"; !strings.HasSuffix(got, want) || strings.Contains(got, "kettle") {
+		t.Errorf("a password of common words left %+q", got)
+	}
+	// Each way of looking hides another copy of one.
+	if got := Redact("x\u200bghp_abc1\npass\u200bword: xghp_abc1\n"); strings.Contains(unseen.Out(got), "ghp_abc1") {
+		t.Errorf("a key that's there twice left %+q", got)
+	}
+	// A code that lost its start with a password shows words that weren't seen, and what
+	// was put in place of one key makes a word that's further on too.
+	for text, gone := range map[string]string{
+		"x\u200bpwd: horse\ntoken=zebra7\x1b]0;z horse\n":                                "horse",
+		"ghp_zebra1-x\u200bghp_maple2\npa\u200bssword: ghp_zebra1-xghp_maple2\n":         "maple2",
+		"ghp_zebra1-x\u200bghp_maple2 pa\u200bssword: ghp_zebra1-xghp_maple2\n":          "maple2",
+		"Authorization: x\u2028y\npa\u200bssword: horse\ntoken=zebra7\x1b]0;z \u2028w\n": "horse",
+		"pa\u200bssword: horse\ntoken=\x1b]0;zebra7 horse\n":                             "horse",
+		"password: https://example.com/maple\n\x011\x02":                                 "maple",
+		// Only one of the two finds the private key, so their lines aren't the same ones.
+		"-----BEG\u200bIN PRIVATE KEY-----\nzebra\nmaple\n-----END PRIVATE KEY-----\nx\u200bpwd: horse\n": "horse",
+	} {
+		if got := Redact(text); strings.Contains(unseen.Out(got), gone) {
+			t.Errorf("%+q left %+q", text, got)
+		}
+	}
+	// A private key becomes one line, and what's round it stays where both ways agree.
+	pem := "-----BEGIN PRIVATE KEY-----\nzebra\nmaple\n-----END PRIVATE KEY-----"
+	if got := Redact("\u200bnotes\n" + pem + "\nthe end\n"); strings.Contains(got, "zebra") || !strings.HasSuffix(got, "\nthe end\n") {
+		t.Errorf("a private key left %+q", got)
+	}
+	for _, s := range []string{"\x011\x02 https://example.com/a", "https://example.com/\x011\x02 \x012\x02", "https://example.com/\x019\x02"} {
+		if got := Redact(s); got != s {
+			t.Errorf("%+q, which has a link's place in it, became %+q", s, got)
+		}
+	}
+	if s := "a\u200bb"; Redact(s) != s {
+		t.Error("a text with no secret in it changed")
+	}
+	// Whatever goes from a text goes from it with something hidden put anywhere in
+	// it, and so does what goes from that as it's written.
+	all, random := tries(t, 2000)
+	text := maker(random)
+	for i := range all {
+		plain := strings.ReplaceAll(text(), "\x01", "")
+		if i%4 == 0 {
+			plain = []string{"password:\n```\n", "- password:\n  ```\n  ", "> password:\n> ```\n> "}[random.IntN(3)] + "x\nQWa1 lantern\n```\n" + plain
+		}
+		runes := []rune(plain)
+		at := random.IntN(len(runes) + 1)
+		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060", "\x1b[1m", "\x1b]0;", "\u00a0", "\u2028", "\r", "\xff"}[random.IntN(9)] + string(runes[at:])
+		got, less := unseen.Seen(Redact(hidden)), []string{unseen.Seen(redactAsIs(hidden))}
+		if unseen.Seen(hidden) == plain { // it isn't where one belongs, or a space
+			less = append(less, Redact(plain))
+		}
+		for _, half := range []string{"QWa1", "QWb2", "QWc3", "lantern", "maple"} {
+			for _, less := range less {
+				if strings.Contains(unseen.Seen(hidden), half) && !strings.Contains(less, half) && strings.Contains(got, half) {
+					t.Fatalf("%+q\nleaves %q\nnot    %q", hidden, got, less)
+				}
+				// And from its own line, though it's on others.
+				was, now, then := strings.Split(unseen.Seen(hidden), "\n"), strings.Split(got, "\n"), strings.Split(less, "\n")
+				for i := range was {
+					if len(now) == len(was) && len(then) == len(was) && strings.Contains(was[i], half) && !strings.Contains(then[i], half) && strings.Contains(now[i], half) {
+						t.Fatalf("%+q\nline %d leaves %q\nnot    %q", hidden, i+1, now[i], then[i])
+					}
 				}
 			}
 		}
