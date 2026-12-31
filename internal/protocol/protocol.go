@@ -557,6 +557,10 @@ const (
 	ActUndoEsc  = "esc"
 )
 
+// ActMayGo is the Act that does nothing: it asks whether the window may be taken
+// to another tab now, or its user is in the middle of something.
+const ActMayGo = "may-go"
+
 // Act is an action a window is asked for, or the window's answer.
 type Act struct {
 	// Name is the action's (internal/acts) and By the session that asked, as
@@ -582,6 +586,10 @@ type Act struct {
 	// typed or a question up, which only matters while a program has the keys.
 	// In an answer that's Busy it's why.
 	Unsent bool `json:"unsent,omitempty"`
+
+	// From is the tab that asks to go somewhere: a float it's in itself is no
+	// reason to wait.
+	From string `json:"from,omitempty"`
 }
 
 // SideInfo names a tab's side view. Rev goes up each time the view is set.

@@ -984,7 +984,7 @@ func (s *Server) registerTabCalls() {
 		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
 	s.calls["notification-clicked"] = s.notificationClicked
-	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["goto"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
 		}
@@ -993,6 +993,13 @@ func (s *Server) registerTabCalls() {
 		}
 		if s.tabs.Get(a.ID) == nil {
 			return nil, fmt.Errorf("no tab has the id %s", a.ID)
+		}
+		// In a page of a plugin's it's the user's own key that asks.
+		from, _ := s.tabs.listedRecord(caller)
+		if page := from.PluginsOwn() && !holdsAgent(from); !page && s.whoseDoing(caller, pid) != "" {
+			if err := s.mayGo(caller, a.ID); err != nil {
+				return nil, err
+			}
 		}
 		w := s.lastUsed()
 		if err := s.goTo(a.ID); err != nil {

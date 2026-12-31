@@ -27,11 +27,17 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	}
 	a, answer, cmd := *msg.Act, protocol.Act{Busy: true}, tea.Cmd(nil)
 	known, _ := acts.Find(a.Name)
+	if a.Name == protocol.ActMayGo {
+		known.Goes = true
+	}
 	if m.actOpen(a) {
 		answer = protocol.Act{Said: actThere}
 	} else if known.Goes && a.Unsent && m.programKeys() != "" {
 		answer.Unsent = true // the rest of it would go wherever this went
-	} else if !m.busyFor(known) {
+	} else if m.busyFor(known, a.From) {
+	} else if a.Name == protocol.ActMayGo {
+		answer, known.Goes = protocol.Act{Said: "yes"}, false // the bar has nothing to say yet
+	} else {
 		answer, cmd = m.act(a, known.Goes)
 	}
 	answer.Name = a.Name
@@ -65,8 +71,9 @@ func (m *Model) actOpen(a protocol.Act) bool {
 // busyFor reports whether a has to wait. One that goes somewhere takes the
 // keys, so it waits for anything Ash is doing, and while a plugin's strip
 // or float has them, as an answer may be half written there. One that stays waits only for
-// what it would change under them.
-func (m *Model) busyFor(a acts.Act) bool {
+// what it would change under them. from is the tab that asks: in a plugin's float
+// it was asked there.
+func (m *Model) busyFor(a acts.Act, from string) bool {
 	if m.typing() {
 		return true
 	}
@@ -74,7 +81,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return m.mode == modeCopy || m.mode == modeGrab || m.mode == modeCard || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.placeShowing() || m.dockKeys() || m.pluginUp() != "" || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.placeShowing() || m.dockKeys() || m.pluginUp() != "" && (from == "" || m.termID() != from) || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {

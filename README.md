@@ -1296,7 +1296,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |
 | `inout tab reopen [<n or id>]` | Reopens one: the last, or the one with that number or id |
-| `inout goto <id>` | Takes the window you last typed in to that tab |
+| `inout goto <id>` | Takes the window you last typed in to that tab. An agent's waits for what you're typing, as `inout act` does |
 | `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act resize-pane 4 --side wider`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. One that takes you somewhere waits while you're typing, and for a line you've left half typed or a question that's up where your keys are, so that the rest doesn't go to another session. After six seconds it gives up and tells the agent why. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (under `.nvim/fterm/notes/` in the repo), making it if needed |
@@ -1326,7 +1326,7 @@ Which tabs a session may touch:
 | `notifications_list` | anyone | Reads your notifications |
 | `agents_list` | anyone | The agents a session can be started on, with their models |
 | `pins` | anyone; harness and main agents for any tab | Lists, adds, opens, removes and restores a tab's pins |
-| `goto_tab` | anyone | Takes your window to a tab, when you ask |
+| `goto_tab` | anyone | Takes your window to a tab, when you ask, once you aren't in the middle of typing |
 | `run_action` | anyone | Runs one of InOut's own actions, or a plugin's command, by name, when you ask, as `inout act` does |
 | `notes_path` | anyone | The path of its tab's notes file |
 | `start_session` | anyone | Starts a session in a role under the caller, on Claude or another agent, in its project, with a first prompt, key and title, in a folder or a new git worktree |

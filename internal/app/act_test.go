@@ -189,6 +189,19 @@ func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
 	}
 }
 
+// Asked whether it may be taken somewhere, the window only answers.
+func TestMayGoOnlyAnswers(t *testing.T) {
+	h := stepWindow(t, "a1")
+	was := h.m.notice
+	if got := h.done(protocol.Act{Name: protocol.ActMayGo}); got.Undo != "" || h.m.focused != "a1" || h.m.notice != was {
+		t.Errorf("%+v, on %s, the bar says %q", got, h.m.focused, h.m.notice)
+	}
+	h.press("l", "s")
+	if got := h.acts(protocol.Act{Name: protocol.ActMayGo}); !got.Busy {
+		t.Errorf("while typing: %+v", got)
+	}
+}
+
 func TestNowhereToGoBackToIsSaid(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs[:1])
 	if got := h.acts(protocol.Act{Name: "previous-session"}); got.Why != "No previous session" {

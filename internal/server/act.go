@@ -427,6 +427,10 @@ func (s *Server) actHistory(from store.TabRecord, pid int) string {
 func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, error) {
 	until := time.Now().Add(actBusyWait)
 	known, _ := acts.Find(ask.Name)
+	goes := known.Goes || ask.Name == protocol.ActMayGo
+	if goes {
+		ask.From = caller
+	}
 	for {
 		w := s.lastUsed()
 		if w == nil {
@@ -439,7 +443,7 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 			return protocol.Act{}, errors.New("the user's window is from an older build of InOut: it can do this once it has been closed and opened again")
 		}
 		in := ""
-		if known.Goes {
+		if goes {
 			in = s.halfTypedIn(w, caller)
 		}
 		ask.Unsent = in != ""
@@ -468,6 +472,30 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 		}
 		time.Sleep(actRetry)
 	}
+}
+
+// mayGo waits, as an action that goes somewhere does, until the window can be
+// taken to tab id for the agent in tab caller, and is why it can't be. A window
+// that can't say is taken there, as it always was.
+func (s *Server) mayGo(caller, id string) error {
+	w := s.lastUsed()
+	if w == nil {
+		return nil // goTo says so
+	}
+	w.mu.Lock()
+	takes, on := w.takesActs, w.focused
+	w.mu.Unlock()
+	if !takes || on == id || on == s.lookTab(id) {
+		return nil
+	}
+	got, err := s.actInWindow(caller, protocol.Act{Name: protocol.ActMayGo})
+	switch {
+	case got.Why != "": // it's from a build that doesn't know the question
+		return nil
+	case errors.Is(err, errNoAnswer):
+		return errors.New("nothing was done: the window didn't answer")
+	}
+	return err
 }
 
 // halfTypedIn is the name of the tab that window w shows for its keys when

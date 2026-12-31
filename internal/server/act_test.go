@@ -179,6 +179,70 @@ func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
 	}
 }
 
+// An agent's goto waits as its other moves do. The user's own doesn't, nor one
+// to the tab the window is on, and an older window is still taken there.
+func TestAnAgentsGotoWaitsForAHalfTypedLine(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 50*time.Millisecond, 5*time.Millisecond
+	srv, ts, ids, _ := callServer(t, "one", "two", "agent", "user")
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
+	knows := true
+	w, asked := actWindow(t, srv, func(a protocol.Act) protocol.Act {
+		switch {
+		case !knows:
+			return protocol.Act{Why: "this window doesn't know the action " + a.Name}
+		case a.Unsent:
+			return protocol.Act{Busy: true, Unsent: true}
+		}
+		return protocol.Act{Said: "yes"}
+	})
+	on := func() string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.focused
+	}
+	goes := func(by, to string) string {
+		_, why := opCall(t, srv, "goto", ids[by], map[string]string{"id": ids[to]})
+		return why
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], true)
+	if why := goes("agent", "two"); !strings.Contains(why, "half typed") || on() != ids["one"] {
+		t.Errorf("with a line half typed: %q, on %s", why, on())
+	}
+	page := func(space string) {
+		ts.mu.Lock()
+		ts.tabs[ids["user"]].tab.Record.Space = space
+		ts.mu.Unlock()
+	}
+	page("fake.all")
+	if why := goes("user", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("a plugin's page: %q, on %s", why, on())
+	}
+	page("")
+	w.goTo(ids["one"])
+	asked()
+	if why := goes("agent", "one"); why != "" || len(asked()) != 0 {
+		t.Errorf("to the tab it's on: %q", why)
+	}
+	if why := goes("user", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("the user's own: %q, on %s", why, on())
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], false)
+	if why := goes("agent", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("once it's sent: %q, on %s", why, on())
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], true)
+	knows = false
+	if why := goes("agent", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("an older window: %q, on %s", why, on())
+	}
+}
+
 func TestActWaitsWhileAshIsTyping(t *testing.T) {
 	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
 	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond
