@@ -629,6 +629,6 @@ func TestStopHoldsUntilTheUserStartsIt(t *testing.T) {
 		t.Fatal("nobody was asked")
 	}
 	if !holds(main) || !holds(other) {
-		t.Error("one he started after an earlier stop isn't held by the next")
+		t.Error("one the user started after an earlier stop isn't held by the next")
 	}
 }

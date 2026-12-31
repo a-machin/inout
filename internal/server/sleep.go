@@ -191,7 +191,7 @@ func (s *Server) maySleep(t *Tab, now time.Time, after time.Duration) bool {
 }
 
 // sleepable reports whether t, as far as its record says, is a session that
-// has sat idle for at least after, with nothing waiting on Ash.
+// has sat idle for at least after, with nothing waiting on the user.
 func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	r, c := t.Record, t.Record.Claude
 	switch {
@@ -535,8 +535,8 @@ func (in *tabInput) untilStarted(s *Server, typed time.Time) bool {
 
 // watchWaking follows tab id, whose Claude has been started again, until it
 // is at its prompt, and then gives it the post that woke it. If Claude asks
-// how to resume first, the tab is flagged, as only Ash can answer that, and
-// so it is if its box doesn't come up. One with text in it is Ash's, and is
+// how to resume first, the tab is flagged, as only the user can answer that, and
+// so it is if its box doesn't come up. One with text in it is the user's, and is
 // waited for.
 func (s *Server) watchWaking(id string) {
 	wakeLimit, hookLimit := wakeLimit, hookLimit // a test may put them back while this goes on
@@ -552,7 +552,7 @@ func (s *Server) watchWaking(id string) {
 		for {
 			wait := 200 * time.Millisecond
 			if time.Since(began) > time.Minute {
-				wait = 2 * time.Second // it is waiting on Ash
+				wait = 2 * time.Second // it is waiting on the user
 			}
 			select {
 			case <-s.done:

@@ -291,7 +291,7 @@ type Model struct {
 	palette      *palette               // the command palette, while its float is open
 	cardAt       string                 // the tab whose stuck card the user stepped to
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
-	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
+	visited      []string               // the tabs the user was last in, newest first (splitkeys.go)
 	namesKeys    bool                   // the terminal names each key it sends (splitkeys.go)
 	filled       map[string]bool        // the panes that fill the session panel, one of a split at most (arrange.go)
 	help         *helpPage              // help, while its float is open
@@ -634,7 +634,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.enters, m.enterAt = m.enters+1, m.now()
 	}
 	if m.past = m.forPast(msg); m.past == pastOver {
-		return m, m.stopTick() // what it says goes once Ash pauses
+		return m, m.stopTick() // what it says goes once the user pauses
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
@@ -672,7 +672,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
 		cmd = tea.Batch(cmd, m.agentsTyped())
-		was = m.keysNow() // Ash's own keys moved them, not the server
+		was = m.keysNow() // the user's own keys moved them, not the server
 	}
 	m.syncTabTyped()
 	switch msg := msg.(type) {
