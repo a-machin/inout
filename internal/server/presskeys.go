@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -255,7 +254,7 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 	}
 	top := tm.ProgramPID()
 	list, err := programsUnder(top)
-	hides, unsure := agentIn(list, agents)
+	hides, unsure := agentAmong(list, agents)
 	if hides != "" {
 		return nil, fmt.Errorf("has %s running in it, where a key could answer something the user is asked", hides)
 	}
@@ -274,12 +273,13 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 	if !named {
 		return nil, fmt.Errorf("has a program in front that keys don't go to: they go to %s. Only ctrl+c can be pressed", keyProgramsSaid())
 	}
+	rows, at := rowsOf(tm)
 	switch waits, ok := waitsForLine(top); {
 	case !ok:
 		return nil, errUnknownWait
 	case waits:
 		return nil, errWaitsLine
-	case !program.ownText && showsAsk(tm.SolidLines()):
+	case program.ownText && editorAsks(rows, at), !program.ownText && showsAsk(rows, at):
 		return nil, errShowsAsk
 	}
 	return tm, nil
@@ -297,33 +297,6 @@ func shellInFront(tab *Tab) bool {
 	return len(front) > 0 && hasShell(append([]string{strings.TrimPrefix(front[0], "-")}, front[1:]...))
 }
 
-// asksHere is a line that ends in a question or asks for something secret, and
-// choosesHere one that starts as a question or a choice does.
-var (
-	asksHere    = regexp.MustCompile(`(?i)(\?|[\[(](y|n|[a-z]+(/[a-z]+)+)[\])]|\b(password|passphrase|passcode|pin|code|token|secret)\b[^:]*:)[\s:>›❯]*$`)
-	choosesHere = regexp.MustCompile(`^[\s│]*(\?|[●○◉◯◻◼▸►»]) \s*\S`)
-)
-
-// askLines is how many of the last lines are looked at for a question: the answers can
-// be under it, with the cursor anywhere or hidden.
-const askLines = 8
-
-// showsAsk is whether lines, the screen of a program, has a question or a choice in it.
-func showsAsk(lines []string) bool {
-	left := askLines
-	for _, l := range slices.Backward(lines) {
-		if picked.MatchString(l) || choosesHere.MatchString(l) {
-			return true
-		}
-		if strings.TrimSpace(l) != "" && left > 0 {
-			if left--; asksHere.MatchString(l) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // otherAgents are agents that people start by hand with no file for them in InOut.
 var otherAgents = []string{"claude", "codex", "gemini", "aider", "opencode", "amp", "goose", "crush", "cursor-agent", "copilot", "qwen", "droid"}
 
@@ -337,10 +310,10 @@ var outOfSight = []string{
 // allPrograms is machine.Processes. A var so tests can stand in for it.
 var allPrograms = machine.Processes
 
-// agentIn names the first of list that is an agent, may have one out of sight or is
+// agentAmong names the first of list that is an agent, may have one out of sight or is
 // InOut. A window of InOut's asks the user things too. unsure is that there's one it
 // can't tell of, such as another user's.
-func agentIn(list []machine.Process, agents []string) (name string, unsure bool) {
+func agentAmong(list []machine.Process, agents []string) (name string, unsure bool) {
 	for _, p := range list {
 		args := processArgs(p.PID)
 		if name := agentNamed(p.FullName(), args, agents); name != "" {
@@ -353,11 +326,11 @@ func agentIn(list []machine.Process, agents []string) (name string, unsure bool)
 	return "", unsure
 }
 
-// onlyShell is whether nothing but its shell runs in tab, so there's nothing of the
-// user's for fg to bring back.
-func onlyShell(tab *Tab) bool {
+// nothingStopped is whether no program in tab is stopped, so there's none of the user's
+// for fg to bring back. A shell can have helpers of its own running all the time.
+func nothingStopped(tab *Tab) bool {
 	list, err := programsUnder(tab.Term.ProgramPID())
-	return err == nil && len(list) <= 1
+	return err == nil && !slices.ContainsFunc(list, func(p machine.Process) bool { return proc.Stopped(p.PID) })
 }
 
 // programsUnder is program top, those it has started and those that share its terminal.
@@ -387,7 +360,7 @@ func programsUnder(top int) (in []machine.Process, err error) {
 }
 
 // agentNamed is what the program with that name and arguments is called, when it's one
-// that agentIn looks for, "" when it isn't.
+// that agentAmong looks for, "" when it isn't.
 func agentNamed(name string, args, agents []string) string {
 	ran := []string{name}
 	if len(args) > 0 {

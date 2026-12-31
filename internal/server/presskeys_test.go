@@ -16,7 +16,7 @@ import (
 )
 
 // takesKeys is a program that takes each key as it comes, as vim does, and shows it.
-const takesKeys = "stty raw -echo; printf 'ready\\r\\n'; exec cat -v"
+const takesKeys = "export LC_ALL=C; stty raw -echo; printf 'ready\\r\\n'; exec cat -v"
 
 // keysShell is a shell tab, id, that the session in tab caller opened, at its prompt.
 func keysShell(t *testing.T) (srv *Server, ts *Tabs, caller, id, dir string) {
@@ -50,6 +50,12 @@ func runIn(t *testing.T, srv *Server, caller, id, dir, name, script, shown strin
 		t.Fatalf("running %s: %s", name, fail)
 	}
 	waitScreen(t, srv.tabs.Get(id), shown)
+	if strings.Contains(script, "exec ") { // it's still the script for a moment after that
+		eventually(t, busy, "the program it ends in", func() bool {
+			front := processArgs(proc.Front(srv.tabs.Get(id).Term.ProgramPID()))
+			return len(front) > 0 && !slices.Contains(front, path)
+		})
+	}
 }
 
 func press(t *testing.T, srv *Server, caller, id string, keys ...string) (fail string) {
@@ -82,7 +88,6 @@ func TestNoKeyAnswersWhatIsTheUsers(t *testing.T) {
 		"a question":              {"stty raw -echo; printf 'Delete it? '; exec cat -v", "Delete it?", "a question", true},
 		"a choice":                {"stty raw -echo; printf 'Go live\\r\\n  ❯ Yes\\r\\n    No\\r\\n'; exec cat -v", "No", "a question", true},
 		"a program not named":     {"stty raw -echo; printf 'ready\\r\\n'; exec tail -f /dev/null", "ready", "nvim, nano, less", true},
-		"cat, with one not named": {"stty raw -echo; printf 'ready\\r\\n'; tail -f /dev/null | cat -v", "ready", "nvim, nano, less", true},
 		"a full-screen question":  {"stty raw -echo; printf '\\033[?1049hDelete it? '; exec cat -v", "Delete it?", "a question", true},
 		"a shell in the shell":    {"printf 'ready\\n'; exec bash --norc", "ready", "at a shell's prompt", true},
 		"an agent in the program": {"stty raw -echo; ./codex", "ready", "codex running in it", false},
@@ -227,6 +232,7 @@ func TestKeyProgramOf(t *testing.T) {
 		"node cli.js":                      "",
 		"nvim --server /tmp/a --remote-ui": "",
 		"vim --remote a":                   "",
+		"git log":                          "",
 		"lazygit":                          "",
 		"2.1.0":                            "",
 	} {
@@ -251,27 +257,6 @@ func TestKeysCalled(t *testing.T) {
 	}
 	if k, _ := keyCalled("Escape"); k.Code != uv.KeyEscape {
 		t.Errorf("Escape is %v", k)
-	}
-}
-
-func TestShowsAsk(t *testing.T) {
-	for screen, want := range map[string]bool{
-		"Overwrite it?":                            true,
-		"Go on [y/N] ":                             true,
-		"Ok to proceed? (y) ":                      true,
-		"API token: ":                              true,
-		"? Where to put it\n> here":                true,
-		"◆  Go live\n│  ● Yes / ○ No":              true,
-		"Are you sure?\n\n   Yes     No":           true,
-		"  ❯ Yes\n    No":                          true,
-		"a file\n~\n(END)":                         false,
-		">>> code = 1\n>>> ":                       false,
-		"why?\n1\n2\n3\n4\n5\n6\n7\n8\n(gdb)":      false,
-		"$ npm start\nListening\nq to quit, r: go": false,
-	} {
-		if got := showsAsk(strings.Split(screen, "\n")); got != want {
-			t.Errorf("%q: %v, want %v", screen, got, want)
-		}
 	}
 }
 

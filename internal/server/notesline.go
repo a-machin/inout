@@ -115,6 +115,7 @@ func (s *Server) notesLine(caller string, raw json.RawMessage) (any, error) {
 		}
 		err := s.takesLine(id)
 		if err == nil {
+			s.tabs.userIn(id, true)
 			s.drafting(id, true) // before it's there, so nothing is sent after it
 			in.withTerm(s, func(tm *term.Term) { tm.Paste(text) })
 		}

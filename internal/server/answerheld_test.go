@@ -52,7 +52,7 @@ func TestASessionAnswersOnlyItsOwnProgram(t *testing.T) {
 	w := readingWindow(t, srv, caller)
 	pressed(w, id, protocol.Key{Code: 'n', Text: "n"}, enterKey)
 	waitScreen(t, ts.Get(id), "got n")
-	eventually(t, busy, "it to ask again", func() bool { return showsAsk(ts.Get(id).Term.SolidLines()) })
+	eventually(t, busy, "it to ask again", func() bool { return showsAsk(rowsOf(ts.Get(id).Term)) })
 	if fail := sendText(t, srv, caller, id, "y2"); !strings.Contains(fail, "theirs to answer") {
 		t.Errorf("once the user has answered there: %q", fail)
 	}
@@ -66,6 +66,34 @@ func TestASessionAnswersOnlyItsOwnProgram(t *testing.T) {
 	waitScreen(t, ts.Get(id), "got y3")
 	if screenHas(ts.Get(id), "got y2") {
 		t.Error("the refused answer was typed")
+	}
+}
+
+// Words the user has begun aren't sent with the session's enter.
+func TestTheUsersHalfTypedAnswerIsntSent(t *testing.T) {
+	srv, ts, caller, id, dir := keysShell(t)
+	runIn(t, srv, caller, id, dir, "installer", "printf 'ready\\nGo on? [y/N] '; read a; echo \"got $a\"", "[y/N]")
+	pressed(readingWindow(t, srv, caller), id, protocol.Key{Code: 'y', Text: "y"})
+	eventually(t, busy, "the user's key", func() bool { return ts.Get(id).Record.Draft })
+	if fail := sendText(t, srv, caller, id, "es"); !strings.Contains(fail, "typed and not sent") {
+		t.Errorf("it gave %q", fail)
+	}
+}
+
+// A shell's own question after a command of the user's is theirs, and what's sent at it
+// doesn't make what follows the session's.
+func TestAShellsOwnQuestionIsTheUsers(t *testing.T) {
+	srv, ts, caller, id, _ := keysShell(t)
+	if fail := sendText(t, srv, caller, id, "PS1='delete all 3 files [yn]? '; PROMPT=$PS1"); fail != "" {
+		t.Fatal(fail)
+	}
+	eventually(t, busy, "the question", func() bool { return shellQuestion(ts.Get(id).Term) })
+	ts.userIn(id, true)
+	if fail := sendText(t, srv, caller, id, "yarn build"); !strings.Contains(fail, "theirs to answer") {
+		t.Errorf("it gave %q", fail)
+	}
+	if !ts.Get(id).Record.UserIn {
+		t.Error("the tab counts as the session's again")
 	}
 }
 

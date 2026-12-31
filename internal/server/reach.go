@@ -124,6 +124,9 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		}
 		opened := openedBy(from, tab.Record)
 		why := typingHeld(tab, opened)
+		if _, unread := s.tabs.commandToRead(id); unread && opened && why == nil {
+			why = errToRead
+		}
 		if why == nil && opened {
 			why = answerHeld(tab)
 		}
@@ -139,7 +142,7 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		switch {
 		case !opened:
 			s.tabs.userIn(id, true) // what runs next isn't by the session that opened it
-		case (enter || runsALine(text)) && !(tab.Record.Draft && !tab.Record.DraftLeft) && tab.Record.UserIn && shellAtPrompt(tab.Record, tab.Term) && onlyShell(tab):
+		case (enter || runsALine(text)) && !(tab.Record.Draft && !tab.Record.DraftLeft) && tab.Record.UserIn && shellAtPrompt(tab.Record, tab.Term) && !shellQuestion(tab.Term) && nothingStopped(tab):
 			s.tabs.userIn(id, false) // what runs next is the session's own
 		}
 		return nil

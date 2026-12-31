@@ -15,7 +15,8 @@ type keyProgram struct {
 	// files is what its real file can be called, past any link, in small letters
 	// and with no version at the end.
 	files []string
-	// ownText is that a question on its screen is only something in a file.
+	// ownText is that a question on its screen is only something in a file, unless
+	// editorAsks.
 	ownText bool
 	// with is the only arguments it may have, for one that's a prompt without a
 	// script and runs anything at all with one. nil is any.
@@ -78,7 +79,7 @@ func keyProgramIn(top int, list []machine.Process) (found keyProgram, ok bool) {
 		if p.Group != front || !proc.Alive(p.PID) {
 			continue
 		}
-		file, args := p.FullName(), processArgs(p.PID)
+		file, args := p.File(), processArgs(p.PID)
 		if k, is := keyProgramOf(file, args); is {
 			if !ok || !k.ownText { // the more careful of two
 				found = k
@@ -95,12 +96,29 @@ func keyProgramIn(top int, list []machine.Process) (found keyProgram, ok bool) {
 	return found, ok
 }
 
-// innerTerminal is whether one of list has a terminal of its own, as under script or in
-// nvim's :terminal. What it waits for can't be told from the tab's.
+// innerTerminal is whether the program in front, or one it has started, has another
+// terminal than program top's, as under script or in nvim's :terminal. What that waits
+// for can't be told from top's. A shell's own helpers can have one too.
 func innerTerminal(top int, list []machine.Process) bool {
-	own := proc.Terminal(top)
+	own, front := proc.Terminal(top), proc.Front(top)
+	in := map[int]machine.Process{}
+	for _, p := range list {
+		in[p.PID] = p
+	}
+	inFront := func(p machine.Process) bool {
+		for range len(list) {
+			if p.Group == front {
+				return true
+			}
+			var ok bool
+			if p, ok = in[p.Parent]; !ok {
+				return false
+			}
+		}
+		return false
+	}
 	return slices.ContainsFunc(list, func(p machine.Process) bool {
 		its := proc.Terminal(p.PID)
-		return its != "" && its != own
+		return its != "" && its != own && inFront(p)
 	})
 }

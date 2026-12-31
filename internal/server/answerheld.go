@@ -2,10 +2,9 @@ package server
 
 import (
 	"errors"
-	"regexp"
-	"strings"
 
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 // Why text isn't typed at a program in a tab the session opened.
@@ -13,9 +12,6 @@ var (
 	errPasswordHere = errors.New("is asking for a password or something else secret, which only the user types")
 	errUsersAnswer  = errors.New("is asking something, and the user has typed there since you last ran a command in it, so it's theirs to answer. To answer it yourself, run the program in a new tab")
 )
-
-// secretHere is a line that asks for something secret and has nothing after it.
-var secretHere = regexp.MustCompile(`(?i)\b(password|passphrase|passcode|pin|code|token|secret)\b[^:]*:\s*$`)
 
 // answerHeld is why nothing may be typed in tab, which the session opened, now, nil when
 // it may. A session answers the yes or no of a program its own last command there
@@ -29,21 +25,27 @@ func answerHeld(tab *Tab) error {
 	if proc.HidesLine(top) {
 		return errPasswordHere
 	}
-	// A shell can ask as well, with read, and then waits for a line.
-	if waits, _ := waitsForLine(top); !waits && shellInFront(tab) {
+	if shellInFront(tab) {
+		if tab.Record.UserIn && shellQuestion(tab.Term) {
+			return errUsersAnswer
+		}
 		return nil
 	}
-	lines := tab.Term.SolidLines()
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.TrimSpace(lines[i]) != "" {
-			if secretHere.MatchString(lines[i]) {
-				return errPasswordHere
-			}
-			break
-		}
-	}
-	if tab.Record.UserIn && showsAsk(lines) {
+	rows, at := rowsOf(tab.Term)
+	switch {
+	case asksSecret(rows, at):
+		return errPasswordHere
+	case tab.Record.Draft && !tab.Record.DraftLeft:
+		return errHeldDraft // a y with no enter yet, say, which this one's would send
+	case tab.Record.UserIn && showsAsk(rows, at):
 		return errUsersAnswer
 	}
 	return nil
+}
+
+// shellQuestion is whether a shell in front asks something itself, as zsh does before
+// "rm *" and its read does. Only the cursor's row counts: above it is what ran before.
+func shellQuestion(tm *term.Term) bool {
+	rows, at := rowsOf(tm)
+	return at >= 0 && at < len(rows) && (asksHere.MatchString(rows[at]) || isSecret(rows[at]))
 }
