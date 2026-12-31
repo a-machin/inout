@@ -57,6 +57,8 @@ When a step goes up, whoever raised it, every open window says so in its bottom 
 
 These steps guard against mistakes and overreach, not against a program that sets out to deceive InOut. One that cuts itself off from its tab and connects as the user's own window is taken for the user, as everywhere else in InOut. A step it raised would still be said, also after a restart, as InOut keeps the last ones it knew. Four more gaps are left. A dev server the user started runs its folder's code, which an agent can have edited, and counts as its own tab. A command an agent typed into the user's own shell and left running in the background counts as the user's once they've typed there themselves. A session a plugin opens while it answers an agent's call says nothing of that agent, though no plugin does that yet. And a weekly run an agent asks for starts on its project's step, with a prompt InOut writes. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
 
+`placed` says who put the tab there, the user too. A way of opening or moving a tab that doesn't say is `unknown` in the record and has no `placed` for a plugin, which then keeps the session to the easy ones or lower. So a way InOut has missed leaves a session asking too much, not deciding too much, and the slider says why. Tabs from before this are marked once, as InOut first reads them, by what their record says of who opened them, with an `at` of 1 so that nothing already settled changes.
+
 ## Our calls
 
 - A change applies at once, with no save key, as the rest of Settings does.

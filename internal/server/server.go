@@ -410,6 +410,9 @@ func loadRecords() ([]store.TabRecord, error) {
 	if err == nil {
 		// An older InOut let a flag of nothing but quotes through.
 		for i := range records {
+			if records[i].Placed == nil {
+				records[i].Placed = placedBefore(records[i])
+			}
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}

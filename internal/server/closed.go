@@ -155,7 +155,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, OpenedFor: r.OpenedFor, WhenStuck: r.WhenStuck, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, LooseEnds: r.LooseEnds, Tour: r.Tour, ClosingAnswers: r.ClosingAnswers,
 		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
-		Worktree: r.Worktree, StartNote: r.StartNote,
+		Worktree: r.Worktree, StartNote: r.StartNote, Placed: r.Placed,
 	}
 }
 
@@ -454,7 +454,10 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where o
 	}
 	rec, _ := ts.restored(c.Record)
 	rec.ID, rec.Order = newID(), 0
-	rec.Reopened, rec.Placed = got.Was, placedBy(by)
+	rec.Reopened = got.Was
+	if !retry { // which nobody asked for, so it's still whoever's it was
+		rec.Placed = placedBy(by)
+	}
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -892,12 +895,41 @@ func tildePath(path, home string) string {
 	return path
 }
 
-// placedBy is agent tab by having opened a tab now, nil for the user.
+// placedBy is agent tab by having opened a tab now, or the user with "". A caller
+// that can't tell which leaves Placed nil instead (see addInFirst).
 func placedBy(by string) *store.Placed {
 	if by == "" {
-		return nil
+		return &store.Placed{How: store.PlacedUser, At: time.Now().UnixMilli()}
 	}
 	return &store.Placed{How: store.PlacedStarted, By: by, At: time.Now().UnixMilli()}
+}
+
+// placedAfter is p with a later At than was has, by which a plugin knows it's new.
+func placedAfter(was, p *store.Placed) *store.Placed {
+	if was != nil {
+		p.At = max(p.At, was.At+1)
+	}
+	return p
+}
+
+// placedBefore is who put r where it is, for one saved by an InOut that kept only
+// what agents did. Nobody has just done it, which its At says.
+func placedBefore(r store.TabRecord) *store.Placed {
+	p := &store.Placed{How: store.PlacedUser, At: store.PlacedBefore}
+	o := r.OpenedBy
+	switch {
+	case r.Server != "" && r.OpenedFor != "":
+		p.How = store.PlacedUnknown // as one is now
+	case r.OpenedFor != "":
+		p.How, p.By = store.PlacedStarted, r.OpenedFor
+	case o != nil && o.Plugin != "":
+		p.How, p.By = store.PlacedPlugin, o.Plugin
+	case o != nil && (r.ByAgent || o.Session != "" || o.Run != ""): // from before OpenedFor was kept
+		p.How, p.By = store.PlacedStarted, o.Tab
+	case r.ByAgent:
+		p.How = store.PlacedUnknown // an agent opened it, and which one wasn't kept
+	}
+	return p
 }
 
 // agentTab is the tab of the agent whose doing the call by process pid in r's tab

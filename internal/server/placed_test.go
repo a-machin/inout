@@ -1,0 +1,124 @@
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// placedAs is the placed that a plugin's record of tab id has.
+func placedAs(t *testing.T, srv *Server, id string) *store.Placed {
+	t.Helper()
+	tab := srv.tabs.Get(id)
+	if tab == nil {
+		t.Fatalf("no tab %s", id)
+	}
+	return srv.pluginRecord(tab.Record, 0, srv.tabs.List(), decisionsPlugin).Placed
+}
+
+// A tab says who put it where it is, and one opened in a way that doesn't say so
+// isn't taken for the user's.
+func TestATabSaysWhoPutItThere(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	dir := ts.Get(one).Record.Cwd
+	sleeps := []string{"sleep", "60"}
+	open := func(tab *Tab, err error) string {
+		t.Helper()
+		must(t, err)
+		return tab.Record.ID
+	}
+	for what, c := range map[string]struct{ id, how, by string }{
+		"from a window":          {open(ts.NewFromWindow(one, "command", dir, "", sleeps)), store.PlacedUser, ""},
+		"from a window, no tab":  {open(ts.Open("", Opening{Kind: "command", Cwd: dir, Argv: sleeps, Project: project, ByUser: true})), store.PlacedUser, ""},
+		"by a session":           {open(ts.Open(one, Opening{Kind: "command", Argv: sleeps})), store.PlacedStarted, one},
+		"by a plugin":            {open(ts.OpenFor("fake", "", Opening{Kind: "command", Cwd: dir, Argv: sleeps})), store.PlacedPlugin, "fake"},
+		"in a way that's missed": {open(ts.Open("", Opening{Kind: "command", Cwd: dir, Argv: sleeps, Project: project})), "", ""},
+	} {
+		p := placedAs(t, srv, c.id)
+		if c.how == "" {
+			if p != nil || ts.Get(c.id).Record.Placed == nil {
+				t.Errorf("%s: a plugin is told %+v, and the record has %+v", what, p, ts.Get(c.id).Record.Placed)
+			}
+			continue
+		}
+		if p == nil || p.How != c.how || p.By != c.by || p.At <= store.PlacedBefore {
+			t.Errorf("%s: placed is %+v, want %s by %q", what, p, c.how, c.by)
+		}
+	}
+}
+
+// Tabs from before it was kept are marked by what their record says, once, and one
+// nobody knew about stays that.
+func TestTabsFromBeforePlacedWasKept(t *testing.T) {
+	forumServer(t) // for its folders
+	was := &store.Placed{How: store.PlacedMoved, By: "a", At: 500}
+	for what, c := range map[string]struct {
+		r       store.TabRecord
+		how, by string
+		at      int64
+	}{
+		"the user's":                   {store.TabRecord{}, store.PlacedUser, "", 1},
+		"an agent's":                   {store.TabRecord{OpenedFor: "a", ByAgent: true}, store.PlacedStarted, "a", 1},
+		"an older agent's":             {store.TabRecord{OpenedBy: &store.Opener{Tab: "a", Session: "s"}}, store.PlacedStarted, "a", 1},
+		"an agent's, which isn't said": {store.TabRecord{ByAgent: true}, store.PlacedUnknown, "", 1},
+		"a plugin's":                   {store.TabRecord{OpenedBy: &store.Opener{Plugin: "fake"}}, store.PlacedPlugin, "fake", 1},
+		"an agent's dev server":        {store.TabRecord{OpenedFor: "a", Server: "web"}, store.PlacedUnknown, "", 1},
+		"one that has it":              {store.TabRecord{OpenedFor: "b", Placed: was}, store.PlacedMoved, "a", 500},
+		"one nobody knew about":        {store.TabRecord{Placed: &store.Placed{How: store.PlacedUnknown, At: 700}}, store.PlacedUnknown, "", 700},
+	} {
+		c.r.ID, c.r.Kind = "x", "shell"
+		data, err := json.Marshal([]store.TabRecord{c.r})
+		must(t, err)
+		must(t, os.WriteFile(paths.Tabs(), data, 0o600))
+		got, err := loadRecords()
+		must(t, err)
+		if len(got) != 1 || got[0].Placed == nil || got[0].Placed.How != c.how || got[0].Placed.By != c.by || got[0].Placed.At != c.at {
+			t.Errorf("%s: %+v, want %s by %q at %d", what, got, c.how, c.by, c.at)
+		}
+	}
+}
+
+// Nobody asked for a tab that InOut tries again, so it's still whoever's it was.
+func TestATabTriedAgainIsWhoseItWas(t *testing.T) {
+	_, ts, dir := forumServer(t)
+	was := &store.Placed{How: store.PlacedStarted, By: "main-agent", At: 500}
+	for _, c := range []struct {
+		placed *store.Placed
+		how    string
+	}{{was, store.PlacedStarted}, {nil, store.PlacedUnknown}} {
+		ts.closedTabs.push(closedTab{Record: closedRecord(store.TabRecord{ID: "was", Name: "zsh", Kind: "shell", Cwd: dir, Placed: c.placed}), At: time.Now().Unix()})
+		got, err := ts.reopen("was", 0, "", true, whereItWas, "")
+		must(t, err)
+		if p := got.Tab.Record.Placed; p == nil || p.How != c.how || c.placed != nil && *p != *was {
+			t.Errorf("with %+v it's placed %+v", c.placed, p)
+		}
+	}
+}
+
+// A Claude the user types in a shell is theirs whoever opened that, unless an agent
+// moved it, and nothing changes in one that's theirs already.
+func TestAClaudeTheUserTypesIsTheirs(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	for _, how := range []string{store.PlacedPlugin, store.PlacedUnknown, store.PlacedUser, store.PlacedMoved} {
+		id := usersShellIn(t, srv, one, project)
+		was := store.Placed{How: how, At: time.Now().Add(time.Hour).UnixMilli()}
+		ts.update(id, func(r *store.TabRecord) bool { r.Placed = &was; return true })
+		ts.Hook(id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "s1"})
+		p := ts.Get(id).Record.Placed
+		switch how {
+		case store.PlacedPlugin, store.PlacedUnknown:
+			if !p.ByUser() || p.At <= was.At {
+				t.Errorf("in one that was %s it's placed %+v", how, p)
+			}
+		default:
+			if p == nil || *p != was {
+				t.Errorf("in one that was %s it's placed %+v, want no change", how, p)
+			}
+		}
+	}
+}

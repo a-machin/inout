@@ -1640,7 +1640,8 @@ const (
 
 // Decides is the step of each project and tab that has its own, and of all the
 // others. Kept is the tabs whose own step came from an agent having moved
-// ("moved") or started ("started") them, and not from the user.
+// ("moved") or started ("started") them, or nobody knowing who did ("unknown"), and
+// not from the user.
 type Decides struct {
 	Projects map[string]int    `json:"projects,omitempty"`
 	Tabs     map[string]int    `json:"tabs,omitempty"`

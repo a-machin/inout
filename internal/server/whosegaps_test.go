@@ -60,7 +60,7 @@ func TestTheUsersClaudeWhereAnAgentsWas(t *testing.T) {
 		t.Errorf("one started by what that left running is placed %+v", p)
 	}
 	ts.sent(id, false)
-	if p := run("s3"); p != nil {
+	if p := run("s3"); !p.ByUser() {
 		t.Errorf("the user's own is placed %+v", p)
 	}
 }

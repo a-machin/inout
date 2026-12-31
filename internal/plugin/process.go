@@ -64,6 +64,9 @@ type InitParams struct {
 	Theme         map[string]string `json:"theme"`
 	// Asks are the requests a plugin can say it answers..
 	Asks []string `json:"asks"`
+	// Placed is that a tab record always says who put the tab where it is, so
+	// one with none is one InOut doesn't know of. Start sets it.
+	Placed bool `json:"placed"`
 }
 
 // InitResult is a plugin's answer to initialize.
@@ -283,6 +286,7 @@ func (p *Process) gate(h Handlers) Handlers {
 
 func (p *Process) initialize(l Launch) (InitResult, error) {
 	params := l.Init
+	params.Placed = true
 	if params.API == 0 {
 		params.API = APILevel
 	}

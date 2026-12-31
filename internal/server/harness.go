@@ -68,6 +68,7 @@ func (s *Server) ensureHarnessLocked() string {
 		log.Printf("server: couldn't open the harness: %v", err)
 		return ""
 	}
+	rec.Placed = placedBy("") // as the user's settings have it
 	tab, err := s.tabs.add(rec, "", false)
 	if err != nil {
 		log.Printf("server: couldn't open the harness: %v", err)

@@ -560,7 +560,7 @@ func entersOwn(t *Tab) bool {
 	if !hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) {
 		return true
 	}
-	if t.Record.Claude == nil && t.Record.SentBy == t.Record.ID && t.Record.Placed == nil {
+	if t.Record.Claude == nil && t.Record.SentBy == t.Record.ID && t.Record.Placed.ByUser() {
 		// A Claude's that has ended, so whatever is in front (tmux, say) isn't it. After
 		// one an agent started, it can be the rest of that agent's line.
 		return true

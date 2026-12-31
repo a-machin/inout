@@ -1638,7 +1638,7 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (dev
 		name += " " + cmp.Or(run.Branch, filepath.Base(root))
 	}
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.key), Cwd: seen.dir,
-		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command()), PlacedBy: a.agent})
+		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command()), PlacedBy: a.agent, ByUser: a.user})
 	if err != nil {
 		return devReply{}, fmt.Errorf("%s couldn't be started: %w", a.Name, err)
 	}

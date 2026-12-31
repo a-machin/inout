@@ -63,6 +63,8 @@ func (m *Model) decidesFor(t protocol.TabInfo) (step int, from string, ok bool) 
 			return n, "kept from before it was moved", true
 		case "started":
 			return n, "from the session that started it", true
+		case "unknown":
+			return n, "InOut can't tell who put it here", true
 		}
 		return n, "its own", true
 	}

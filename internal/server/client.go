@@ -1287,7 +1287,7 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 	if cwd == "" {
 		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
 	}
-	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
+	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID, ByUser: true}
 	if m.Agent != "" {
 		choice, err := c.srv.startListed(m.Agent, p.ID)
 		if err != nil {

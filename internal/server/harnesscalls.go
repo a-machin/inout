@@ -824,7 +824,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		cwd = paths.ProjectDir(p.ID)
 	}
 	tab, err := s.openSession(opener, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
-		Project: p.ID, Root: true, PlacedBy: a.by})
+		Project: p.ID, Root: true, PlacedBy: a.by, ByUser: opener == ""})
 	if err != nil {
 		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
 	}
@@ -874,7 +874,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if name == "" {
 		name = p.Name
 	}
-	o := Opening{Cwd: a.Cwd, Prompt: a.Prompt, Title: name, PlacedBy: a.by}
+	o := Opening{Cwd: a.Cwd, Prompt: a.Prompt, Title: name, PlacedBy: a.by, ByUser: opener == ""}
 	if o.Cwd == "" {
 		o.Cwd = paths.ProjectDir(p.ID)
 	}

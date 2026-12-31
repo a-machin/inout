@@ -275,7 +275,7 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	if err != nil {
 		return improve.Session{}, err
 	}
-	tab, err := s.openSession("", role, Opening{Cwd: o.Cwd, Prompt: o.Prompt, Key: o.Key, Title: o.Title, Project: p.ID, Root: true})
+	tab, err := s.openSession("", role, Opening{Cwd: o.Cwd, Prompt: o.Prompt, Key: o.Key, Title: o.Title, Project: p.ID, Root: true, ByUser: true})
 	if err != nil {
 		return improve.Session{}, err
 	}
