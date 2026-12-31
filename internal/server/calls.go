@@ -432,7 +432,7 @@ func (s *Server) registerMCPCalls() {
 		if err := s.noDevCopyTyped(caller, pid, a.ID, a.Text, a.Enter); err != nil {
 			return nil, err
 		}
-		noEnter, err := s.sendFor(caller, a.ID, a.Text, a.Enter)
+		noEnter, err := s.sendFor(caller, s.whoseDoing(caller, pid), a.ID, a.Text, a.Enter)
 		if err != nil {
 			return nil, err
 		}

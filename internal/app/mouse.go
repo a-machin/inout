@@ -177,6 +177,8 @@ func (m *Model) popupMode() bool {
 // picks it, as its key would. handled is false when the click is for a
 // float, the bottom bar or a block.
 func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
+	m.clicking = true
+	defer func() { m.clicking = false }()
 	switch m.mode {
 	case modeOffer:
 		box := m.offerBox()

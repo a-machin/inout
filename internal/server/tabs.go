@@ -173,6 +173,8 @@ type entry struct {
 	contextAt      time.Time             // when the transcript was last read for the context figure
 	readingContext bool                  // a read of it is going
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
+	answersUser    bool                  // it has yet to reply to a message of the user's (see usersTurn)
+	owesUser       bool                  // it has replied, with something left running for that message
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
 	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
@@ -539,7 +541,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if place == nil {
 		rec.ProjectID = o.Project
 		if o.PlacedBy != "" {
-			rec.Placed = placedBy(o.PlacedBy)
+			if rec.OpenedFor = o.PlacedBy; o.Server == "" {
+				rec.Placed = placedBy(o.PlacedBy)
+			}
 		}
 		return ts.addFirst(rec, first, "", false)
 	}
@@ -556,7 +560,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	}
 	// A Claude tab counts before its first hook too, and without any set up.
 	rec.ByAgent = holdsAgent(from.Record)
-	by := cmp.Or(o.PlacedBy, agentBehind(from))
+	by := cmp.Or(o.PlacedBy, ts.record.Now(agentBehind(from)))
 	if by == from.Record.ID {
 		by = place.Record.ID
 	}
@@ -583,10 +587,14 @@ func holdsAgent(r store.TabRecord) bool {
 func agentBehind(tab *Tab) string {
 	r := tab.Record
 	switch {
-	case holdsAgent(r):
+	case holdsAgent(r) && !r.FloatShell: // no plugin knows of one in a float's own shell
 		return r.ID
+	case r.Sent && r.SentBy != "":
+		return r.SentBy
 	case r.OpenedFor != "":
 		return r.OpenedFor
+	case r.OpenedBy != nil && r.OpenedBy.Plugin != "", holdsAgent(r):
+		return r.ID
 	case r.OpenedBy != nil && (r.ByAgent || r.OpenedBy.Session != "" || r.OpenedBy.Run != ""): // from before OpenedFor was kept
 		return r.OpenedBy.Tab
 	case r.ByAgent || r.Sent || r.Server != "" || r.PluginsOwn() || otherAgent(tab):
@@ -664,7 +672,21 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec.Group = o.Group
 	rec.First = o.First
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
+	if o.Resume != "" {
+		rec.Reopened = ts.lastWith(o.Resume)
+	}
 	return ts.add(rec, after, false)
+}
+
+// lastWith is the tab that last had Claude session, "" for none InOut knows of. The
+// one that resumes it carries on what was kept for that one.
+func (ts *Tabs) lastWith(session string) string {
+	for _, e := range ts.record.Conversations() {
+		if e.Record.Conversation() == session {
+			return e.Record.ID
+		}
+	}
+	return ""
 }
 
 // sessionRole is the role of a tab InOut knows of that runs or ran Claude
@@ -730,12 +752,12 @@ func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
-	return ts.newFloatShell(project, cwd, nil)
+	return ts.newFloatShell(project, cwd, nil, "")
 }
 
 // newFloatShell is NewFloatShell for one a session opens: by, nil when it's
-// Ash, may type in it and close it.
-func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, error) {
+// Ash, may type in it and close it, and it's agent's doing.
+func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener, agent string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -743,7 +765,7 @@ func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, erro
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true, OpenedBy: by}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by, OpenedFor: agent}, "", false)
 	if err != nil {
 		return nil, err
 	}

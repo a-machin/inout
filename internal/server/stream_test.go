@@ -440,8 +440,8 @@ func TestAStreamThatWasGivenUpOnReplacesNothing(t *testing.T) {
 	}
 }
 
-// A Claude inside tmux is asked about, as for a call, and has its deliveries once
-// there's a yes.
+// A Claude inside tmux isn't asked about for its deliveries alone. It has them once
+// there's a yes to something it wanted.
 func TestAStreamFromAProgramApart(t *testing.T) {
 	srv, ts, ids, _, win := askServer(t)
 	id := ids["agent"]
@@ -451,8 +451,11 @@ func TestAStreamFromAProgramApart(t *testing.T) {
 	callsFrom(t, aProgramApart(t))
 	deliver(t, srv, id, "d1", "waits", "s1", true)
 	st := openStream(t, id, "s1")
-	if got := <-st.lines; !strings.Contains(got, "has asked the user") {
-		t.Fatalf("told %q", got)
+	if got := <-st.lines; !strings.Contains(got, "InOut can't tell") || questionsUp(srv) != 0 {
+		t.Fatalf("told %q, with %d questions", got, questionsUp(srv))
+	}
+	if srv.placeCaller(peerPID(nil), id, "whoami") == nil {
+		t.Fatal("taken with no yes")
 	}
 	answerApart(t, win, "y")
 	eventually(t, busy, "a stream after the yes", func() bool {

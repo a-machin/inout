@@ -49,6 +49,9 @@ const (
 	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
+	// StopMoments has the window say no more today that it's a good moment to
+	// get up. It's in the palette and on that line, with no key.
+	StopMoments Action = "stop-good-moments"
 	// GroupByStage lists a project's sessions under how far their work has
 	// got, or by parent again. It's in the palette, with no key.
 	GroupByStage Action = "group-by-stage"
@@ -322,6 +325,7 @@ var labels = map[Action]string{
 	CarryOn:          "Carry on stopped sessions",
 	FocusProject:     "Focus on this project, hide others",
 	LeaveFocus:       "Leave focus mode, show every project",
+	StopMoments:      "Stop saying when to get up today",
 	GroupByStage:     "Group sessions by stage",
 	CarryOnAt:        "Carry on stopped sessions later",
 	FinishUp:         "Have all sessions finish up and stop",
@@ -496,7 +500,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.

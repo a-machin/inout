@@ -53,7 +53,7 @@ var (
 		"tokenUse", "askClosingQuestions", "whenStuck"}
 	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
 		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
-		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice",
+		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice", "goodMoments",
 		"model", "reopenTabs", "scrollback", "sleepAfterHours", "archiveAfterHours", "harness.freshAfterMinutes", "contextWindows",
 		"improvements.day", "improvements.time"}
 	// Nothing in a project's own settings asks, so a new one has to be fit for that.

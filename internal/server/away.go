@@ -140,6 +140,16 @@ func (a *awayState) usedLocked(at int64) (back bool) {
 	return back
 }
 
+// lastUsed is when a window was last used, zero when that isn't known.
+func (a *awayState) lastUsed() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.now.Last == 0 {
+		return time.Time{}
+	}
+	return time.Unix(a.now.Last, 0)
+}
+
 // offer is the time away no window has shown yet, one that's still going on at
 // at included, nil for none.
 func (a *awayState) offer(at int64) *protocol.Away {
@@ -528,6 +538,7 @@ type awayDecision struct {
 	Answer    struct {
 		Option     int    `json:"option"`
 		Text       string `json:"text"`
+		Says       string `json:"says"` // the text in a few words, when it's long
 		AnsweredAt string `json:"answeredAt"`
 	} `json:"answer"`
 	Options []struct {
@@ -595,7 +606,9 @@ func readDecision(file string) away.Decision {
 	if n := f.Answer.Option; n > 0 && n <= len(f.Options) {
 		d.Answer = awayLine(f.Options[n-1].Label)
 	}
-	if t := awayLine(f.Answer.Text); t != "" {
+	if says := awayLine(f.Answer.Says); says != "" {
+		d.Answer = says // the text is a whole draft or list
+	} else if t := awayLine(f.Answer.Text); t != "" {
 		d.Answer = strings.TrimPrefix(d.Answer+". "+t, ". ")
 	}
 	return d

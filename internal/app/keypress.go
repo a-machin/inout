@@ -82,6 +82,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
+	if m.wordGoesOn(k) {
+		return nil
+	}
 	switch m.mode {
 	case modeCopy:
 		cmd := m.copyKey(msg)
@@ -579,6 +582,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusProject()
 	case keys.LeaveFocus:
 		m.leaveFocus()
+	case keys.StopMoments:
+		m.stopMoments()
 	case keys.GroupByStage:
 		m.groupByStage()
 	case keys.Decides:
@@ -716,6 +721,7 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	}
 	body = strings.Join(says, " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
+	m.askAbout(tab.ID)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A
@@ -751,6 +757,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
+	m.askAbout(tab.ID)
 }
 
 // reloadAll moves every tab, floating terminals included, onto the build
@@ -812,6 +819,14 @@ func (m *Model) ask(title, body, yesLabel, noLabel string, yes func() tea.Cmd) {
 	m.startEaseIn()
 }
 
+// askAbout is that the question just asked is about tab id, so g goes there,
+// unless it's on screen already.
+func (m *Model) askAbout(id string) {
+	if _, open := m.tabInfo(id); open && id != m.here() {
+		m.confirm.goes = id
+	}
+}
+
 // upperFirst is s with its first letter a capital.
 func upperFirst(s string) string {
 	_, n := utf8.DecodeRuneInString(s)
@@ -819,8 +834,8 @@ func upperFirst(s string) string {
 }
 
 // confirmKey is a key while a y/n question shows: dead for offerArm so a key
-// already being typed can't answer it, then y says yes, n and Esc say no and
-// anything else does nothing.
+// already being typed can't answer it, then y says yes, n and Esc say no, g goes to
+// the session it's about and anything else does nothing.
 func (m *Model) confirmKey(k string) tea.Cmd {
 	if m.confirm.asked != "" {
 		return m.askKey(k)
@@ -831,8 +846,16 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 	switch k {
 	case "y":
 		c := m.confirm
+		if c.yes == nil {
+			return nil
+		}
 		m.mode, m.confirm = modeTab, nil
 		return c.yes()
+	case "g":
+		if c := m.confirm; c.goes != "" {
+			m.mode, m.confirm = modeTab, nil
+			return m.goToWaitingTab(c.goes)
+		}
 	case "m":
 		if c := m.confirm; c.main != nil {
 			m.mode, m.confirm = modeTab, nil

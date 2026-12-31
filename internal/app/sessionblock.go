@@ -39,10 +39,11 @@ type keptFlag struct {
 	at   int64
 }
 
-// keepFlags keeps what a flag said as it goes out, which it does as A opens
-// its session: the Session block goes on saying it until they type there, or
-// its Claude works again, answered some other way, or a session clears the
-// flag as settled. old is the tabs before.
+// keepFlags keeps what a flag said when it goes out as the user opens its session,
+// with nothing left stuck: the Session block goes on saying it until they type
+// there, or its Claude works again, answered some other way, or a session clears
+// the flag as settled. One they had been to already goes out because it's settled
+// or dismissed. old is the tabs before.
 func (m *Model) keepFlags(old []protocol.TabInfo) {
 	kept := map[string]keptFlag{}
 	for _, t := range m.allTabs {
@@ -50,7 +51,7 @@ func (m *Model) keepFlags(old []protocol.TabInfo) {
 			continue // the tab says it itself
 		}
 		f := m.shell.flags[t.ID]
-		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
+		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" && !old[i].LookSeen {
 			f = keptFlag{old[i].Look, old[i].LookAt}
 		}
 		if t.LookCleared != 0 && t.LookCleared >= f.at {
@@ -458,6 +459,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
 		m.ask("Close "+sessionName(m.projects, t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
+		m.askAbout(tab)
 		return nil
 	}
 	back := m.FocusedBlock()

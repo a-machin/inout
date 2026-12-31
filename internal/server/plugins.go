@@ -474,7 +474,18 @@ func (s *Server) registerPluginCalls() {
 		if rec.InFloat() {
 			// Plugins know a float as its tab. With none, what the plugin
 			// answers or delivers later would have nowhere to go.
-			if call.Tab = s.standIn(rec); call.Tab == "" {
+			call.Tab = s.standIn(rec)
+		}
+		// An agent another one typed into a shell, which no plugin is told of, is the
+		// doing of that one, whose step it goes by.
+		started := !rec.FloatShell && rec.Placed != nil && rec.Placed.How == store.PlacedStarted
+		if by := s.whoseDoing(rec.ID, 0); by != "" && by != rec.ID && !started && (rec.FloatShell || !rec.InFloat()) {
+			if call.Tab = by; s.tabs.Get(by) == nil {
+				return nil, errors.New("the session that started this one has closed, so a plugin can't tell whose step to go by: ask from another session instead")
+			}
+		}
+		if rec.InFloat() {
+			if call.Tab == "" {
 				if rec.ProjectID == "" {
 					return nil, errors.New("the main harness isn't open, so a plugin's answer couldn't get back to you: ask from a session instead")
 				}

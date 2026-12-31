@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/devservers"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 var devFlags = []flagDoc{
@@ -48,8 +49,8 @@ var (
 
 const (
 	devCallWait = 30 * time.Second
-	// devAskWait is for a call the user may be asked about, for ten minutes.
-	devAskWait = 11 * time.Minute
+	// devAskWait is for a call the user may be asked about.
+	devAskWait = protocol.AskCallWait
 )
 
 // devArgs and devReply are what the dev calls are sent and answer, as the

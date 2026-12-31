@@ -391,12 +391,14 @@ func waitsOnA(c *claude.Session) bool {
 	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "" || c.InChat() != "")
 }
 
-// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
-// float stands for its tab, which is listed once.
+// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state),
+// then those only waiting on a flag they've been to and left. A float stands for
+// its tab, which is listed once.
 func (ts *Tabs) waitingOrder() []string {
 	type waiting struct {
 		id    string
 		since time.Time
+		seen  bool
 	}
 	ts.mu.Lock()
 	var all []waiting
@@ -410,11 +412,17 @@ func (ts *Tabs) waitingOrder() []string {
 			if r.FloatOf != "" {
 				id = r.FloatOf
 			}
-			all = append(all, waiting{id, waitingSince(c)})
+			all = append(all, waiting{id, waitingSince(c), c.LookSeen && c.State != claude.NeedsYou && c.State != claude.Error && c.InChat() == ""})
 		}
 	}
 	ts.mu.Unlock()
 	slices.SortStableFunc(all, func(a, b waiting) int {
+		if a.seen != b.seen {
+			if b.seen {
+				return -1
+			}
+			return 1
+		}
 		if a.since.IsZero() != b.since.IsZero() { // from before a restart, so nobody knows
 			if b.since.IsZero() {
 				return -1

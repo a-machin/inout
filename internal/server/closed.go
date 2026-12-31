@@ -913,14 +913,19 @@ func (s *Server) agentTab(r store.TabRecord, pid int) string {
 	if by == "" {
 		return ""
 	}
-	return s.lookTab(by)
+	by = s.tabs.record.Now(by)
+	if r, ok := s.tabs.listedRecord(by); ok && r.InFloat() {
+		return cmp.Or(s.standIn(r), by)
+	}
+	return by
 }
 
-// whoseDoing is agentTab for a call from tab caller, "" for a window.
+// whoseDoing is agentTab for a call from tab caller, "" for a window. One from a tab
+// that has closed meanwhile is that tab's, as nobody can tell any more.
 func (s *Server) whoseDoing(caller string, pid int) string {
 	tab := s.tabs.Get(caller)
 	if tab == nil {
-		return ""
+		return s.tabs.record.Now(caller)
 	}
 	return s.agentTab(tab.Record, pid)
 }

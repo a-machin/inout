@@ -39,15 +39,16 @@ var (
 
 // typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
-	_, err := s.sendFor(caller, id, text, enter)
+	_, err := s.sendFor(caller, s.whoseDoing(caller, 0), id, text, enter)
 	return err
 }
 
 // sendFor types text into tab id for the session in tab caller, then Enter
 // with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
 // input goroutine, after every key typed there before it. noEnter is why
-// Enter was asked for and left out, nil when it wasn't (see enterHeld).
-func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err error) {
+// Enter was asked for and left out, nil when it wasn't (see enterHeld). by is whose
+// doing it is, as whoseDoing has it.
+func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err error) {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
 		return nil, err
 	}
@@ -79,6 +80,9 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		if err != nil {
 			done <- answer{err: err}
 			return
+		}
+		if enter || strings.ContainsAny(text, "\r\n") {
+			s.tabs.sentBy(id, by)
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {

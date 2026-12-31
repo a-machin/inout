@@ -94,6 +94,9 @@ func (s *Server) registerClaudeCalls() {
 		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
 			time.Sleep(10 * time.Millisecond)
 		}
+		if a.Event.Name == "PostToolUse" || a.Event.Name == "PostToolUseFailure" {
+			go s.noteRuns() // a command the tool has left in the background still has its shell
+		}
 		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
@@ -248,7 +251,11 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			en.promptedAt = now
 			e.Own = en.ownLocked(e.Prompt)
 		}
+		typed := en.tab.Record.Kind != "claude"
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		if r := &en.tab.Record; typed && r.Kind == "claude" && r.Sent && r.SentBy != "" {
+			r.Placed = placedBy(r.SentBy) // an agent that types claude in a shell has started that session
+		}
 		if e.Name == "SessionStart" && e.Source == "resume" && en.tab.Record.StartNote != "" {
 			en.tab.Record.StartNote, changed = "", true // the hook gives it (see launchOnce)
 		}
@@ -926,30 +933,29 @@ func (ts *Tabs) flagLook(id, line string, told bool) {
 		}
 		was := next.Look
 		next.SetFlags(own, other)
-		if next.LookFlagged && next.Look == was {
+		if next.LookFlagged && next.Look == was && (line == "" || !next.LookSeen) {
 			return false
 		}
 		next.LookFlagged = true
 		if line != "" {
-			next.LookAt = time.Now()
+			next.LookAt, next.LookSeen = time.Now(), false
 		}
 		r.Claude = &next
 		return true
 	})
 }
 
-// takeLook puts tab id out, returning the line it was lit up with ("" when
-// it wasn't).
+// takeLook is the user seeing tab id's flag, returning its line ("" when there
+// is none, or they've seen it). It goes out, unless the session is stuck on it.
 func (ts *Tabs) takeLook(id string) string {
 	var line string
 	ts.update(id, func(r *store.TabRecord) bool {
-		if r.Claude == nil || r.Claude.Look == "" {
+		if r.Claude == nil || !r.Claude.LookUnseen() {
 			return false
 		}
-		line = r.Claude.Look
 		next := *r.Claude
 		next.Prompts = slices.Clone(next.Prompts)
-		next.SetFlags("", "")
+		line = next.SeeLook()
 		r.Claude = &next
 		return true
 	})

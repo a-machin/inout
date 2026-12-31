@@ -218,12 +218,12 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look {
+		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look && t.LookSeen == before.LookSeen {
 			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
-		case t.Look != "" && t.Look != before.Look:
+		case t.Look != "" && !t.LookSeen && (t.Look != before.Look || before.LookSeen):
 			kind = toastFlagged
 		case t.State == "needs_you" && t.InChat:
 			if t.AskedAt == before.AskedAt {
@@ -414,6 +414,9 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 	if r, ok := m.runaway(); ok && r.next(here) != "" {
 		return m.goToWaitingTab(r.next(here))
 	}
+	if m.wantAside(here) {
+		return nil
+	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
@@ -494,6 +497,9 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
+	if id == m.here() {
+		m.wantAside(id)
+	}
 	var cmd tea.Cmd
 	switch {
 	case id == m.topHarnessID():

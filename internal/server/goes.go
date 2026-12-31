@@ -232,9 +232,9 @@ func (s *Server) goesQuestion(p goesPlan) questionArgs {
 	why := ""
 	switch p.Size {
 	case goes.Small:
-		why = "\n\nIt says one go is small."
+		why = "\n\nThe session that asked says this is a small job."
 	case goes.Large:
-		why = "\n\nIt says the job is large, and that you said about it: “" + p.Direction + "”"
+		why = "\n\nThe session that asked says the job is large, and that you said about it: “" + p.Direction + "”"
 	}
 	from := cmp.Or(p.on, "the last commit") + " in " + filepath.Base(p.main)
 	cost := "It costs " + goes.Times(n) + ". Each works in a folder and branch of its own, from " + from + ". Nothing is merged, and you pick one."
@@ -263,9 +263,9 @@ func (s *Server) goesNow(p goesPlan) string {
 	n := len(s.tabsWhere(func(r store.TabRecord) bool {
 		return r.Kind == "claude" && r.Claude != nil && r.PanelOf == "" && finishDoes(r, false) == protocol.FinishWorking
 	}))
-	said := "No session is working now, so it would make " + strconv.Itoa(len(p.Ways)) + "."
+	said := "No session is working now, so there would be " + strconv.Itoa(len(p.Ways)) + "."
 	if n > 0 {
-		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so it would make " + strconv.Itoa(n+len(p.Ways)) + "."
+		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so there would be " + strconv.Itoa(n+len(p.Ways)) + "."
 	}
 	if u, unseen := s.usageNow(); unseen == "" {
 		said += fmt.Sprintf(" The week is at %d%%.", int(u.Week))
@@ -275,7 +275,7 @@ func (s *Server) goesNow(p goesPlan) string {
 	}
 	home, _ := os.UserHomeDir()
 	if g, err := gitstate.Of(context.Background(), p.root, home); err == nil && g.Files > 0 {
-		said += " " + plural(g.Files, "file") + " in " + filepath.Base(p.root) + map[bool]string{true: " isn't", false: " aren't"}[g.Files == 1] + " committed, so the goes won't have that work."
+		said += " " + plural(g.Files, "file") + " in " + filepath.Base(p.root) + map[bool]string{true: " isn't", false: " aren't"}[g.Files == 1] + " committed, so the new sessions won't have that work."
 	}
 	return said
 }

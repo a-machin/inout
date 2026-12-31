@@ -84,6 +84,12 @@
       "title": "Draw a box round",
       "type": "string"
     },
+    "goodMoments": {
+      "default": true,
+      "description": "When sessions are working and nothing has needed you for 25 minutes, one quiet line at the bottom of the window says so. It comes at most once an hour, never while you're typing, and goes at your next key. It makes no sound, and a click on it stops it for the day.",
+      "title": "Say when it's a good time to get up",
+      "type": "boolean"
+    },
     "harness": {
       "additionalProperties": false,
       "properties": {

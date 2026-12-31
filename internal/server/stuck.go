@@ -90,10 +90,10 @@ func (s *Server) boxAnswered(id string, e claude.Event) {
 	}
 }
 
-// enterAnswers is the user pressing enter in tab id. An agent that isn't
-// Claude tells InOut of no prompt, so that is its answer.
+// enterAnswers is the user pressing enter in tab id. Only Claude tells InOut of a
+// prompt, so in another agent's tab, or a shell's, that is the answer.
 func (s *Server) enterAnswers(id string) {
-	if t := s.tabs.Get(id); t != nil && t.Record.Kind == agentKind {
+	if t := s.tabs.Get(id); t != nil && t.Record.Kind != "claude" {
 		s.userPrompted(id, s.clock())
 	}
 }
@@ -103,6 +103,7 @@ func (s *Server) enterAnswers(id string) {
 func (s *Server) userPrompted(id string, now time.Time) {
 	for _, id := range slices.Compact([]string{id, s.lookTab(id)}) {
 		s.tabs.changeClaude(id, func(c *claude.Session) bool {
+			c.SeeLook() // answered from elsewhere, nobody has been to it
 			c.Unstick()
 			c.UserPromptAt = now
 			return true
@@ -173,7 +174,7 @@ func (s *Server) blocked() map[string][]pluginCall {
 // stuckTabs is the card of each tab in list that has one. One about a session
 // the user is still talking to waits, and the windows are told once it's due.
 func (s *Server) stuckTabs(list []*Tab) map[string]*protocol.Stuck {
-	blocked, now := s.blocked(), s.clock()
+	blocked, now := s.blocked(), s.now()
 	out := map[string]*protocol.Stuck{}
 	var next time.Time
 	for _, t := range list {

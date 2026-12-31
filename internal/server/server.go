@@ -109,6 +109,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
 	srv.away.load() // before a window can say hello
+	srv.moments.load(srv.now())
+	srv.moments.started = srv.now()
 	srv.readDevLists()
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
@@ -172,6 +174,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runStages()
 	srv.wg.Add(1)
 	go srv.watchMemory()
+	srv.wg.Add(1)
+	go srv.watchMoments()
 	go srv.watchForums()
 	go srv.watchWaits()
 	go srv.renewOldViews()
@@ -409,6 +413,10 @@ func loadRecords() ([]store.TabRecord, error) {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
+			// One from before a visit left a flag up still counts as needing the user.
+			if c := records[i].Claude; c != nil {
+				c.FlagStuck("", "", time.Time{})
+			}
 			// InOut stopped before it knew whether a plugin had this one.
 			if c := records[i].Claude; c != nil && c.Pending != "" {
 				c.Ask(c.PendingAt)
@@ -464,7 +472,9 @@ type Server struct {
 	// click; zero when none has since the server started.
 	lastInput time.Time
 
-	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
+	// moments is when it's a good moment to get up (goodmoment.go).
+	moments goodMoments
+	away    awayState // when a window was last used, kept over restarts (away.go); it has its own lock
 
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.
@@ -488,6 +498,7 @@ type Server struct {
 	history *history
 
 	programs *programWatch // how many each tab has (runaway.go)
+	runs     tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -1543,7 +1554,7 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
-	attention := s.pluginAttention()
+	attention, asks := s.pluginAttention(), s.asksByTab()
 	stuck := s.stuckTabs(list)
 	sides := s.sides.infos()
 	var projects []work.Project
@@ -1638,12 +1649,13 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+				info.LookSeen = c.LookSeen
 			}
 			if !c.LookCleared.IsZero() {
 				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
-		info.Attention = append(info.Attention, attention[r.ID]...)
+		info.Attention = append(append(info.Attention, asks[r.ID]...), attention[r.ID]...)
 		infos[i] = info
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))

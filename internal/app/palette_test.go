@@ -70,12 +70,9 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	h.m.paletteWheel(16) // further down than the box shows at first
-	below := rowsOf(h)
-	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form, after New shell:\n%s", h.plain())
+	if at := indexOfRow(rows, "Close tab"); at < 0 || !strings.Contains(rows[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form:\n%s", h.plain())
 	}
-	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
@@ -356,6 +353,10 @@ func TestPaletteMovesWithAlwaysKeysAndCtrlJK(t *testing.T) {
 func TestPaletteTabJumpsSection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.press("ctrl+alt+p", "tab")
+	if got := h.m.paletteResults()[h.m.palette.sel]; got.here == "" {
+		t.Fatalf("tab goes to what can be done here: %+v", got)
+	}
+	h.press("tab")
 	if got := h.m.paletteResults()[h.m.palette.sel]; got.kind != palAction || got.action != keys.NewTab {
 		t.Fatalf("tab goes to the first action (there are no projects): %+v", got)
 	}
@@ -730,7 +731,7 @@ func TestPaletteGroups(t *testing.T) {
 			heads = append(heads, it.group())
 		}
 	}
-	if len(heads) != 3 || heads[0] != paletteSessions || heads[1] != paletteProjects || heads[2] != paletteActions {
+	if !slices.Equal(heads, []int{paletteSessions, paletteHere, paletteProjects, paletteActions}) {
 		t.Fatalf("groups %v", heads)
 	}
 	got := palLabels(res, palProject)
@@ -1466,5 +1467,57 @@ func TestPaletteFindsByOtherWords(t *testing.T) {
 	typeText(h, "away")
 	if res := h.m.paletteResults(); len(res) == 0 || !strings.Contains(strings.ToLower(res[h.m.paletteBest(res)].label), "away") {
 		t.Errorf("the best for \"away\" is %+v", res)
+	}
+}
+
+// The words people use for a thing find it, and it's what enter would do when
+// nothing is called that.
+func TestPaletteHasTheActionForEverydayWords(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	for query, want := range map[string]keys.Action{
+		"kill": keys.CloseTab, "delete": keys.CloseTab, "terminate": keys.CloseTab,
+		"diff": keys.Changes, "uncommitted": keys.Changes, "review": keys.Changes,
+		"theme": keys.Themes, "colors": keys.Themes, "cost": keys.UsageBudget,
+		"fullscreen": keys.Zoom, "maximize": keys.Zoom,
+		"continue": keys.CarryOnAt, "bookmark": keys.Pins, "upgrade": keys.ReloadTab, "clipboard": keys.CopyMode,
+		"log": keys.Timeline, "home": keys.Overview, "unread": keys.Notifications, "jot": "notes.line", "todos": keys.Board,
+	} {
+		h.m.openPalette(false)
+		typeText(h, query)
+		res := h.m.paletteResults()
+		if at := h.m.palette.sel; at >= len(res) {
+			t.Errorf("%q finds nothing", query)
+		} else if res[at].action != want {
+			t.Errorf("%q is on %q, want %q", query, res[at].label, want.Label())
+		}
+	}
+}
+
+// Letters that only turn up here and there in an action's name don't find it.
+// Its initials do.
+func TestPaletteActionsNeedMoreThanScatteredLetters(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	found := func(query string) (out []string) {
+		h.m.openPalette(false)
+		typeText(h, query)
+		for _, it := range h.m.paletteResults() {
+			if it.kind == palAction {
+				out = append(out, it.label)
+			}
+		}
+		return out
+	}
+	for query, not := range map[string]string{"theme": "Split with the project harness", "cost": "Close tab", "test": "Notes for this project",
+		"reset": "Reopen closed tab", "bug": "Stop project at % of account usage", "undo": "Focus on this project, hide others", "quit": "Ask a quick question"} {
+		if got := found(query); slices.Contains(got, not) {
+			t.Errorf("%q finds %q", query, not)
+		}
+	}
+	for query, want := range map[string]string{"cmu": "Catch me up", "ncb": "New Claude beside this", "so": "Session overview", "savethis": "Save this setup to a file"} {
+		if got := found(query); !slices.Contains(got, want) {
+			t.Errorf("%q finds %q, not %q", query, got, want)
+		}
 	}
 }

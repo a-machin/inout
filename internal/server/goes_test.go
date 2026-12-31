@@ -65,7 +65,7 @@ func TestNoGoesWithoutAYesToTheCost(t *testing.T) {
 				t.Errorf("%s %s: %s gave %q", who.role, who.key, says, fail)
 			}
 			askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?",
-				"about 3 times what one session would use on it", "1. A float", "3. A page", "It says one go is small.", "No session is working now, so it would make 3.")
+				"about 3 times what one session would use on it", "1. A float", "3. A page", "The session that asked says this is a small job.", "No session is working now, so there would be 3.")
 		}
 		if n, b := len(ts.List()), goBranches(t, repo); n != 1 || b != "" || len(srv.goesCopy()) != 0 {
 			t.Errorf("%s %s: without a yes there are %d tabs and branches %q", who.role, who.key, n, b)
@@ -333,7 +333,7 @@ func TestGoesFromAWindow(t *testing.T) {
 	}
 	set := protocol.Goes{Name: "Recipe filter", Job: "Filter the list.", Ways: []string{"A float", "A page"}}
 	set.Do = protocol.GoesCheck
-	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "It says") || len(ts.List()) != 1 {
+	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "The session that asked says") || len(ts.List()) != 1 {
 		t.Fatalf("the check gave %+v", q)
 	}
 	set.Plan = ask(set).Plan

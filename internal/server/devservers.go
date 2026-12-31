@@ -645,6 +645,7 @@ type devAsk struct {
 	from        string           // the tab the call came from, which a yes goes by
 	caller      string           // the session's: that tab, or the one it's a float of
 	by          string           // its name
+	agent       string           // the tab of the agent whose doing it is, "" for the user
 	user        bool             // the user typed it themselves, in a shell of theirs
 	entry       devservers.Entry // Name's on the list, but for dev-add
 	key         string           // what the server's run is kept by
@@ -684,6 +685,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	if err != nil {
 		return a, err
 	}
+	a.agent = s.whoseDoing(caller, pid)
 	a.user = s.usersOwn(pid, caller, nil) && s.cantKnow(pid) == nil // looked at after, as it may go meanwhile
 	if of := s.tabs.Get(r.FloatOf); r.FloatOf != "" && of != nil {
 		r = of.Record
@@ -1486,7 +1488,7 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (dev
 		name += " " + cmp.Or(run.Branch, filepath.Base(root))
 	}
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.key), Cwd: seen.dir,
-		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command())})
+		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command()), PlacedBy: a.agent})
 	if err != nil {
 		return devReply{}, fmt.Errorf("%s couldn't be started: %w", a.Name, err)
 	}
@@ -1738,7 +1740,7 @@ func (s *Server) devQuestion(a devAsk) (q questionArgs, err error) {
 	runs := op != "dev-stop" && (len(seen.using) == 0 && seen.lost == 0 || !agreed)
 	if op == "dev-restart" && seen.tab != "" && !runs {
 		if run.Dir == seen.dir {
-			body = append(body, fmt.Sprintf("It runs from %s, and would again.", devservers.Quote([]string{run.Dir})))
+			body = append(body, fmt.Sprintf("It stops, then starts again from %s.", devservers.Quote([]string{run.Dir})))
 		} else {
 			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))
 		}
@@ -1755,6 +1757,13 @@ func (s *Server) devQuestion(a devAsk) (q questionArgs, err error) {
 	if op == "dev-add" || runs {
 		body = append(body, devWords(seen))
 	}
+	if (op == "dev-start" || op == "dev-restart") && !agreed { // why it's asked, before what runs
+		why := "You haven't said yes to it as it is now: it's new or has changed."
+		if s.dev.agreed(a.project, a.entry) {
+			why = "You've said yes to it before, but not in this folder."
+		}
+		body = append([]string{why}, append(body, "After a yes you aren't asked again for this folder, unless it changes.")...)
+	}
 	q.Body = strings.Join(body, "\n\n")
 	switch op {
 	case "dev-stop":
@@ -1765,11 +1774,7 @@ func (s *Server) devQuestion(a devAsk) (q questionArgs, err error) {
 			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s?", in, a.Name), "start it"
 		}
 	case "dev-start":
-		why := "It isn't as you agreed to it"
-		if s.dev.agreed(a.project, a.entry) {
-			why = "It hasn't run in this folder"
-		}
-		q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? %s", in, a.Name, why), "start it"
+		q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s?", in, a.Name), "start it"
 	default:
 		q.Title, q.Yes = fmt.Sprintf("Let InOut run a dev server, %s, for %s?", a.Name, in), "let it"
 		q.Body += "\n\nAny session in the project can then start it there. InOut asks you about any other folder, and never starts it by itself."

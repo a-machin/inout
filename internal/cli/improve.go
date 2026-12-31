@@ -282,14 +282,14 @@ func applyQuestion(plan repo.Applied) question {
 		return strings.Join(lines, "\n")
 	}
 	accept, reject := len(plan.Accepted), len(plan.Rejected)
-	q := question{Title: fmt.Sprintf("Apply %s to your instruction files?", changes(accept)), Yes: "apply", Page: improvementsTab, Body: list(plan.Accepted)}
+	q := question{Title: fmt.Sprintf("Apply %s to your instruction files?", changes(accept)), Yes: "apply", Page: improvementsTab, Body: "They're from Weekly suggestions. A yes writes them to these files:\n" + list(plan.Accepted)}
 	switch {
 	case accept == 0:
-		q.Title, q.Yes, q.Body = fmt.Sprintf("Turn down %s to your instruction files?", changes(reject)), "turn down", list(plan.Rejected)
+		q.Title, q.Yes, q.Body = fmt.Sprintf("Turn down %s to your instruction files?", changes(reject)), "turn down", "They're from Weekly suggestions. Your files stay as they are:\n"+list(plan.Rejected)
 	case reject > 0:
 		q.Body += "\n\nIt also turns down:\n" + list(plan.Rejected)
 	}
-	q.Body += "\n\nThe Weekly suggestions page shows each change in full."
+	q.Body += "\n\nTo read them first, say no and open Weekly suggestions."
 	return q
 }
 

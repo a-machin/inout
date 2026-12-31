@@ -202,3 +202,100 @@ func TestABoxSeenAtTheSessionIsntShownAgain(t *testing.T) {
 		t.Errorf("the box is back, or there's no card:\n%s", h.plain())
 	}
 }
+
+// Nor is it answered by the start of a word.
+func TestAWordDoesntAnswerTheBox(t *testing.T) {
+	for _, word := range [][]string{{"g", "i", "t"}, {"x", "a"}} {
+		h, step := boxHarness(t)
+		boxNow(h)
+		step(time.Minute)
+		h.typing = true
+		h.press(word...)
+		h.update(answerOverMsg{h.m.answering.seq})
+		if !boxUp(h) || h.m.Selection().Tab != "d" {
+			t.Errorf("%v answered it", word)
+		}
+		h.srv.none(t, protocol.TypeStuckDismiss)
+	}
+}
+
+// Once the user has been to the session in another window it's a card in this one.
+func TestTheBoxGoesOnceSeenInAnotherWindow(t *testing.T) {
+	h, _ := boxHarness(t)
+	boxNow(h)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].Stuck = settings.StuckBox, nil
+	flag := protocol.Stuck{ID: "flag 1", Flag: "Which colour?"}
+	tabs[0].Look, tabs[0].Stuck = flag.Flag, &flag
+	for range 2 { // the one up goes, then the flag's comes
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	}
+	if !boxUp(h) {
+		t.Fatal("no box for the flag")
+	}
+	tabs = append([]protocol.TabInfo(nil), tabs...)
+	tabs[0].LookSeen = true
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if boxUp(h) || cardText(h) == "" {
+		t.Errorf("seen elsewhere, it's still a box here:\n%s", h.plain())
+	}
+}
+
+// A question a command waits on has a time limit, so it goes first.
+func TestTheBoxGivesWayToAQuestion(t *testing.T) {
+	h, step := boxHarness(t)
+	boxNow(h)
+	h.server(askMsg("q1", true))
+	if boxUp(h) || h.m.mode != modeConfirm || h.m.confirm.asked != "q1" {
+		t.Fatalf("the question isn't up:\n%s", h.plain())
+	}
+	step(2 * time.Second)
+	h.press("n")
+	if !boxUp(h) {
+		t.Errorf("answered, the box doesn't come back:\n%s", h.plain())
+	}
+}
+
+// A session that's still stuck counts as needing the user after they've been to it,
+// and nothing calls out about it again.
+func TestAVisitedStuckSessionStillCounts(t *testing.T) {
+	h, _ := boxHarness(t)
+	tabs := stuckTabs()
+	for i := range tabs {
+		tabs[i].Stuck, tabs[i].Look, tabs[i].LookSeen = nil, "", false
+	}
+	send := func(seen bool) {
+		tabs := append([]protocol.TabInfo(nil), tabs...)
+		tabs[0].Look, tabs[0].LookAt, tabs[0].LookSeen = "Which colour?", 5, seen
+		tabs[0].Stuck = &protocol.Stuck{ID: "flag 1", Flag: "Which colour?"}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	}
+	send(true)
+	if n := h.m.waiting(); n != 1 {
+		t.Errorf("visited, %d need the user", n)
+	}
+	if h.m.toast != nil {
+		t.Errorf("it calls out: %+v", h.m.toast)
+	}
+	send(false)
+	if h.m.toast == nil {
+		t.Error("asked again in the same words, it doesn't call out")
+	}
+}
+
+// Once it's dismissed or answered, the Session block says no more of it.
+func TestTheBlockForgetsASettledFlag(t *testing.T) {
+	h, _ := boxHarness(t)
+	tabs := stuckTabs()
+	send := func(look string, seen bool) {
+		tabs := append([]protocol.TabInfo(nil), tabs...)
+		tabs[0].Stuck, tabs[0].Look, tabs[0].LookAt, tabs[0].LookSeen = nil, look, 5, seen
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	}
+	send("Which colour?", false)
+	send("Which colour?", true)
+	send("", false)
+	if f := h.m.factsOf(h.m.allTabs[0]); f.Tab.Look != "" {
+		t.Errorf("the block still says %q", f.Tab.Look)
+	}
+}

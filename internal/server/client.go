@@ -74,6 +74,13 @@ type client struct {
 	findNext *protocol.Message
 	findBusy bool
 	findLast *protocol.Message
+	// findLooks is that the ask waiting is the window's own, and not its last
+	// one answered again, so that conversations may be read for a link.
+	// findStop stops that, nil when none are being read, and findLooked is what
+	// it last found, nil since the palette last opened.
+	findLooks  bool
+	findStop   context.CancelFunc
+	findLooked *lookedPull
 
 	mu      perflog.Mutex // guards the fields below; never held across a Term call
 	greeted bool
@@ -630,6 +637,14 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.closeHolds(c)
 	case protocol.TypeFocusMode:
 		c.srv.setFocus(m.Project)
+	case protocol.TypeGoodMoment:
+		// It writes a file: never on the reader.
+		if c.srv.begin() {
+			go func() {
+				defer c.srv.wg.Done()
+				c.srv.stopMoments()
+			}()
+		}
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:

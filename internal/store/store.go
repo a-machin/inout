@@ -153,6 +153,9 @@ type TabRecord struct {
 	// Sent is that the last line entered in the tab was typed by a session or a
 	// plugin, not by A. It is saved, as the line can run on through a restart.
 	Sent bool `json:"sent,omitempty"`
+	// SentBy is the tab of the agent whose doing that line was, while Sent, "" when
+	// it isn't known.
+	SentBy string `json:"sentBy,omitempty"`
 	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
 	// program only waits, and the conversation is resumed when it is needed.
 	Asleep bool `json:"asleep,omitempty"`

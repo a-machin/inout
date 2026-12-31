@@ -3,7 +3,7 @@ package app
 // This file is the box about a session that can't go on without the user, for
 // those who want one (the whenStuck setting's box). It's InOut's question box
 // with g to go there and x to dismiss it, and it takes no key somebody may have
-// been typing (see askKey). While they type, and once they've gone to the
+// been typing (see askKey), and gives way to a question a command waits on. While they type, and once they've gone to the
 // session and come away with nothing answered, it's a card.
 
 import (
@@ -22,15 +22,19 @@ import (
 // saying so. It runs after every update.
 func (m *Model) syncStuckBox() {
 	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
-		if t.Stuck != nil && m.at(t) {
-			m.boxedNow(t.ID, t.Stuck.ID) // the user has seen it, so it's a card from then on
+		// The user has seen it, here or in another window, so it's a card from then on.
+		if s := t.Stuck; s != nil && (m.at(t) || t.LookSeen && s.Decision == "" && s.Waits == "") {
+			m.boxedNow(t.ID, s.ID)
 		}
 	}
 	if m.mode == modeConfirm && m.confirm.stuck != "" {
 		if !slices.ContainsFunc(m.stuckCards(), func(t *protocol.TabInfo) bool {
-			return t.ID == m.confirm.stuckTab && t.Stuck.ID == m.confirm.stuck && m.tellsWith(t) == settings.StuckBox
+			return t.ID == m.confirm.stuckTab && t.Stuck.ID == m.confirm.stuck && m.tellsWith(t) == settings.StuckBox && m.boxed[t.ID] != t.Stuck.ID
 		}) {
 			m.mode, m.confirm = modeTab, nil
+		} else if len(m.asks) > 0 { // it has a time limit, and this comes back after it
+			m.mode, m.confirm = modeTab, nil
+			m.syncAsk()
 		}
 		return
 	}
@@ -64,9 +68,9 @@ func (m *Model) syncStuckBox() {
 // stuckBoxKey is a key once the box takes them.
 func (m *Model) stuckBoxKey(k string) tea.Cmd {
 	switch k {
-	case "g":
-		return m.answerStuckBox("g")
-	case "x", "esc":
+	case "g", "x":
+		return m.answerWith(k, func() tea.Cmd { return m.answerStuckBox(k) })
+	case "esc":
 		return m.answerStuckBox("x")
 	default:
 		m.askTyped() // the start of a word

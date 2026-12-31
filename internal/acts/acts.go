@@ -145,7 +145,7 @@ var whyNot = map[string]string{
 	"what-it-decides": "only the user changes how much sessions decide: ask with the settings call, project this and name decides",
 	"stuck-card":      "it's the user's card about a session that needs them: flag or a decision brings one, and clearing or settling that takes it away",
 	"stop-programs":   "it ends programs in a session, so it's the user's to do",
-	"save-setup":      needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
+	"save-setup":      needsHands, "load-setup": asksFirst, "undo-setup": asksFirst, "stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"loose-ends":        "it's the user's list to answer; project_status has what each session left, and send_to_tab can ask for it",

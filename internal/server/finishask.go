@@ -102,8 +102,8 @@ func askToUndoFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q quest
 	if len(names) == 0 {
 		return q, errors.New("no session has been asked to finish up")
 	}
-	q = questionArgs{Title: "Let the sessions asked to finish up carry on?", Yes: "carry on",
-		Body: "Each that has stopped starts a turn, which uses your plan. Any still finishing are told they can go on.",
+	q = questionArgs{Title: "Let the sessions that were told to finish up carry on?", Yes: "carry on",
+		Body: "They were asked to finish up and stop. Those that have stopped start working again, which uses your plan. Any still finishing are told they can go on.",
 		now:  fmt.Sprintf("Stopped now, so would start: %d. Asked: %s.", starts, someNames(names))}
 	var lifted []string
 	if s.work != nil {

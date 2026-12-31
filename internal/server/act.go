@@ -321,7 +321,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if ask.Project != "" {
 			cwd = paths.ProjectDir(ask.Project)
 		}
-		tab, err := s.tabs.newFloatShell(ask.Project, cwd, openerFor(from))
+		tab, err := s.tabs.newFloatShell(ask.Project, cwd, openerFor(from), s.agentTab(from, pid))
 		if err != nil {
 			return got, err
 		}
