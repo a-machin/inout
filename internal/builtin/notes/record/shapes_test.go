@@ -461,6 +461,24 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			}
 		}
 	}
+	// A row that's the last line to be read looks like one that gives a password. The line
+	// under it says it's the headings, which stay, so it can't be where reading stops.
+	for _, row := range []string{"| pin | zebra7 |\n", "> | pin | zebra7 |\n", "| **login** | zebra7 |\n"} {
+		quoted := ""
+		if row[0] == '>' {
+			quoted = "> "
+		}
+		for _, n := range []int{200, 1000, 2048} {
+			until := n + past - 5
+			text := plain[len(plain)-until%len(plain):] + strings.Repeat(plain, until/len(plain)) + row + quoted + "|---|---|\n" + quoted + "| one | two |\n" + strings.Repeat(plain, 200)
+			if !strings.Contains(Redact(text), row) {
+				t.Errorf("%q is hidden as a heading too, so it tests nothing", row)
+			}
+			if !compare(text, n) {
+				t.Errorf("%q: it wasn't read in part, so it tests nothing", row)
+			}
+		}
+	}
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)
 	for _, secret := range []string{

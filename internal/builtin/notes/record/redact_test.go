@@ -152,6 +152,7 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"password=ab" + strings.Repeat("c", 3000) + "zebra7", "Authorization: Token " + strings.Repeat("ab ", 900) + "zebra7",
 		"run --password Zq7,zebra7:x1 --now", "run --token ab12;zebra7=ef56= x",
 		"password = \"\"\"\n" + lines + "\"\"\"", "password: \"" + lines + "\"", "SIGNING_KEY='" + lines + "'", "--password \"" + lines + "\"", "password:\n```\n" + lines + "```",
+		"password:\n```\n\nzebra7 maple", "password:\r\n```\r\n\r\n \r\nzebra7\r\n", "password:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600),
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
 		"curl -d 'a;b' -u sam:zebra7 https://x.example", `curl -d "a&b" --user=sam:zebra7 https://x.example`, `["curl", "-u", "sam:zebra7"]`,
@@ -289,9 +290,13 @@ func TestRedactTakesALongOneWhole(t *testing.T) {
 		for off := 0; off < 24; off += cutStep {
 			pad := strings.Repeat("p", off)
 			for name, text := range map[string]string{
-				"yaml":     "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
-				"fence":    "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
-				"one line": "password=" + pad + strings.Repeat("zebra7.", size/7),
+				"yaml":  "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
+				"fence": "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				// What it starts with says nothing of the rest.
+				"fence, an empty line first": "password:\n```\n\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"fence, more empty lines":    "password:\r\n```\r\n \r\n\r\n" + pad + "x\r\n" + strings.Repeat("a zebra7\r\n", size/10) + "```\r\n",
+				"fence, a variable first":    "DB_PASS:\n```\n$HOME\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"one line":                   "password=" + pad + strings.Repeat("zebra7.", size/7),
 			} {
 				if got := Redact(text); strings.Contains(got, "zebra7") {
 					t.Fatalf("%s of %d, %d further on: %d left", name, size, off, strings.Count(got, "zebra7"))
