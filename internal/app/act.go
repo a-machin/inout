@@ -474,7 +474,7 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		if f, up := m.shell.float.(*changesFloat); up && f.project == a.Project {
 			return nil, ""
 		}
-		return m.goToChanges(a.Project), ""
+		return m.goToChanges(a.Project, ""), ""
 	case "session-timeline":
 		t, _ := m.tabInfo(a.Tab)
 		if t.ClaudeSession == "" {
