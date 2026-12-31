@@ -1,6 +1,7 @@
 package record
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -14,9 +15,26 @@ const secretWords = `(?i:pass(?:word|wd|phrase|code)|secret|token|(?:api|access|
 
 var (
 	// "the password is", "the token for the shop was", up to what it is.
-	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was)(?: now)?(?: set to)?:? +([*`\"']*)([^\\s*`\"']+)")
+	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was)(?: now)?(?: set to)?:? +([*`\"']*)([^\\s*`\"'][^\\s]*)")
+	// The same with nothing between: log in with the password x, WITH PASSWORD 'x'.
+	saidBeside = onUse("\\b" + secretWords + " +([*`\"']*)([^\\s*`\"'(\\[|=:][^\\s]*)")
+	// The same with more words between: the password we use is x, set the password
+	// to x, and the other way round: use x as the password.
+	saidLater  = onUse(secretWords + "s?\\b[^\\n,:;|]{0,50}? (?:is|are|was|to|be|as) +([*`\"']*)([^\\s*`\"'][^\\s]*)")
+	saidBefore = onUse("(?:^|\\s)([*`\"']*)([^\\s*`\"'][^\\s]*) (?:as|is) (?:the |my |your |our |its )?(?:\\w+ )?" + secretWords + "(?: (?:for|to|of|on|in|and|at)\\b|[^\\w \\-]|\\s*$|\\n)")
+	// What's short for one, and who signs in: sudo pass is x, log in as sam / x.
+	saidShort = onUse("(?i:\\b(?:pass|pw|pin|creds|credentials|login) (?:is|are|was)|\\b(?:log|sign)[ -]?in (?:as|with) [^\\s]+ ?[/,:]) +([*`\"']*)([^\\s*`\"'][^\\s]*)")
+	// A line that says what's under it: ## Password, or Passwords: and a list.
+	saidAbove = onUse("(?:^[ \\t]*#+[^\\n]{0,60}" + secretWords + "s?|" + secretWords + "s?[^\\n:.]{0,30}:)[ \\t*`]*\\r?$")
+	// A name with a 4 or a 2 for a word, as in "token bucket4j limits".
+	aLibrary = onUse(`^[a-z]+[24][a-z]$`)
+	aWord    = onUse(`[^\s]+`)
+	// The end of a text in JSON, which a word goes no further than.
+	textEnds = onUse(`\\*["'][,}\]:)]`)
+	listItem = onUse(`^[ \t]*(?:[-*+]|[0-9]{1,2}[.)])[ \t]`)
 	// A cell of a table that ends in what a secret is called.
-	namesIt = onUse(secretWords + "[ \\t*`:]*$")
+	namesIt     = onUse(secretWords + "(?: (?:for|of|to|on) [^|]{1,40})?[ \\t*`:]*$")
+	namesWeakly = onUse("(?i:\\b(?:pass|pw|pin|login|credentials?|passwords|tokens|keys))[ \\t*`:]*$")
 	// What a secret is kept in, or a setting's name: $DEPLOY_TOKEN, --space-2.
 	keptIn = onUse(`^\$?\{?[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\}?$|^\$\{?[A-Z]+\}?$|^--[a-z]`)
 	// The line under a table's headings.
@@ -85,67 +103,142 @@ func anyGives(words string, quoted bool) bool {
 		})
 }
 
-// redactSaid redacts the secrets text gives in a sentence or a table.
-func redactSaid(text string) string {
-	var out strings.Builder
+// takeSaid takes out the secrets given in a sentence.
+func (w *working) takeSaid() {
+	w.take(redactBeside(w.text, saidIs(), func(word string, quoted, last bool) bool {
+		if quoted {
+			return anyGives(word, true) || strongly(word)
+		}
+		return givesIt(word, last)
+	}))
+	// Nothing here says it's the secret and not a word about one, so it has to
+	// look like one.
+	looks := func(word string, quoted, last bool) bool {
+		return len(strings.Fields(word)) <= 4 && loosely(word)
+	}
+	w.take(redactBeside(w.text, saidBeside(), func(word string, quoted, last bool) bool {
+		return looks(word, quoted, last) && !(aLibrary().MatchString(word) && !last)
+	}))
+	w.take(redactBeside(w.text, saidLater(), looks))
+	w.take(redactBeside(w.text, saidBefore(), looks))
+	w.take(redactBeside(w.text, saidShort(), func(word string, quoted, last bool) bool {
+		return len(strings.Fields(word)) <= 4 && strongly(word)
+	}))
+}
+
+// redactBeside redacts the second group of each match of re, or all that's in the
+// quotes that are its first, when gives says it's a secret. last is that a
+// sentence ends with it.
+func redactBeside(text string, re *regexp.Regexp, gives func(word string, quoted, last bool) bool) (cuts []span) {
 	from := 0
-	for _, m := range saidIs().FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
 		start := m[4]
 		if start < from {
 			continue
 		}
-		word := strings.TrimRight(text[start:m[5]], ".,;:!?)")
-		gives := false
-		if quote := text[m[2]:m[3]]; quote != "" { // all of it, to the closing one
-			if n := strings.IndexAny(text[start:], "\n"+quote); n >= 0 {
+		word := text[start:m[5]]
+		if at := textEnds().FindStringIndex(word); at != nil {
+			word = word[:at[0]]
+		}
+		word = strings.TrimRight(word, ".,;:!?)*`\"'")
+		quote := text[m[2]:m[3]]
+		if quote != "" { // all of it, to the closing one
+			if n := closes(text, start, quote); n >= 0 && n <= lineEnd(text, start) {
+				word = text[start:n]
+			} else if n := strings.IndexAny(text[start:lineEnd(text, start)], quote); n >= 0 {
 				word = text[start : start+n]
 			}
-			gives = anyGives(word, true)
-		} else {
-			after := text[start+len(word):]
-			gives = word != "" && givesIt(word, after == "" || strings.IndexByte(".,;:!?)\r\n", after[0]) >= 0)
 		}
-		if !gives || word[0] == '\x01' { // a link set aside is no password
+		after := text[start+len(word):]
+		last := after == "" || strings.IndexByte(".,;:!?)\r\n", after[0]) >= 0
+		if word == "" || word[0] == '\x01' || already(text, start) || !gives(word, quote != "", last) { // a link set aside is no password
 			continue
 		}
-		out.WriteString(text[from:start])
-		out.WriteString(redacted)
 		from = start + len(word)
+		cuts = append(cuts, span{start, from, redacted})
 	}
-	out.WriteString(text[from:])
-	return redactTables(out.String())
+	return cuts
+}
+
+// redactBelow redacts what looks like a secret under a line that names one: the
+// next line that isn't empty, and the rest of the list when it's in one.
+func redactBelow(text string) (cuts []span) {
+	if !strings.Contains(text, "\n") {
+		return nil
+	}
+	lines, at := strings.SplitAfter(text, "\n"), 0
+	for n := 0; n < len(lines); n++ {
+		above := saidAbove().MatchString(strings.TrimRight(lines[n], "\n"))
+		at += len(lines[n])
+		if !above {
+			continue
+		}
+		for n++; n < len(lines) && strings.TrimSpace(lines[n]) == ""; n++ {
+			at += len(lines[n])
+		}
+		for ; n < len(lines); n++ {
+			line := strings.TrimRight(lines[n], "\r\n")
+			mark := listItem().FindString(line)
+			said := strings.Trim(line[len(mark):], " \t`*\"'")
+			if _, after, ok := strings.Cut(said, ": "); ok && mark != "" {
+				said = strings.TrimLeft(after, " \t`*\"'") // - live: x
+			}
+			switch {
+			case said == "" || strings.Contains(said, redacted) || !loosely(said):
+			case len(strings.Fields(said)) <= 4:
+				start := at + strings.Index(line, said)
+				cuts = append(cuts, span{start, start + len(said), redacted})
+			case mark != "":
+				for _, w := range aWord().FindAllStringIndex(line, -1) {
+					if loosely(line[w[0]:w[1]]) {
+						cuts = append(cuts, span{at + w[0], at + w[1], redacted})
+					}
+				}
+			}
+			if mark == "" {
+				break
+			}
+			at += len(lines[n])
+		}
+		n-- // it may name one too
+	}
+	return cuts
 }
 
 // redactTables redacts the secrets in tables: the cell after one that names a
 // secret, and those under a heading that does.
-func redactTables(text string) string {
+func redactTables(text string) (cuts []span) {
 	if !strings.Contains(text, "|") {
-		return text
+		return nil
 	}
-	lines := strings.SplitAfter(text, "\n")
-	var under map[int]bool // the columns with such a heading, in the table it's in
+	lines, next := strings.SplitAfter(text, "\n"), 0
+	var under, underWeak map[int]bool // the columns with such a heading, in the table it's in
 	for n, line := range lines {
+		at := next // where the line starts, and then each cell
+		next += len(line)
 		if !strings.HasPrefix(strings.TrimLeft(line, " \t>"), "|") {
-			under = nil
+			under, underWeak = nil, nil
 			continue
 		}
 		cells := strings.Split(line, "|")
 		if n+1 < len(lines) && underHeadings().MatchString(lines[n+1]) {
-			under = map[int]bool{}
+			under, underWeak = map[int]bool{}, map[int]bool{}
 			for i, c := range cells {
-				under[i] = namesIt().MatchString(c)
+				under[i], underWeak[i] = namesIt().MatchString(c), namesWeakly().MatchString(c)
 			}
 			continue
 		}
-		named := false // the cell before names one
+		named, weakly := false, false // the cell before names one
 		for i, c := range cells {
 			given := strings.Trim(c, " \t\r\n*`")
-			if (named || under[i]) && anyGives(given, false) {
-				cells[i] = strings.Replace(c, given, redacted, 1)
+			if (named || under[i]) && (anyGives(given, false) || len(strings.Fields(given)) <= 4 && strongly(given)) ||
+				(weakly || underWeak[i]) && len(strings.Fields(given)) <= 4 && loosely(given) {
+				start := at + strings.Index(c, given)
+				cuts = append(cuts, span{start, start + len(given), redacted})
 			}
-			named = namesIt().MatchString(c)
+			named, weakly = namesIt().MatchString(c), namesWeakly().MatchString(c)
+			at += len(c) + 1
 		}
-		lines[n] = strings.Join(cells, "|")
 	}
-	return strings.Join(lines, "")
+	return cuts
 }

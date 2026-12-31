@@ -763,7 +763,7 @@ func TestAnAlwaysThereProjectsPromptIsntShownWhenItMentionsAPassword(t *testing.
 // Nor in the list of changes, and an agent that gives back what it was shown
 // doesn't write that over the prompt.
 func TestAPromptNotShownIsKept(t *testing.T) {
-	const was = `[{"name": "Garden", "prompt": "Log in with the password Madeup-1"}]`
+	const was = `[{"name": "Garden", "prompt": "Log in with the password Madeup"}]`
 	srv, _, ids := ownServer(t, `{"standingProjects": `+was+`}`, "agent")
 	call := func(a settingsAsked) (ownSettingsAnswer, []questionArgs, string) {
 		t.Helper()
@@ -836,7 +836,7 @@ func TestTheQuestionSaysWhosePromptGoes(t *testing.T) {
 // A prompt that's there twice is in the list of changes as it's written in the
 // file, and only the last would be read.
 func TestAPromptThereTwiceIsntInTheListOfChanges(t *testing.T) {
-	srv, _, ids := ownServer(t, `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup-1", "prompt": "Weed it."}]}`, "agent")
+	srv, _, ids := ownServer(t, `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup", "prompt": "Weed it."}]}`, "agent")
 	if _, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "standingProjects", Value: value(`[{"name": "Garden", "prompt": "Dig."}]`)}); fail != "" {
 		t.Fatal(fail)
 	}
