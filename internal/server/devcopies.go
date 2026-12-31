@@ -111,7 +111,7 @@ func (s *Server) devCopy(a devAsk) string {
 	s.useDev(a)
 	root, known := s.devRoot(a)
 	home, _ := os.UserHomeDir()
-	c := devCopyText{noCheckout: !known, name: a.Name, state: got.State, at: r.address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
+	c := devCopyText{noCheckout: !known && r.inAnother(a), name: a.Name, state: got.State, at: r.address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
 		elsewhere: root != "" && r.Root != "" && root != r.Root && !r.Entry.PerWorktree, others: len(s.devOthers(r, a.caller, a.user))}
 	if c.at == "" {
 		c.at = "tab " + cmp.Or(s.numberOf(r.Tab), r.Tab)
@@ -179,13 +179,16 @@ func (c devCopyText) short() string {
 	then := "Use it, or " + restart
 	if c.elsewhere {
 		then = restart + " there moves it"
+		if c.state == devUnsure {
+			then = restart + " moves it" // which leaves room for that
+		}
 	} else if c.noCheckout {
-		then = "Not yours? " + restart + " moves it"
+		then = "Not yours? " + restart
 	} else if c.state == devSilent {
 		then = "Try " + restart
 	}
 	return fmt.Sprintf("Not run: %s %s. %s. For both: `%s <command>`.",
-		c.name, strings.NewReplacer(" already", "", "but doesn't answer", "silent", " but may not answer", "").Replace(c.is()), then, ownCopy)
+		c.name, strings.NewReplacer(" already", "", "but doesn't answer", "silent", " but may not answer,", ", maybe silent").Replace(c.is()), then, ownCopy)
 }
 
 // endOf is text, or the end of it when it's longer than most.

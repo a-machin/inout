@@ -40,7 +40,7 @@ var (
 	devLookFor   = 2 * time.Minute // and for how long
 	devStopWait  = 6 * time.Second // a holder kills its program after 3
 	devDialWait  = 300 * time.Millisecond
-	devSlowFor   = 10 * time.Second // how long a port may not say before its server isn't called up
+	devSlowFor   = 10 * time.Second // how long a port that didn't say is tried again
 )
 
 // devGroup is the group the servers' tabs are in.
@@ -153,7 +153,7 @@ type devList struct {
 	lists    map[string][]devservers.Entry // each project's, as last read
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
-	slow     map[string]time.Time          // tabs whose port last didn't say, since when
+	slow     map[string]bool               // tabs whose port didn't say and is being tried again
 	ports    map[int]bool                  // given out to servers that are being started
 	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
@@ -171,7 +171,7 @@ func (d *devList) load() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lists, d.watching, d.early, d.ports = map[string][]devservers.Entry{}, map[string]bool{}, map[string]devRun{}, map[int]bool{}
-	d.slow = map[string]time.Time{}
+	d.slow = map[string]bool{}
 	data, err := os.ReadFile(devStateFile())
 	if err == nil {
 		err = json.Unmarshal(data, &d.saved)
@@ -536,36 +536,88 @@ func hasAddress(ip string) bool {
 	})
 }
 
-// lookAtDev tries r's port, notes the answer and gives it. What was noted
-// stands while the port doesn't say, but not past devSlowFor: a hung program's
-// port never does.
+// lookAtDev tries r's port, notes the answer and gives it. When the port didn't
+// say, what was noted stands while it's tried again.
 func (s *Server) lookAtDev(project string, r devRun) portSaid {
 	if r.port() == 0 {
 		return portAnswers
 	}
 	said := tryPort(r.port())
-	up := said == portAnswers
-	s.dev.mu.Lock()
-	if since, was := s.dev.slow[r.Tab]; said != portUnsure {
-		delete(s.dev.slow, r.Tab)
-	} else if !was || time.Since(since) < devSlowFor {
-		if !was {
-			s.dev.slow[r.Tab] = time.Now()
-		}
-		s.dev.mu.Unlock()
-		return said
+	if said == portUnsure {
+		s.lookAgain(project, r)
+	} else {
+		s.noteDevUp(project, r, said == portAnswers)
 	}
+	return said
+}
+
+// lookAgain tries the port of r, noted as up, until it says or devSlowFor is
+// over. Then r isn't up any more, as a hung program's port never says.
+func (s *Server) lookAgain(project string, r devRun) {
+	s.dev.mu.Lock()
+	now := s.dev.saved.Runs[project][r.key()]
+	if now == nil || now.Tab != r.Tab || !now.Up || s.dev.slow[r.Tab] {
+		s.dev.mu.Unlock()
+		return
+	}
+	s.dev.slow[r.Tab] = true
+	s.dev.mu.Unlock()
+	if !s.begin() {
+		return
+	}
+	go func() {
+		defer s.wg.Done()
+		tick, late := time.NewTicker(devLookEvery), time.NewTimer(devSlowFor)
+		defer tick.Stop()
+		defer late.Stop()
+		for {
+			select {
+			case <-s.done:
+				return
+			case <-late.C:
+				s.dev.mu.Lock()
+				still := s.dev.slow[r.Tab]
+				s.dev.mu.Unlock()
+				if still {
+					s.noteDevUp(project, r, false)
+				}
+				return
+			case <-tick.C:
+			}
+			s.dev.mu.Lock()
+			still := s.dev.slow[r.Tab] // another look may have had an answer
+			s.dev.mu.Unlock()
+			if !still {
+				return
+			}
+			if said := tryPort(r.port()); said != portUnsure {
+				s.noteDevUp(project, r, said == portAnswers)
+				return
+			}
+		}
+	}()
+}
+
+// noteDevUp notes whether r's port answers.
+func (s *Server) noteDevUp(project string, r devRun, up bool) {
+	s.dev.mu.Lock()
+	delete(s.dev.slow, r.Tab)
 	now := s.dev.saved.Runs[project][r.key()]
 	if now == nil || now.Tab != r.Tab || now.Ended || now.Up == up {
 		s.dev.mu.Unlock()
-		return said
+		return
 	}
 	now.Up = up
 	write := s.dev.saveLocked()
 	s.dev.mu.Unlock()
 	write()
 	s.resendTabs()
-	return said
+}
+
+// inAnother is whether a's caller may be in another checkout than the one the
+// shared server r runs from, for when git couldn't say.
+func (r devRun) inAnother(a devAsk) bool {
+	return !r.Entry.PerWorktree && r.Root != "" && checkoutOf(a.Cwd) != r.Root
 }
 
 // watchDev tries r's port until it answers, it ends or devLookFor is over.
@@ -1148,7 +1200,7 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		b.WriteString("\nIts entry on the list has changed since it started.")
 	}
 	others := s.devOthers(r, a.caller, a.user)
-	if root, known := s.devRoot(a); !known {
+	if root, known := s.devRoot(a); !known && r.inAnother(a) {
 		b.WriteString("\nInOut couldn't tell which checkout you're in, as git was too slow, so your changes may not be in it.")
 	} else if root != "" && r.Root != "" && root != r.Root && a.entry.PerWorktree {
 		fmt.Fprintf(&b, "\nThat's another worktree's. \"inout dev start %s\" gives you your own.", a.Name)
@@ -1471,8 +1523,11 @@ func (s *Server) devPortTaken(a devAsk) error {
 	s.dev.mu.Lock()
 	given := s.dev.ports[port]
 	s.dev.mu.Unlock()
-	// One that's starting has its port, and doesn't answer there yet.
-	given = given || slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool { return r.port() == port }), s.devLive)
+	// One that's starting doesn't answer yet, and one given its port has it
+	// from then on. Any other that's silent may not use the port it's listed with.
+	given = given || slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool {
+		return r.Port == port || r.port() == port && s.dev.watching[r.Tab]
+	}), s.devLive)
 	said := portAnswers
 	if !given {
 		said = s.devTaken(port)

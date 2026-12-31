@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/devservers"
+	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // slowPorts has no port answer in time, as on a busy computer. It's called
@@ -82,13 +84,40 @@ func TestASlowLookLeavesAServerAsItWas(t *testing.T) {
 	if infos := w.srv.serverInfos(w.project); len(infos) != 1 || infos[0].State != devUp {
 		t.Errorf("the window has %+v", infos)
 	}
-	// One that goes on not saying, as a hung program's does, isn't up for good.
-	run, _ := w.srv.dev.run(w.project, "web")
-	w.srv.dev.mu.Lock()
-	w.srv.dev.slow[run.Tab] = time.Now().Add(-devSlowFor)
-	w.srv.dev.mu.Unlock()
+	w.srv.dev.change(func(d *devSaved) { d.Runs[w.project]["web"].Up = false })
 	if r := w.must("dev-get", w.a, devArgs{Name: "web"}); r.State != devSilent || strings.Contains(r.Text, "nothing answers") || !strings.Contains(r.Text, "couldn't tell") {
 		t.Errorf("one that wasn't: %+v", r)
+	}
+}
+
+// A port that goes on not saying, as a hung program's does, isn't up for good,
+// and one that answers when it's tried again stays up.
+func TestAPortThatDidntSayIsTriedAgain(t *testing.T) {
+	for _, answers := range []bool{true, false} {
+		t.Run("answers: "+strconv.FormatBool(answers), func(t *testing.T) {
+			every, long := devLookEvery, devSlowFor
+			t.Cleanup(func() { devLookEvery, devSlowFor = every, long })
+			devLookEvery, devSlowFor = 10*time.Millisecond, 200*time.Millisecond
+			if !answers {
+				slowPorts(t)
+			}
+			w := devWorldWith(t)
+			ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			run := w.noted(true)
+			w.srv.lookAgain(w.project, run) // as after a look that didn't say
+			eventually(t, busy, "it to be tried again", func() bool {
+				w.srv.dev.mu.Lock()
+				defer w.srv.dev.mu.Unlock()
+				return !w.srv.dev.slow[run.Tab]
+			})
+			if now, _ := w.srv.dev.run(w.project, "web"); now.Up != answers {
+				t.Errorf("up is %v", now.Up)
+			}
+		})
 	}
 }
 
@@ -106,6 +135,10 @@ func TestASlowLookLetsNoCopyThrough(t *testing.T) {
 			text := got.(devReply).Text
 			if !strings.Contains(text, "is running already") || !strings.Contains(text, "but may not answer") || strings.Contains(text, "doesn't answer") {
 				t.Errorf("told %q", text)
+			}
+			w.srv.spend.Set(spend.Low)
+			if got, err = w.callAs("dev-copy", w.b, devArgs{Name: "web", Cwd: w.repo}); err != nil || !strings.Contains(got.(devReply).Text, "maybe silent") {
+				t.Errorf("on low told %+v, %v", got, err)
 			}
 		})
 	}
@@ -140,11 +173,20 @@ func TestAPortIsFreeOnlyWhenBothAddressesSaySo(t *testing.T) {
 // A shared server has its port from its start, before it answers there.
 func TestAServerStillStartingHasItsPort(t *testing.T) {
 	w := devWorldWith(t)
-	w.noted(false)
+	web := devservers.Entry{Name: "web", Port: w.port, Command: []string{"sleep", "100"}}
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &web})
+	w.must("dev-start", w.a, devArgs{Name: "web"})
 	api := devservers.Entry{Name: "api", Port: w.port, Command: []string{"sleep", "100"}}
 	w.must("dev-add", w.a, devArgs{Name: "api", Entry: &api})
 	if _, _, err := w.do("dev-start", w.a, askYes, devArgs{Name: "api"}); err == nil || !strings.Contains(err.Error(), "dev server web has port") {
 		t.Errorf("it was started on web's: %v", err)
+	}
+	// One that has been given up on doesn't use it, so the port itself says.
+	w.srv.dev.mu.Lock()
+	clear(w.srv.dev.watching)
+	w.srv.dev.mu.Unlock()
+	if _, _, err := w.do("dev-start", w.a, askYes, devArgs{Name: "api"}); err != nil {
+		t.Errorf("a silent one's port that's free: %v", err)
 	}
 }
 
@@ -164,6 +206,22 @@ func TestSlowGitIsSaidOfASharedServer(t *testing.T) {
 	got, err := w.callAs("dev-copy", w.b, devArgs{Name: "web", Cwd: photos})
 	if err != nil || !strings.Contains(got.(devReply).Text, "couldn't tell whether that's your checkout") {
 		t.Errorf("a copy is told %+v, %v", got, err)
+	}
+	// The one it runs from is known without git.
+	if r := w.must("dev-get", w.b, devArgs{Name: "web", Cwd: w.repo}); strings.Contains(r.Text, "which checkout") {
+		t.Errorf("in its own checkout dev-get says %q", r.Text)
+	}
+	if got, err := w.callAs("dev-copy", w.b, devArgs{Name: "web", Cwd: w.repo}); err != nil || strings.Contains(got.(devReply).Text, "your checkout") {
+		t.Errorf("a copy in its own checkout is told %+v, %v", got, err)
+	}
+	// So is a worktree's own.
+	w.srv.dev.change(func(d *devSaved) {
+		r := d.Runs[w.project]["web"]
+		r.Entry.PerWorktree, r.Root = true, sameplace.Real(photos)
+		d.Runs[w.project] = map[string]*devRun{r.key(): r}
+	})
+	if got, err := w.callAs("dev-copy", w.b, devArgs{Name: "web", Cwd: photos, Root: sameplace.Real(photos)}); err != nil || !strings.Contains(got.(devReply).Text, "is running already") || strings.Contains(got.(devReply).Text, "your checkout") {
+		t.Errorf("a copy of its worktree's own is told %+v, %v", got, err)
 	}
 }
 
