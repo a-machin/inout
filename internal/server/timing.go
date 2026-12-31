@@ -22,6 +22,7 @@ var fromWindows = map[string]bool{}
 
 func init() {
 	for _, t := range []string{
+		protocol.TypeGoodMoment,
 		protocol.TypeHello, protocol.TypeShow, protocol.TypeKey, protocol.TypePaste, protocol.TypeWheel, protocol.TypeMouse,
 		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,

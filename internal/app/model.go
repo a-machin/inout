@@ -370,6 +370,8 @@ type Model struct {
 	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
 	goesDraft *goesForm        // the form for a new one, kept while it is closed
 
+	// moment is that it's a good moment to get up, nil for no line (goodmoment.go).
+	moment        *protocol.Moment
 	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
 	touched       bool           // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped      // A's last key when it was typing (typing.go)
@@ -563,7 +565,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noteVisit()
 		m.noteProject()
 		m.notesOnFloat()
-		m.settleBays(msg) // last: the list may now be another project's
+		m.momentTouched(msg) // once a click on it has been handled
+		m.settleBays(msg)    // last: the list may now be another project's
 	}()
 	m.bayUsed(msg)
 	switch msg.(type) {
@@ -878,6 +881,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.focusLeft = nil // the server may not have heard
+		m.moment = nil    // a server that has just started says when again
 		m.awayAgain()
 		m.goesAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them

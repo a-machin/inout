@@ -461,6 +461,11 @@ func (m *Model) barPress(x int) tea.Cmd {
 				m.leaveFocus()
 				return nil
 			}
+			if sp.moment {
+				m.barChanged = m.now()
+				m.stopMoments()
+				return nil
+			}
 			if sp.away {
 				m.barChanged = m.now()
 				return m.openAway()

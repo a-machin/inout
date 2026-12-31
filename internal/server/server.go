@@ -109,6 +109,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
 	srv.away.load() // before a window can say hello
+	srv.moments.load(srv.now())
+	srv.moments.started = srv.now()
 	srv.readDevLists()
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
@@ -172,6 +174,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runStages()
 	srv.wg.Add(1)
 	go srv.watchMemory()
+	srv.wg.Add(1)
+	go srv.watchMoments()
 	go srv.watchForums()
 	go srv.watchWaits()
 	go srv.renewOldViews()
@@ -464,7 +468,9 @@ type Server struct {
 	// click; zero when none has since the server started.
 	lastInput time.Time
 
-	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
+	// moments is when it's a good moment to get up (goodmoment.go).
+	moments goodMoments
+	away    awayState // when a window was last used, kept over restarts (away.go); it has its own lock
 
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.

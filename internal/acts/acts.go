@@ -143,7 +143,7 @@ var whyNot = map[string]string{
 	"start-goes":    "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
 	"compare-goes":  "it's the user's own page, where only they pick; inout goes list has the same",
 	"stop-programs": "it ends programs in a session, so it's the user's to do",
-	"save-setup":    needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
+	"save-setup":    needsHands, "load-setup": asksFirst, "undo-setup": asksFirst, "stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"loose-ends":        "it's the user's list to answer; project_status has what each session left, and send_to_tab can ask for it",

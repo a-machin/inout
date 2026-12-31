@@ -136,6 +136,9 @@ type Settings struct {
 	// MemoryNotice is whether the window says when the computer is very short
 	// of memory, and what would free the most.
 	MemoryNotice bool `json:"memoryNotice"`
+	// GoodMoments is whether the window says when it's a good moment to get up:
+	// sessions are working and nothing has needed the user for a while.
+	GoodMoments bool `json:"goodMoments"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -285,6 +288,7 @@ func plainDefaults() Settings {
 		TabIcons:     "emoji",
 		Notify:       true,
 		MemoryNotice: true,
+		GoodMoments:  true,
 		Motion:       "auto",
 		Theme:        NamedTheme("dark"),
 		Layout:       "full",

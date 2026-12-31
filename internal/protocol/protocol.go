@@ -67,9 +67,13 @@ const (
 	TypeRename = "rename"
 	// focus-mode, from a window: focus mode goes on Project, or off for "".
 	TypeFocusMode = "focus-mode"
-	TypeMove      = "move"
-	TypeRestart   = "restart"
-	TypeShutdown  = "shutdown"
+	// good-moment, to a window: nothing has needed the user for a while, so it's
+	// a good moment to get up, or with no Moment that's over. From a window: it
+	// isn't to be said again today.
+	TypeGoodMoment = "good-moment"
+	TypeMove       = "move"
+	TypeRestart    = "restart"
+	TypeShutdown   = "shutdown"
 	// TypeReload swaps the holder of tab Tab for the build now installed,
 	// keeping its program running; a holder too old to swap has its program
 	// started again. TypeReloadAll does every tab. The window hears how it
@@ -793,6 +797,8 @@ type Message struct {
 	Topbar []Decoration `json:"topbar,omitempty"`
 	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
 	FocusMode *Focus `json:"focusMode,omitempty"`
+	// Moment comes with good-moment.
+	Moment *Moment `json:"moment,omitempty"`
 	// Stray is far too many programs that are in no tab, with a tabs message,
 	// nil for none.
 	Stray *Runaway `json:"stray,omitempty"`
@@ -1438,6 +1444,12 @@ type ProjectSettings struct {
 	Name     string           `json:"name"`
 	Settings []settings.Value `json:"settings"`
 	Problems []string         `json:"problems,omitempty"`
+}
+
+// Moment is a good moment to get up: something is working, and nothing has
+// needed the user since Since (unix seconds).
+type Moment struct {
+	Since int64 `json:"since"`
 }
 
 // Away is a time Ash was away, From to To in unix seconds, and, once Read,

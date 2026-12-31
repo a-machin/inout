@@ -623,6 +623,14 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.closeHolds(c)
 	case protocol.TypeFocusMode:
 		c.srv.setFocus(m.Project)
+	case protocol.TypeGoodMoment:
+		// It writes a file: never on the reader.
+		if c.srv.begin() {
+			go func() {
+				defer c.srv.wg.Done()
+				c.srv.stopMoments()
+			}()
+		}
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:
