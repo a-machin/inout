@@ -33,6 +33,7 @@ const (
 
 	FinishLooseEnds Use = "finish-loose-ends"
 	Corrected       Use = "corrected"
+	WhoIsWoken      Use = "who-is-woken"
 )
 
 // OnLow is what low does to a Use.
@@ -66,8 +67,8 @@ var list = []Entry{
 		"The session opens and waits for the user."},
 	{AboutAsk, "A main agent is asked once to write what its project is about", Stops,
 		"The user can write it in the project's settings."},
-	{ForumWake, "A forum post starts a turn in the session it names", Held,
-		"A post marked as able to wait comes with the session's next turn, and never wakes it. The others still do."},
+	{ForumWake, "A forum post starts a turn in the session it names, and one to all in up to three that wrote or answered the post it answers", Held,
+		"A post marked as able to wait comes with the session's next turn, and never wakes it. One to all wakes nobody, and its author is told so. The others still do."},
 	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
 		"The work would stay stopped, with nobody told."},
 	{SamePlace, "A session about to edit what another has changed is told so, in a line of about 50 tokens", Stops,
@@ -100,6 +101,8 @@ var list = []Entry{
 		"It's only ever asked for, so it always goes ahead."},
 	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,
 		"It's told in at most 60, without the old words. Going on with what was withdrawn would cost more."},
+	{WhoIsWoken, "A session that posts to the forum is told which finished sessions the post wakes and which it doesn't, in at most 300 tokens and mostly under 80", Shorter,
+		"It's told only the names, in at most 130. Without them sessions can wait for a post they already have."},
 }
 
 // List is everything that spends tokens.

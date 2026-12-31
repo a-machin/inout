@@ -375,6 +375,8 @@ func (s *Server) registerMCPCalls() {
 				return nil, err
 			}
 		}
+		follows := s.followed(target.ID, records, post)
+		post.Tabs = append(post.Tabs, follows...)
 		posted, err := s.postToForum(target.ID, post)
 		if err != nil {
 			return nil, err
@@ -401,6 +403,9 @@ func (s *Server) registerMCPCalls() {
 		}
 		if posted.Corrects != "" {
 			return posted.ID + ", " + s.whoIsTold(target.ID, posted), nil
+		}
+		if says := s.whoIsWoken(target.ID, posted, follows, r.Kind == "forum"); says != "" {
+			return posted.ID + ", " + says, nil
 		}
 		return posted.ID, nil
 	}

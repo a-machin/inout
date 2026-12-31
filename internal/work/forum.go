@@ -61,7 +61,8 @@ type Post struct {
 	Kind    string   `json:"kind"` // decision contract status question challenge note
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
-	// Tabs are the sessions Affects names that have no key, by their tab's id.
+	// Tabs are the sessions Affects names that have no key, by their tab's id,
+	// and those a post to all is for by what it answers.
 	Tabs    []string `json:"tabs,omitempty"`
 	ReplyTo string   `json:"replyTo,omitempty"`
 	// Later is the names in Affects with nothing to do about it now (see
