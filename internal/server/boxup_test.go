@@ -28,7 +28,7 @@ func promptedClaude(t *testing.T) (srv *Server, ts *Tabs, dir, id string, pid in
 	pid = pidOf(ts, id)
 	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "test it"})
-	mustTake(t, ts, id, pid, claude.Event{Name: "PreToolUse", SessionID: "s1", ToolName: "Bash", ToolSummary: "Run the tests", Command: "make test"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "PreToolUse", SessionID: "s1", ToolName: "Bash", ToolSummary: "Run the tests", Does: "Run the tests"})
 	return srv, ts, dir, id, pid
 }
 
@@ -116,4 +116,42 @@ func TestABoxIsRightAfterALostConnection(t *testing.T) {
 	if got := news.got(); len(got) != 1 {
 		t.Errorf("told %v", got)
 	}
+}
+
+// A Claude that takes down all it said, or resets its terminal, has no box up.
+func TestABoxGoesWhenAClaudeClearsWhatItSaid(t *testing.T) {
+	_, ts, dir, id, _ := promptedClaude(t)
+	for how, clear := range map[string]func(){
+		"cleared": func() { signals(t, dir, id, "state=clear") },
+		"forgot":  func() { ts.Get(id).Term.SignalForget(); ts.readSignal(id) }, // as a full reset does
+	} {
+		signals(t, dir, id, "state=blocked"+claudeSays+":kind=permission")
+		claudeIs(t, ts, id, claude.NeedsYou)
+		clear()
+		if c := claudeIs(t, ts, id, claude.Working); c.NeedsYou != "" || c.Box != "" {
+			t.Errorf("%s: it still asks %q", how, c.NeedsYou)
+		}
+	}
+}
+
+// A session that had finished before a box came up is still finished once it's
+// answered, when InOut restarted in between.
+func TestABoxOverAFinishedClaudeLeavesItSoAfterARestart(t *testing.T) {
+	_, first, dir, id, pid := promptedClaude(t)
+	mustTake(t, first, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	signals(t, dir, id, "state=blocked"+claudeSays+":kind=question")
+	claudeIs(t, first, id, claude.NeedsYou)
+	first.DetachAll()
+
+	second := newTabs(t)
+	srv := newServer(second, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	Start(second, saved(t))
+	eventually(t, 10*time.Second, "the box to be read again", func() bool {
+		tab := second.Get(id)
+		return tab != nil && tab.Record.Claude != nil && tab.Record.Claude.Box != ""
+	})
+	signals(t, dir, id, "state=idle"+claudeSays)
+	claudeIs(t, second, id, claude.Done)
 }

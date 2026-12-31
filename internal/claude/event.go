@@ -25,7 +25,10 @@ type Event struct {
 	Model            string
 	ToolName         string
 	ToolSummary      string
-	Running          int
+	// Does is ToolSummary when it isn't the command itself, which can hold a
+	// password: what Claude says a command does, or the file.
+	Does    string `json:",omitempty"`
+	Running int
 	// Command is the shell command a PreToolUse is about to run. It's for
 	// inout hook alone and is never sent on.
 	Command string `json:"-"`
@@ -209,9 +212,11 @@ func ParseEvent(r io.Reader) (Event, error) {
 			summary = string(input.Command)
 		}
 		e.ToolSummary = cut(oneLine(summary), SummaryLength)
+		e.Does = cut(oneLine(string(input.Description)), SummaryLength)
 	case "Edit", "Write", "Read", "NotebookEdit":
 		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)
+			e.Does = e.ToolSummary
 		}
 	}
 	// Only here: after a Stop it's the whole of Claude's last reply.

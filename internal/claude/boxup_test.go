@@ -1,16 +1,45 @@
 package claude
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
+
+// using is the hook event before a tool, as the server gets it: read from what
+// Claude sends by inout hook, which leaves some of it out as it passes it on.
+func using(t *testing.T, name, agent, tool string, input map[string]string) Event {
+	t.Helper()
+	sent, err := json.Marshal(map[string]any{"hook_event_name": name, "agent_id": agent, "tool_name": tool, "tool_input": input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := ParseEvent(strings.NewReader(string(sent)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	passed, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Event
+	if err := json.Unmarshal(passed, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func bash(command, description string) map[string]string {
+	return map[string]string{"command": command, "description": description}
+}
 
 // A box Claude says is up needs the user at once, saying what it's for, and the
 // notice Claude sends about it six seconds later is no news.
 func TestABoxIsKnownBeforeItsNotice(t *testing.T) {
 	now := time.Now()
 	do := func(s Session, e Event) (Session, Effect) { return Apply(s, e, now) }
-	s, _ := do(Session{State: Working}, Event{Name: "PreToolUse", ToolName: "Bash", ToolSummary: "Run the tests", Command: "make test"})
+	s, _ := do(Session{State: Working}, using(t, "PreToolUse", "", "Bash", bash("make test", "Run the tests")))
 	s, news := s.BoxUp("approve", "", "Bash", now)
 	if !news || s.State != NeedsYou || s.NeedsYou != "Claude needs your permission to use Bash: Run the tests" {
 		t.Fatalf("%v, %s %q", news, s.State, s.NeedsYou)
@@ -66,18 +95,19 @@ func TestANoticeStillCountsByItself(t *testing.T) {
 // the desktop and kept in the notifications list, so only the tool is named.
 func TestAnAskNeverShowsACommand(t *testing.T) {
 	for _, tc := range []struct {
-		e    Event
-		want string
+		tool  string
+		input map[string]string
+		want  string
 	}{
-		{Event{ToolName: "Bash", ToolSummary: "curl -H 'key: abc'", Command: "curl -H 'key: abc'"}, "Claude needs your permission to use Bash"},
-		{Event{ToolName: "Edit", ToolSummary: "till.go"}, "Claude needs your permission to use Edit: till.go"},
-		{Event{ToolName: "mcp__till__ring"}, "Claude needs your permission to use mcp__till__ring"},
-		{Event{}, "Claude needs your permission"},
+		{"Bash", bash("curl -H 'key: abc'", ""), "Claude needs your permission to use Bash"},
+		{"Bash", bash("curl -H 'key: abc'", "Fetch the till's page"), "Claude needs your permission to use Bash: Fetch the till's page"},
+		{"Edit", map[string]string{"file_path": "/work/till.go"}, "Claude needs your permission to use Edit: till.go"},
+		{"mcp__till__ring", nil, "Claude needs your permission to use mcp__till__ring"},
+		{"", nil, "Claude needs your permission"},
 	} {
-		tc.e.Name = "PreToolUse"
-		s, _ := Apply(Session{State: Working}, tc.e, time.Now())
+		s, _ := Apply(Session{State: Working}, using(t, "PreToolUse", "", tc.tool, tc.input), time.Now())
 		if s, _ = s.BoxUp("approve", "", "", time.Now()); s.NeedsYou != tc.want {
-			t.Errorf("%+v asks %q, want %q", tc.e, s.NeedsYou, tc.want)
+			t.Errorf("%s %v asks %q, want %q", tc.tool, tc.input, s.NeedsYou, tc.want)
 		}
 	}
 }
@@ -98,16 +128,66 @@ func TestABoxOverAStoppedSessionLeavesItSo(t *testing.T) {
 	}
 }
 
-// A hook for another agent's tool doesn't change what the box is said to be for.
+// What a box is said to be for is never another tool's: with two of the same kind
+// about to run, only the tool is named, as Claude doesn't say which it asks about.
 func TestABoxNamesItsOwnTool(t *testing.T) {
 	now := time.Now()
-	s, _ := Apply(Session{State: Working}, Event{Name: "PreToolUse", ToolName: "Bash", ToolSummary: "Run the tests"}, now)
-	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Read", ToolSummary: "till.go", AgentID: "a1"}, now)
-	if s, _ = s.BoxUp("approve", "", "Bash", now); s.NeedsYou != "Claude needs your permission to use Bash" {
-		t.Errorf("it asks %q", s.NeedsYou)
+	pre := func(agent, tool, does string) Event { return using(t, "PreToolUse", agent, tool, bash("make", does)) }
+	post := func(agent, tool, does string) Event { return using(t, "PostToolUse", agent, tool, bash("make", does)) }
+	const plain, tests = "Claude needs your permission to use Bash", "Claude needs your permission to use Bash: Run the tests"
+	mine := pre("", "Bash", "Run the tests")
+	for _, tc := range []struct {
+		name   string
+		events []Event
+		want   string
+	}{
+		{"by itself", []Event{mine}, tests},
+		{"a subagent's other tool", []Event{mine, pre("a1", "Grep", "")}, tests},
+		{"a subagent's Bash", []Event{mine, pre("a1", "Bash", "Clean up")}, plain},
+		{"a subagent's Bash before it", []Event{pre("a1", "Bash", "Clean up"), mine}, plain},
+		{"a subagent's Bash that has run", []Event{mine, pre("a1", "Bash", "Clean up"), post("a1", "Bash", "Clean up")}, tests},
+		{"two of its own at once", []Event{mine, pre("", "Bash", "Clean up")}, plain},
+		{"its last one, which has run", []Event{pre("", "Bash", "Clean up"), post("", "Bash", "Clean up"), mine}, tests},
+		{"one from the last turn that never ran", []Event{pre("", "Bash", "Clean up"), {Name: "UserPromptSubmit", Prompt: "no"}, mine}, tests},
+	} {
+		s := Session{State: Working}
+		for _, e := range tc.events {
+			s, _ = Apply(s, e, now)
+		}
+		if s, _ = s.BoxUp("approve", "", "Bash", now); s.NeedsYou != tc.want {
+			t.Errorf("%s: it asks %q, want %q", tc.name, s.NeedsYou, tc.want)
+		}
+		s, _ = Apply(s, pre("a2", "Bash", "Look"), now)
+		if _, again := s.BoxUp("approve", "", "Bash", now); again {
+			t.Errorf("%s: the same box was told again after another agent's hook", tc.name)
+		}
 	}
-	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Grep", AgentID: "a1"}, now)
-	if _, again := s.BoxUp("approve", "", "Bash", now); again {
-		t.Error("the same box was told again after another agent's hook")
+}
+
+// After a restart Claude's last words are read again, and a box over a session
+// that had stopped still leaves it so, by a key too when Claude says no more.
+func TestABoxOverAStoppedSessionLeavesItSoAfterARestart(t *testing.T) {
+	then, now := time.Now().Add(-time.Hour).Round(0), time.Now()
+	for how, answer := range map[string]func(Session) Session{
+		"Claude says it's gone": func(s Session) Session {
+			s, _ = s.BoxUp("a", "Sign in?", "", now)
+			return s.BoxGone(now)
+		},
+		"a key": func(s Session) Session { return Answered(s, now) },
+	} {
+		for _, was := range []Session{{State: Done, Since: then}, {State: Error, Since: then, Stopped: "usage limit"}} {
+			s, _ := was.BoxUp("a", "Sign in?", "", now)
+			b, err := json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s = Session{}
+			if err := json.Unmarshal(b, &s); err != nil {
+				t.Fatal(err)
+			}
+			if s = answer(s); s.State != was.State || !s.Since.Equal(then) || s.Stopped != was.Stopped || s.Under != nil {
+				t.Errorf("%s, %s: it's %+v", was.State, how, s)
+			}
+		}
 	}
 }

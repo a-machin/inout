@@ -9,6 +9,7 @@ package claude
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -112,12 +113,12 @@ type Session struct {
 	// does something.
 	SentBack time.Time `json:"-"`
 	// Box is the box that Claude itself says is up and needs the user, as Claude
-	// put it, "" for none. It says once it's gone too (see BoxUp). Under is how the
-	// session was before it. MayUse is the tool it's about to run, and MayDo what
-	// for. None is saved: Claude's last words are read again after a restart.
-	Box           string `json:"-"`
-	Under         *Under `json:"-"`
-	MayUse, MayDo string `json:"-"`
+	// put it, "" for none. It says once it's gone too (see BoxUp), and says it all
+	// again after a restart, so it isn't saved. Under is how the session was before
+	// it, which nothing says again.
+	Box   string   `json:"-"`
+	Under *Under   `json:"under,omitempty"`
+	may   []mayUse // the tools about to run, or running, which aren't saved
 }
 
 // Shows is the state s is in as the user sees it, and what it asks him: one
@@ -305,12 +306,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.Model != "" {
 			s.Model = e.Model
 		}
-		s.Box, s.Under = "", nil // it went with the program that had it up
+		s = s.NoBox() // it went with the program that had it up
 		if e.Source == "clear" || before != "" && s.ID != before {
 			s.ClearInChat() // another conversation
 		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
+		s.may = slices.DeleteFunc(slices.Clone(s.may), func(m mayUse) bool { return m.agent == "" }) // one that was refused
 		effect.FirstPrompt = s.LastPrompt == ""
 		if s.WorkFrom.IsZero() {
 			s.WorkFrom = now
@@ -339,7 +341,8 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.NeedsYou = oneLine(e.Message)
 		effect.Became = NeedsYou
 	case "PreToolUse":
-		s.Tool, s.MayUse, s.MayDo = toolLine(e), e.ToolName, toDo(e)
+		s.Tool = toolLine(e)
+		s = s.mayRun(e)
 		if e.AgentID == "" {
 			s.Background, s.TurnEnded = 0, time.Time{}
 			s.SentBack = time.Time{}
@@ -357,6 +360,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if s.State == NeedsYou && s.Box == "" {
 			s = moveTo(s, Working, now)
 		}
+		s = s.mayRun(e)
 		s.Changed = s.Changed || e.Changed
 		s.LastAction = toolLine(e)
 		// Tools run in parallel: only the one that finished stops being the
@@ -374,7 +378,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.TurnEnded = now
 		} else {
 			s = moveTo(s, Done, now)
-			s.TurnEnded = time.Time{}
+			s.TurnEnded, s.may = time.Time{}, nil
 			effect.Became = Done
 		}
 		s.NeedsYou, s.SentBack = "", time.Time{}
@@ -543,20 +547,22 @@ func StartOver(s Session) Session {
 
 // Answered is s after a key was typed in its tab: answering an ask (approving,
 // or Esc) always takes a key, so a Claude that needed A is working again
-// from now.
+// from now, or as it was if it had stopped before a box came up.
 func Answered(s Session, now time.Time) Session {
 	if s.State != NeedsYou || s.AtStart { // a key there may only move the choice
 		return s
 	}
-	return moveTo(s, Working, now)
+	return s.afterBox(now)
 }
 
 // Under is how a session was as a box came up over it. One can come up when no
 // turn is under way, to sign in to something say, and then no hook follows it.
 type Under struct {
-	State                   State
-	Since, TurnEnded, Lifts time.Time
-	Stopped                 string
+	State     State     `json:"state,omitempty"`
+	Since     time.Time `json:"since,omitzero"`
+	TurnEnded time.Time `json:"turnEnded,omitzero"`
+	Lifts     time.Time `json:"lifts,omitzero"`
+	Stopped   string    `json:"stopped,omitempty"`
 }
 
 // BoxUp is s once Claude has said box is up, which only the user can answer, and
@@ -586,6 +592,17 @@ func (s Session) BoxGone(now time.Time) Session {
 	if s.State != NeedsYou || s.Box == "" {
 		return s
 	}
+	return s.afterBox(now)
+}
+
+// NoBox is s with no box up and no tool about to run, as its program has gone.
+func (s Session) NoBox() Session {
+	s.Box, s.Under, s.may = "", nil, nil
+	return s
+}
+
+// afterBox is s once what it needed the user for is answered.
+func (s Session) afterBox(now time.Time) Session {
 	u := s.Under
 	if u == nil || u.State == Working {
 		return moveTo(s, Working, now)
@@ -595,29 +612,53 @@ func (s Session) BoxGone(now time.Time) Session {
 	return s
 }
 
-// needsPermission asks for permission to use tool, saying what for when that's
-// the tool the last hook was about: another agent's may have come since.
+// needsPermission asks for permission to use tool, saying what for. Claude doesn't
+// say which use of it it asks about, so with several that differ about to run,
+// a subagent's say, only the tool is named.
 func (s Session) needsPermission(tool string) string {
-	asks := "Claude needs your permission"
-	if tool == "" {
-		tool = s.MayUse
+	var of []mayUse
+	for _, m := range s.may {
+		if tool == "" || m.tool == tool {
+			of = append(of, m)
+		}
 	}
+	does := ""
+	for i, m := range of {
+		if i == 0 {
+			tool, does = m.tool, m.does
+			continue
+		}
+		if m.tool != tool {
+			tool = ""
+		}
+		if m.tool != tool || m.does != does {
+			does = ""
+		}
+	}
+	asks := "Claude needs your permission"
 	if tool != "" {
 		asks += " to use " + tool
 	}
-	if tool == s.MayUse && s.MayDo != "" {
-		asks += ": " + s.MayDo
+	if does != "" {
+		asks += ": " + does
 	}
 	return asks
 }
 
-// toDo is what e's tool is about to do. A command is left out, as it can hold a
-// password: only what Claude says of it is given.
-func toDo(e Event) string {
-	if e.ToolSummary == cut(oneLine(e.Command), SummaryLength) {
-		return ""
+// mayUse is a tool that's about to run, or running: whose it is, "" for the
+// session itself, and what it does, "" when only the command says.
+type mayUse struct{ agent, tool, does string }
+
+// mayRun is s with the tool e is for about to run, or no longer once it has run.
+// The list is made afresh, as copies of s share it.
+func (s Session) mayRun(e Event) Session {
+	it := mayUse{e.AgentID, e.ToolName, e.Does}
+	if e.Name == "PreToolUse" {
+		s.may = append(slices.Clone(s.may), it)
+	} else if i := slices.Index(s.may, it); i >= 0 {
+		s.may = slices.Delete(slices.Clone(s.may), i, i+1)
 	}
-	return e.ToolSummary
+	return s
 }
 
 // boxed are the notices that come after a box Claude has said is up.

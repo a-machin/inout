@@ -300,11 +300,12 @@ type boxNews struct {
 
 // boxLocked takes from what e's Claude prints whether a box of its is up. It's
 // nil when that changes nothing. A Claude whose hooks haven't come is left to
-// what's read off its screen. What's read again after a restart, or once a lost
+// what's read off its screen. One that has taken down all it said, or reset its
+// terminal, has no box up. What's read again after a restart, or once a lost
 // connection is back, counts too but is no news. ts.mu must be held.
 func (e *entry) boxLocked(now time.Time) *boxNews {
 	c, st := e.tab.Record.Claude, e.signal.Status
-	if c == nil || c.PID == 0 || st.From.App != claudeApp {
+	if c == nil || c.PID == 0 || st.From.App != claudeApp && st.State != progstatus.Unknown {
 		return nil
 	}
 	b := boxNews{was: c.State}
