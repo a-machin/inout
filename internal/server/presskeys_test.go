@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,9 @@ const takesKeys = "stty raw -echo; printf 'ready\\r\\n'; exec cat -v"
 // keysShell is a shell tab, id, that the session in tab caller opened, at its prompt.
 func keysShell(t *testing.T) (srv *Server, ts *Tabs, caller, id, dir string) {
 	t.Helper()
+	named := keyPrograms
+	keyPrograms = append(slices.Clone(named), keyProgram{name: "cat", files: []string{"cat"}}, keyProgram{name: "script", files: []string{"script"}})
+	t.Cleanup(func() { keyPrograms = named })
 	srv, ts, ids, dir := callServer(t, "caller", "plain")
 	caller = ids["caller"]
 	withSession(ts, caller, "sess-1")
@@ -77,6 +81,9 @@ func TestNoKeyAnswersWhatIsTheUsers(t *testing.T) {
 		"a password":              {"stty -echo; printf 'Password: '; exec cat", "Password:", "a whole line", true},
 		"a question":              {"stty raw -echo; printf 'Delete it? '; exec cat -v", "Delete it?", "a question", true},
 		"a choice":                {"stty raw -echo; printf 'Go live\\r\\n  ❯ Yes\\r\\n    No\\r\\n'; exec cat -v", "No", "a question", true},
+		"a program not named":     {"stty raw -echo; printf 'ready\\r\\n'; exec tail -f /dev/null", "ready", "nvim, nano, less", true},
+		"cat, with one not named": {"stty raw -echo; printf 'ready\\r\\n'; tail -f /dev/null | cat -v", "ready", "nvim, nano, less", true},
+		"a full-screen question":  {"stty raw -echo; printf '\\033[?1049hDelete it? '; exec cat -v", "Delete it?", "a question", true},
 		"a shell in the shell":    {"printf 'ready\\n'; exec bash --norc", "ready", "at a shell's prompt", true},
 		"an agent in the program": {"stty raw -echo; ./codex", "ready", "codex running in it", false},
 		"tmux":                    {"stty raw -echo; ./tmux", "ready", "tmux running in it", false},
@@ -191,6 +198,42 @@ func TestAListOfKeysGoesWholeOrSaysWhatWent(t *testing.T) {
 	waitScreen(t, ts.Get(id), "cdg")
 	if screenHas(ts.Get(id), "ab") {
 		t.Error("part of a refused list was pressed")
+	}
+}
+
+// Under script, a password asked for looks like a program that takes each key.
+func TestNoKeyGoesToATerminalInsideTheTerminal(t *testing.T) {
+	srv, ts, caller, id, _ := keysShell(t)
+	if _, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": "script -q /dev/null", "enter": true}); fail != "" {
+		t.Fatal(fail)
+	}
+	eventually(t, busy, "script to be in front", func() bool { return !shellInFront(ts.Get(id)) })
+	fail := ""
+	eventually(t, busy, "the shell in it", func() bool {
+		fail = press(t, srv, caller, id, "y")
+		return strings.Contains(fail, "a terminal of its own")
+	})
+}
+
+func TestKeyProgramOf(t *testing.T) {
+	for line, want := range map[string]string{
+		"vim /work/till":                   "vim",
+		"vim.basic a":                      "vim",
+		"python3.13":                       "a python prompt",
+		"Python -q":                        "a python prompt",
+		"python3 ask.py":                   "",
+		"python3 -c input()":               "",
+		"node":                             "a node prompt",
+		"node cli.js":                      "",
+		"nvim --server /tmp/a --remote-ui": "",
+		"vim --remote a":                   "",
+		"lazygit":                          "",
+		"2.1.0":                            "",
+	} {
+		args := strings.Fields(line)
+		if k, _ := keyProgramOf(args[0], args); k.name != want {
+			t.Errorf("%s: %q, want %q", line, k.name, want)
+		}
 	}
 }
 

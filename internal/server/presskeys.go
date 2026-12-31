@@ -217,6 +217,7 @@ var (
 	errUnknownWait = errors.New("has a program in it, and InOut can't tell what it waits for: only ctrl+c can be pressed")
 	errShowsAsk    = errors.New("seems to show a question, which is the user's to answer: only ctrl+c can be pressed")
 	errCantLook    = errors.New("has a program in it that InOut can't look into: only ctrl+c can be pressed")
+	errInner       = errors.New("has a program in a terminal of its own inside it, where InOut can't tell what's asked: only ctrl+c can be pressed")
 	errProgramGone = errors.New("has gone, or its program has")
 )
 
@@ -252,7 +253,9 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 	case r.Draft && !r.DraftLeft:
 		return nil, errHeldDraft
 	}
-	hides, unsure := agentUnder(tm.ProgramPID(), agents)
+	top := tm.ProgramPID()
+	list, err := programsUnder(top)
+	hides, unsure := agentIn(list, agents)
 	if hides != "" {
 		return nil, fmt.Errorf("has %s running in it, where a key could answer something the user is asked", hides)
 	}
@@ -262,16 +265,22 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 		return tm, nil
 	case prompt:
 		return nil, errAtPrompt
-	case unsure:
+	case unsure || err != nil:
 		return nil, errCantLook
+	case innerTerminal(top, list):
+		return nil, errInner
 	}
-	switch waits, ok := waitsForLine(tm.ProgramPID()); {
+	program, named := keyProgramIn(top, list)
+	if !named {
+		return nil, fmt.Errorf("has a program in front that keys don't go to: they go to %s. Only ctrl+c can be pressed", keyProgramsSaid())
+	}
+	switch waits, ok := waitsForLine(top); {
 	case !ok:
 		return nil, errUnknownWait
 	case waits:
 		return nil, errWaitsLine
-	case !tm.Modes().AltScreen && showsAsk(tm.SolidLines()):
-		return nil, errShowsAsk // a file in vim can have one in it
+	case !program.ownText && showsAsk(tm.SolidLines()):
+		return nil, errShowsAsk
 	}
 	return tm, nil
 }
@@ -299,8 +308,7 @@ var (
 // be under it, with the cursor anywhere or hidden.
 const askLines = 8
 
-// showsAsk is whether lines, the screen of a program that doesn't fill it, has a
-// question or a choice in it.
+// showsAsk is whether lines, the screen of a program, has a question or a choice in it.
 func showsAsk(lines []string) bool {
 	left := askLines
 	for _, l := range slices.Backward(lines) {
@@ -329,15 +337,10 @@ var outOfSight = []string{
 // allPrograms is machine.Processes. A var so tests can stand in for it.
 var allPrograms = machine.Processes
 
-// agentUnder names the first program that is an agent, may have one out of sight or is
-// InOut, of those that program top has started or that share its terminal. A window of
-// InOut's asks the user things too. unsure is that there's one it can't tell of, such as
-// another user's.
-func agentUnder(top int, agents []string) (name string, unsure bool) {
-	list, err := programsUnder(top)
-	if err != nil {
-		return "", true
-	}
+// agentIn names the first of list that is an agent, may have one out of sight or is
+// InOut. A window of InOut's asks the user things too. unsure is that there's one it
+// can't tell of, such as another user's.
+func agentIn(list []machine.Process, agents []string) (name string, unsure bool) {
 	for _, p := range list {
 		args := processArgs(p.PID)
 		if name := agentNamed(p.FullName(), args, agents); name != "" {
@@ -384,7 +387,7 @@ func programsUnder(top int) (in []machine.Process, err error) {
 }
 
 // agentNamed is what the program with that name and arguments is called, when it's one
-// that agentUnder looks for, "" when it isn't.
+// that agentIn looks for, "" when it isn't.
 func agentNamed(name string, args, agents []string) string {
 	ran := []string{name}
 	if len(args) > 0 {

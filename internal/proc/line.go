@@ -2,6 +2,12 @@ package proc
 
 import "golang.org/x/sys/unix"
 
+// Terminal is the file of pid's terminal, "" for none.
+func Terminal(pid int) string {
+	path, _ := terminalOf(pid)
+	return path
+}
+
 // WaitsForLine reports whether pid's terminal hands over what is typed a whole
 // line at a time, as it does for a password or a typed yes or no. A shell at its
 // prompt, vim and less take each key as it comes. ok is false when that can't be
