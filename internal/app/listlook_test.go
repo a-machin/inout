@@ -82,8 +82,8 @@ func everythingWindow(t *testing.T) *harness {
 	var projects []protocol.ProjectInfo
 	for i, p := range []struct{ name, repo string }{
 		{"InOut", "inout"}, {"Decisions", "inout"}, {"InOut plugins", "inout"}, {"InOut redesign", "inout"},
-		{"AB-616", "kitchen-timer"}, {"RFC-117", "kitchen-timer"}, {"AB-478", "kitchen-timer"}, {"Dev Env", "kitchen-timer"},
-		{"Foundry", "foundry-game"}, {"General", ""}, {"book-clue", ""}, {"AB-430", ""}, {"AB-887", ""},
+		{"AB-642", "kitchen-timer"}, {"RFC-117", "kitchen-timer"}, {"AB-425", "kitchen-timer"}, {"Dev Env", "kitchen-timer"},
+		{"Foundry", "foundry-game"}, {"General", ""}, {"book-clue", ""}, {"AB-412", ""}, {"AB-864", ""},
 	} {
 		info := protocol.ProjectInfo{ID: fmt.Sprint("p", i), Name: p.name}
 		if p.repo != "" {
@@ -124,10 +124,10 @@ func TestLookColumn2(t *testing.T) {
 		tabs := []protocol.TabInfo{
 			{ID: "f", Kind: "forum", Name: "forum", ProjectID: "sd"},
 			{ID: "m", Key: "main", Name: "main", Kind: "claude", ProjectID: "sd", State: "done", Since: clockAt(11, 30),
-				Record: &protocol.SessionRecord{Now: "PR 65 review answered; waiting on the 1C prompt to finish."}},
+				Record: &protocol.SessionRecord{Now: "PR 12 review answered; waiting on the 1C prompt to finish."}},
 		}
-		for i, name := range []string{"Session policy prompt 1C", "Expired sign-in prompt 1B", "PR 65 approach review",
-			"1D-runbook.md", "AB-887 recipe import", "AB-494 integration prompt", "ADR notes"} {
+		for i, name := range []string{"Picnic weekend prompt 1C", "Expired sign-in prompt 1B", "PR 12 approach review",
+			"1D-runbook.md", "AB-864 recipe import", "AB-440 integration prompt", "ADR notes"} {
 			tab := protocol.TabInfo{ID: fmt.Sprint("s", i), Name: name, Kind: "claude", ProjectID: "sd", State: "done",
 				Repo: "/r/kitchen-timer", Colour: "#ff7eb6"}
 			if i == 0 {
@@ -135,7 +135,7 @@ func TestLookColumn2(t *testing.T) {
 			}
 			tabs = append(tabs, tab)
 		}
-		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "sd", Name: "AB-616 Session policy", Repo: "/r/kitchen-timer", Main: "m",
+		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "sd", Name: "AB-642 Picnic weekend", Repo: "/r/kitchen-timer", Main: "m",
 			Working: 1, Done: 6, ForumLatest: &protocol.ForumPost{From: "decision", Text: "idle timeout 30m"}}}, "sd")
 		h.m.SelectTab("s0")
 		h.m.Focus(BlockProjects)

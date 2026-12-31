@@ -83,7 +83,7 @@ func (m *Model) syncAsk() {
 		return
 	}
 	if m.whereAsked != nil {
-		m.syncWhere() // what he's typing goes nowhere, so there's nothing to wait for
+		m.syncWhere() // what they're typing goes nowhere, so there's nothing to wait for
 		return
 	}
 	here := m.here()
@@ -191,8 +191,8 @@ func cleanLines(body string) string {
 const pauseToAnswer = "pause typing to answer"
 
 // askKey is a key while a command's question shows. Nobody pressed anything
-// for it to open, so it's only an answer once Ash has left the keys alone for
-// typingPause: the y of a word he's typing isn't a yes, nor is one that starts a word
+// for it to open, so it's only an answer once the user has left the keys alone for
+// typingPause: the y of a word they're typing isn't a yes, nor is one that starts a word
 // (answerWith). What's typed until then is dropped, as it may have been meant for either.
 func (m *Model) askKey(k string) tea.Cmd {
 	if m.askPausing() {

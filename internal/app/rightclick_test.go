@@ -194,7 +194,7 @@ func TestSettingsSayTheRightClickOnlyWithRoom(t *testing.T) {
 func TestARightClickOnTheListOfNotificationsOpensTheirSettings(t *testing.T) {
 	const on = "/notify/"
 	h := s01Window(t, "5j1")
-	h.m.notesAll = []protocol.Notification{{At: h.m.now().UnixMilli() + 1, Kind: "waiting", Tab: "ab616-1", Name: "5J1", Text: "rain at three"}}
+	h.m.notesAll = []protocol.Notification{{At: h.m.now().UnixMilli() + 1, Kind: "waiting", Tab: "ab642-1", Name: "5J1", Text: "rain at three"}}
 	b := h.m.blockAt(BlockEverything).(*everythingBlock)
 	r, _ := h.m.blockRect(BlockEverything)
 	at := slices.IndexFunc(b.rows(h.m), func(r evRow) bool { return r.kind == evNotes })

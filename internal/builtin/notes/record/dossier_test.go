@@ -20,8 +20,8 @@ func TestNormalise(t *testing.T) {
 			{"name": "   ", "state": "done"}
 		],
 		"links": [
-			{"title": "AB-494", "url": "https://jira.test/browse/AB-494", "note": "Created"},
-			{"title": "Repeat", "url": "https://jira.test/browse/AB-494", "note": ""},
+			{"title": "AB-440", "url": "https://jira.test/browse/AB-440", "note": "Created"},
+			{"title": "Repeat", "url": "https://jira.test/browse/AB-440", "note": ""},
 			{"title": "Local", "url": "file:///tmp/x", "note": ""},
 			{"title": "", "url": " http://wiki.test/page ", "note": "Read"}
 		],
@@ -46,7 +46,7 @@ func TestNormalise(t *testing.T) {
 			{Name: "Docs", State: "pending"},
 		},
 		Links: []Link{
-			{Title: "AB-494", URL: "https://jira.test/browse/AB-494", Note: "Created"},
+			{Title: "AB-440", URL: "https://jira.test/browse/AB-440", Note: "Created"},
 			{Title: "http://wiki.test/page", URL: "http://wiki.test/page", Note: "Read"},
 		},
 		Decisions: []string{"Use one list", "No copies on the phone"},
@@ -86,7 +86,7 @@ func TestAskCardNormalise(t *testing.T) {
 
 func TestDossierText(t *testing.T) {
 	d := Dossier{
-		Title:    "AB-494 · Shared shopping lists",
+		Title:    "AB-440 · Shared shopping lists",
 		Summary:  "Shared shopping lists for the app.\nTests next.",
 		Now:      "Task 2: tests",
 		Hashtags: []string{"auth", "lists"},
@@ -97,22 +97,22 @@ func TestDossierText(t *testing.T) {
 			{Name: "Deploy", State: "blocked", Detail: "waiting on CI"},
 		},
 		Links: []Link{
-			{Title: "AB-494 · this session's ticket", URL: "https://jira.test/browse/AB-494", Note: "In development"},
+			{Title: "AB-440 · this session's ticket", URL: "https://jira.test/browse/AB-440", Note: "In development"},
 			{Title: "PR #231", URL: "https://github.test/pr/231"},
 		},
 		Decisions: []string{"Use one list: no copies"},
-		Details:   []string{"Branch ab-494"},
+		Details:   []string{"Branch ab-440"},
 		ForYou:    "Sign in",
 		Mark:      "review",
 	}
-	want := `AB-494 · Shared shopping lists
+	want := `AB-440 · Shared shopping lists
 Shared shopping lists for the app.
 Tests next.
 Now: Task 2: tests
 #auth #lists
 
 Links
-- AB-494 · this session's ticket (In development): https://jira.test/browse/AB-494
+- AB-440 · this session's ticket (In development): https://jira.test/browse/AB-440
 - PR #231: https://github.test/pr/231
 
 Plan (37% done)
@@ -125,7 +125,7 @@ Decisions
 - Use one list: no copies
 
 Details
-- Branch ab-494`
+- Branch ab-440`
 	if got := d.Text(); got != want {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
 	}

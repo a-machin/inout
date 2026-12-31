@@ -36,7 +36,7 @@ Built since, and not in any stage below:
 - Going back to the last project (prefix then `shift+tab`).
 - Improving a prompt while you write it: a rough draft rewritten into a full brief (prefix then `W`).
 - Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
-- Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
+- Typing goes only where the user is looking: keys typed as the window changes under them are held, not sent to the wrong program.
 - Other agents beside Claude, such as Codex, each described by a small file ([docs/agents.md](agents.md)).
 - An agent doing things in InOut by name when asked, such as splitting two tabs or folding a repo (`inout act`, and the `run_action` tool).
 - Moving your settings, themes, agents and roles to another computer as one file (`inout config`).

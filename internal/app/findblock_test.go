@@ -20,7 +20,7 @@ import (
 func findProjectsNow() []protocol.ProjectInfo {
 	return []protocol.ProjectInfo{
 		{ID: "dec", Name: "Decisions revamp", Repo: "/src/inout", Main: "decm", Working: 1, NeedsYou: 1, Done: 1},
-		{ID: "sd", Name: "Session policy", Ticket: "AB-616", Repo: "/src/kitchen-timer", Working: 1},
+		{ID: "sd", Name: "Picnic weekend", Ticket: "AB-642", Repo: "/src/kitchen-timer", Working: 1},
 		{ID: "old", Name: "Old dashboard", Archived: true},
 	}
 }
@@ -124,7 +124,7 @@ func searchRows(h *harness) []string {
 func TestFindProjects(t *testing.T) {
 	h := findWindow(t, "5k1")
 	for q, want := range map[string]string{
-		"ab": "AB-616 Session policy", "ab616": "AB-616 Session policy", "policy": "AB-616 Session policy",
+		"ab": "AB-642 Picnic weekend", "ab642": "AB-642 Picnic weekend", "picnic": "AB-642 Picnic weekend",
 		"REVAMP": "Decisions revamp", "old": "",
 	} {
 		if got := found(h.m.findHits(q, nil), findProjects); got != want {
@@ -139,7 +139,7 @@ func TestFindSessions(t *testing.T) {
 	h := findWindow(t, "5k1")
 	for q, want := range map[string]string{
 		"dash": "2F1 Dashboard · Decisions revamp", "2f1": "2F1 Dashboard · Decisions revamp",
-		"builder": "5K1 Text box · Decisions revamp", "prompt": "1C Prompt · AB-616", "scratch": "scratch shell · Top level",
+		"builder": "5K1 Text box · Decisions revamp", "prompt": "1C Prompt · AB-642", "scratch": "scratch shell · Top level",
 	} {
 		if got := found(h.m.findHits(q, nil), findSessions); got != want {
 			t.Errorf("%q found sessions %q, want %q", q, got, want)
@@ -152,7 +152,7 @@ func TestFindForum(t *testing.T) {
 	for q, want := range map[string]string{
 		"dashboard": "The DASHBOARD reads the log · Decisions revamp",
 		"never":     "The DASHBOARD reads the log · Decisions revamp", // further down the post
-		"1c":        "Cookies last a day · AB-616",                    // who wrote it, by key
+		"1c":        "Cookies last a day · AB-642",                    // who wrote it, by key
 		"ckies":     "",                                               // scattered letters aren't a match in a post
 	} {
 		if got := found(h.m.findHits(q, findPosts(findPostsNow())), findForum); got != want {
@@ -511,7 +511,7 @@ func TestSearchEnterSession(t *testing.T) {
 
 func TestSearchEnterProject(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
-	searchFor(h, "ab616")
+	searchFor(h, "ab642")
 	h.press("enter")
 	h.answer()
 	wantFocus(t, h, BlockList, "enter on a project")
@@ -754,7 +754,7 @@ func TestSearchStaysUnderAFloat(t *testing.T) {
 func TestSearchClosesForThePalettesForum(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	h.press("ctrl+alt+p")
-	typeText(h, "open ab-616's forum")
+	typeText(h, "open ab-642's forum")
 	h.press("enter")
 	h.srv.last(t, protocol.TypeForum)
 	if h.m.searching() != nil {
@@ -1243,14 +1243,14 @@ func TestRenamedSessionRows(t *testing.T) {
 		if strings.Contains(c.search, "Expired") {
 			q = "expired"
 		}
-		if got, want := found(h.m.findHits(q, nil), findSessions), c.search+" · AB-616"; got != want {
+		if got, want := found(h.m.findHits(q, nil), findSessions), c.search+" · AB-642"; got != want {
 			t.Errorf("%+v: search has %q, want %q", c.tab, got, want)
 		}
 		var rows []string
 		for _, it := range h.m.paletteSessions(q) {
 			rows = append(rows, it.label)
 		}
-		if got, want := strings.Join(rows, "|"), c.palette+" · AB-616"; got != want {
+		if got, want := strings.Join(rows, "|"), c.palette+" · AB-642"; got != want {
 			t.Errorf("%+v: the palette has %q, want %q", c.tab, got, want)
 		}
 		if q == "cookies" && (found(h.m.findHits("expired", nil), findSessions) != "" || len(h.m.paletteSessions("expired")) > 0) {
@@ -1285,7 +1285,7 @@ func TestFindBestFirst(t *testing.T) {
 	projects[0].Repo = "/src/kitchen-timer"
 	tabs := append([]protocol.TabInfo{{ID: "hint", Name: "draft a short hint", Kind: "claude", ProjectID: "dec", State: "working"}}, findTabsNow()...)
 	h := col1Window(t, projects, tabs, "5k1")
-	if got, want := found(h.m.findHits("ab", nil), findProjects), "AB-616 Session policy|A wide table day"; got != want {
+	if got, want := found(h.m.findHits("ab", nil), findProjects), "AB-642 Picnic weekend|A wide table day"; got != want {
 		t.Errorf("projects %q, want %q", got, want)
 	}
 	if got, want := found(h.m.findHits("dash", nil), findSessions), "2F1 Dashboard · Decisions revamp|draft a short hint · Decisions revamp"; got != want {
@@ -1298,7 +1298,7 @@ func TestSearchDrawsMarksAndTheHighlight(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	searchFor(h, "e")
 	rows := strings.Join(searchRows(h), "\n")
-	for _, want := range []string{"Decisions revamp           ●1\n", "AB-616 Session policy      ◌1\n", "5J1 Esc back · Decisions r… ●\n"} {
+	for _, want := range []string{"Decisions revamp           ●1\n", "AB-642 Picnic weekend      ◌1\n", "5J1 Esc back · Decisions r… ●\n"} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("no %q in\n%s", want, rows)
 		}
@@ -1313,7 +1313,7 @@ func TestSearchDrawsMarksAndTheHighlight(t *testing.T) {
 		t.Fatalf("%q isn't in the results", text)
 		return 0
 	}
-	on, off := row(onHit(h)), row("AB-616 Session policy")
+	on, off := row(onHit(h)), row("AB-642 Picnic weekend")
 	buf := screenOfView(h)
 	wantCell(t, buf, "the highlighted row", r.X+2, on, th.Text, th.Selected)
 	wantCell(t, buf, "its mark", r.X+r.W-3, on, th.NeedsYou, th.Selected)
@@ -1545,16 +1545,16 @@ func TestSearchEscKeepsAMoveAskedFor(t *testing.T) {
 		{"ctrl+t", func(h *harness) {
 			h.press("ctrl+t")
 			h.tabs(projects, with("new"), "new")
-		}, Selection{Project: "sd", Tab: "new"}, "Session policy"},
+		}, Selection{Project: "sd", Tab: "new"}, "Picnic weekend"},
 		{"prefix c", func(h *harness) {
 			h.press("ctrl+b", "c")
 			h.tabs(projects, with("new"), "new")
-		}, Selection{Project: "sd", Tab: "new"}, "Session policy"},
+		}, Selection{Project: "sd", Tab: "new"}, "Picnic weekend"},
 		{"ctrl+shift+t", func(h *harness) {
 			h.press("ctrl+shift+t")
 			h.srv.last(t, protocol.TypeReopen)
 			goTo(h, with("back"), "back")
-		}, Selection{Project: "sd", Tab: "back"}, "Session policy"},
+		}, Selection{Project: "sd", Tab: "back"}, "Picnic weekend"},
 		{"prefix o", func(h *harness) {
 			pick(h, "dec")
 			goTo(h, findTabsNow(), "5j1")

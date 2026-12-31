@@ -10,17 +10,17 @@
 │ InOP  ◌││ SHELLS                     │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
 │ InOR  ◌││ + New shell                │                                                                               │         │
 │        ││                            │  Eleven others are working and don't need anything.                           │         │
-│ A616  ◌││                            │                                                                               │         │
+│ A642  ◌││                            │                                                                               │         │
 │ R117  ◌││                            │> tell R1 the tag is v2.4.1                                                    │         │
-│ A478  ◌││                            │                                                                               │         │
+│ A425  ◌││                            │                                                                               │         │
 │ DevE  ✓││                            │⏺ Sent. It has picked the release up again.                                    │         │
 │        ││                            │                                                                               │         │
 │ FouG  ◌││                            │────────────────────────────────────────                                       │         │
 │        ││                            │>                                                                              │         │
 │ Gene  ✓││                            │────────────────────────────────────────                                       │         │
 │ booC  ✦││                            │                                                                               │         │
-│ A430  ✓││                            │                                                                               │         │
-│ A478  ✓││                            │                                                                               │         │
+│ A412  ✓││                            │                                                                               │         │
+│ A425  ✓││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │

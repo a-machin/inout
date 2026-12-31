@@ -40,7 +40,7 @@ func (r *timedRun) written(d time.Duration) {
 	r.p.timing.wrote(100, from)
 }
 
-// slow is what the log has as slow, of the sorts Ash feels and busy.
+// slow is what the log has as slow, of the sorts the user feels and busy.
 func (r *timedRun) slow() []perflog.Entry {
 	r.t.Helper()
 	r.log.Flush()

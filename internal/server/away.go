@@ -37,7 +37,7 @@ import (
 const (
 	// awaySaveEvery is how often when a window was last used is written down.
 	awaySaveEvery = time.Minute
-	// awayStale is how long after Ash came back their time away is still what
+	// awayStale is how long after the user came back their time away is still what
 	// the page is about, and awayLately what it covers after that.
 	awayStale, awayLately = 14 * 24 * time.Hour, 7 * 24 * time.Hour
 	// awayMerges is how far back merges are looked for, as a question can be
@@ -253,7 +253,7 @@ func isSession(r store.TabRecord) bool {
 	return r.InBar() && !ownKind(r) && r.Role != roles.Harness && (r.Claude != nil || r.Said != nil || r.Kind == "claude" || r.Kind == agentKind)
 }
 
-// cameBack tells the windows Ash has been away, and saves it.
+// cameBack tells the windows the user has been away, and saves it.
 func (s *Server) cameBack() {
 	if !s.begin() {
 		return
@@ -269,14 +269,14 @@ func (s *Server) cameBack() {
 	}()
 }
 
-// sendAwayTo tells window c, which has just said hello, that Ash has been away.
+// sendAwayTo tells window c, which has just said hello, that the user has been away.
 func (s *Server) sendAwayTo(c *client) {
 	if o := s.away.offer(s.now().Unix()); o != nil {
 		c.send(protocol.Message{Type: protocol.TypeAway, Away: o})
 	}
 }
 
-// awayPage is what happened while Ash was away, now he's opening the page. It
+// awayPage is what happened while the user was away, now they're opening the page. It
 // reads files and asks git, so never on a window's reader.
 func (s *Server) awayPage() *protocol.Away {
 	from, to, none := s.away.open(s.now().Unix())
@@ -285,7 +285,7 @@ func (s *Server) awayPage() *protocol.Away {
 }
 
 // awayIn is what happened between from and to, none as in protocol.Away. It
-// doesn't count as Ash being back. As awayPage, never on a window's reader.
+// doesn't count as the user being back. As awayPage, never on a window's reader.
 func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 	branches := s.away.branches()
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
@@ -518,7 +518,7 @@ func folderGone(dir string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// onPurpose reports whether a tab closed for reason was closed by Ash or by an
+// onPurpose reports whether a tab closed for reason was closed by the user or by an
 // agent, or with its project, rather than its program ending or being lost.
 func onPurpose(reason string) bool {
 	return reason == whyWindow || reason == whyArchived || reason == whyFinished || reason == whyGo || reason == "close_tab" || strings.HasPrefix(reason, "close_tab, ")

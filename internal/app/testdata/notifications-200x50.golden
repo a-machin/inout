@@ -10,20 +10,20 @@
 │ ▾ inout       │                            │ # 3 forum posts · Decisions revamp                                                                       07:56                          │               │
 │   2 InOut     │ SHELLS                     │ ✓ gen finished · General                                                                                 07:48                          │               │
 │▎  3 Decisions │ + New shell                │ ◆ adr added a decision · RFC-117 Shopping API                                                            07:45                          │               │
-│   4 InOut plug│                            │ ✓ ab616 finished · AB-616 Session policy                                                                 07:20                          │               │
+│   4 InOut plug│                            │ ✓ ab642 finished · AB-642 Picnic weekend                                                                 07:20                          │               │
 │   5 InOut rede│                            │ ◌ 1A1 started · Decisions revamp                                                                         07:10                          │               │
 │ ▾ kitchen-time│                            │                                                                                                                                         │               │
-│   6 AB-616 Ses│                            │                                                                                                                                         │               │
+│   6 AB-642 Pic│                            │                                                                                                                                         │               │
 │   7 RFC-117 Sh│                            │                                                                                                                                         │               │
-│   8 AB-478 PR │                            │                                                                                                                                         │               │
+│   8 AB-425 PR │                            │                                                                                                                                         │               │
 │   9 Dev Env to│                            │                                                                                                                                         │               │
 │ ▾ foundry-game│                            │                                                                                                                                         │               │
 │   Foundry game│                            │                                                                                                                                         │               │
 │ ▾ No repo     │                            │                                                                                                                                         │               │
 │   General     │                            │                                                                                                                                         │               │
 │   book-clue-de│                            │                                                                                                                                         │               │
-│   AB-430 runbo│                            │                                                                                                                                         │               │
-│   AB-478/AB-88│                            │                                                                                                                                         │               │
+│   AB-412 runbo│                            │                                                                                                                                         │               │
+│   AB-425/AB-86│                            │                                                                                                                                         │               │
 │ ▸ Archived (3)│                            │                                                                                                                                         │               │
 │               │                            │                                                                                                                                         │               │
 │               │                            │                                                                                                                                         │               │

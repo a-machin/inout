@@ -107,8 +107,8 @@ func TestSidesFor(t *testing.T) {
 func TestPaneNames(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	for id, want := range map[string]string{
-		"h": "Main harness", "loose": "scratch shell · Top level", "sdf": "Forum · AB-616",
-		"sdm": "Project harness · Session policy", "ab1b": "Expired sign-in prompt 1B · AB-616",
+		"h": "Main harness", "loose": "scratch shell · Top level", "sdf": "Forum · AB-642",
+		"sdm": "Project harness · Picnic weekend", "ab1b": "Expired sign-in prompt 1B · AB-642",
 	} {
 		tab, _ := h.m.tabInfo(id)
 		if got := h.m.paneName(tab); got != want {
@@ -172,7 +172,7 @@ func TestSplitListHasEveryOtherOpenTab(t *testing.T) {
 		t.Fatalf("something but tabs is listed:\n%s", h.plain())
 	}
 	rows := rowsOf(h)
-	if !strings.Contains(rows[1], "Pick a tab to put beside 1C Session policy prompt") || indexOfRow(rows, "MAIN AGENTS AND PAGES") < 0 {
+	if !strings.Contains(rows[1], "Pick a tab to put beside 1C Picnic weekend prompt") || indexOfRow(rows, "MAIN AGENTS AND PAGES") < 0 {
 		t.Fatalf("the list:\n%s", h.plain())
 	}
 	// This project's own come first, its main agent before its pages.

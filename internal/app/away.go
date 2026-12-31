@@ -1,6 +1,6 @@
 package app
 
-// This file is what happened while Ash was away: Catch me up as it is after a
+// This file is what happened while the user was away: Catch me up as it is after a
 // long break. The server works it out from what's on record (internal/away),
 // and every line can say where it came from. It answers and closes nothing.
 
@@ -42,7 +42,7 @@ type awayPage struct {
 	open map[string]bool
 	wide int // how wide it was last drawn, 0 before that
 	// alone is that it opened, or took in a newer time away, with nobody
-	// known to be here. The first key or click is what says Ash is back.
+	// known to be here. The first key or click is what says the user is back.
 	alone bool
 	dead  bool // the questions that no longer matter show, everywhere
 	sel   string
@@ -74,7 +74,7 @@ func (m *Model) openAway() tea.Cmd {
 
 func (m *Model) askAway() { m.send(protocol.Message{Type: protocol.TypeAway}) }
 
-// peekAway asks what happened in a's time without that counting as Ash being
+// peekAway asks what happened in a's time without that counting as the user being
 // back.
 func (m *Model) peekAway(a *protocol.Away) {
 	m.send(protocol.Message{Type: protocol.TypeAway, Away: &protocol.Away{From: a.From, To: a.To, None: a.None}})
@@ -103,8 +103,8 @@ func (m *Model) awayAgain() {
 	}
 }
 
-// awayTouched is a key or a click: Ash is here, so a page that opened with
-// nobody known to be has now been opened by him.
+// awayTouched is a key or a click: the user is here, so a page that opened with
+// nobody known to be has now been opened by them.
 func (m *Model) awayTouched() {
 	if p := m.awayUp(); p != nil && p.alone {
 		p.alone = false
@@ -115,12 +115,12 @@ func (m *Model) awayTouched() {
 // awayCame takes what the server says of a time away: what happened, for the
 // page, or that there's one to show. The page opens by itself only in a window
 // nothing has been typed or clicked in, so it never takes a key meant for
-// something else. It opens over the main harness, or a shell waiting on Ash,
+// something else. It opens over the main harness, or a shell waiting on the user,
 // that such a window opened on by itself. Any other window says so on its Catch
 // me up button.
 //
 // A window that's on one project says so on the button too, as this page names
-// every project. Opened by Ash, it shows them all.
+// every project. Opened by the user, it shows them all.
 func (m *Model) awayCame(a *protocol.Away) {
 	page := m.awayUp()
 	switch {

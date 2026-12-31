@@ -148,11 +148,11 @@ var example = []demoProject{
 		}},
 	{Name: "InOut plugins", Shape: "single", Cwd: "repos/inout", Main: "demo:working:Edit plugins/tally/main.go:19"},
 	{Name: "InOut redesign", Shape: "planned", Cwd: "repos/inout", Main: "demo:working:Read canvas/S01-top-level.dc.html:63"},
-	{Name: "AB-616 Session policy", Ticket: "AB-616", Shape: "single", Cwd: "repos/kitchen-timer-ab-616", Main: "demo:working:Edit app/Policies/SessionPolicy.php:47"},
+	{Name: "AB-642 Picnic weekend", Ticket: "AB-642", Shape: "single", Cwd: "repos/kitchen-timer-ab-642", Main: "demo:working:Edit app/Policies/PicnicPolicy.php:47"},
 	{Name: "RFC-117 Shopping API", Ticket: "RFC-117", Shape: "planned", Cwd: "repos/kitchen-timer", Main: "demo:working:WebFetch:58"},
 	// Its main agent is in no repo and its sessions are in two, so the guess is
 	// unsure (the ?).
-	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Main: "demo:working:Bash gh pr diff 65:35",
+	{Name: "AB-425 PR 12 review", Ticket: "AB-425", Shape: "single", Main: "demo:working:Bash gh pr diff 12:35",
 		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"},
 			{Key: "P2", Title: "kitchen-timer side", Cwd: "repos/kitchen-timer", Scenario: "demo:done::22"}}},
 	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:done::26"},
@@ -161,8 +161,8 @@ var example = []demoProject{
 	{Name: "General", Shape: "single", Cwd: "folders/general", Main: "demo:done::14"},
 	{Name: "book-clue-dev catch-up", Shape: "single", Main: "demo:done::20",
 		Sessions: []demoSession{{Key: "R1", Title: "release.sh change report", Scenario: "demo:done::29"}}},
-	{Name: "AB-430 runbook", Ticket: "AB-430", Shape: "single", Main: "demo:done::11"},
-	{Name: "AB-478/AB-887 tickets", Shape: "single", Main: "demo:done::9"},
+	{Name: "AB-412 runbook", Ticket: "AB-412", Shape: "single", Main: "demo:done::11"},
+	{Name: "AB-425/AB-864 tickets", Shape: "single", Main: "demo:done::9"},
 }
 
 // posts are S04's five posts in Decisions revamp.
@@ -186,7 +186,7 @@ var flips = []struct{ Key, State, Text string }{
 // worktrees the branches checked out beside them.
 var (
 	repoNames = []string{"inout", "kitchen-timer", "foundry-game-cardboard", "book-clue-dev"}
-	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-616"}}
+	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-642"}}
 )
 
 // seedMarker is the file that says seed-demo made a folder, so a second

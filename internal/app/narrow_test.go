@@ -68,8 +68,8 @@ func TestNarrowGoldens(t *testing.T) {
 
 func TestShortLabel(t *testing.T) {
 	for name, want := range map[string]string{
-		"Decisions revamp": "DecR", "AB-616 Session policy": "A616", "RFC-117 Shopping API": "R117",
-		"Dev Env tooling": "DevE", "InOut": "InOu", "InOut plugins": "InOP", "AB-1616": "A616", "PR-7 fix": "P7",
+		"Decisions revamp": "DecR", "AB-642 Picnic weekend": "A642", "RFC-117 Shopping API": "R117",
+		"Dev Env tooling": "DevE", "InOut": "InOu", "InOut plugins": "InOP", "AB-1642": "A642", "PR-7 fix": "P7",
 		"my big app": "myBA", "book-clue": "book", "x": "x", "": "", "--- !": "--- ", "日本語のメモ": "日本", "a b": "aB",
 	} {
 		if got := shortLabel(name); got != want {
@@ -117,7 +117,7 @@ func TestStripKeys(t *testing.T) {
 func TestStripClicks(t *testing.T) {
 	h := narrowWindow(t, 130)
 	for y, l := range h.leftOf(10) {
-		if strings.Contains(l, "A616") {
+		if strings.Contains(l, "A642") {
 			h.clicked(3, y-1)
 			if h.m.project != "dec" {
 				t.Errorf("a click on the gap went to %q", h.m.project)
@@ -127,8 +127,8 @@ func TestStripClicks(t *testing.T) {
 		}
 	}
 	h.answer()
-	if h.m.project != "ab616" {
-		t.Errorf("the click went to %q, want ab616", h.m.project)
+	if h.m.project != "ab642" {
+		t.Errorf("the click went to %q, want ab642", h.m.project)
 	}
 	wantFocusAt(t, h, "a click on a project", BlockList)
 }
@@ -310,14 +310,14 @@ func TestRailShowsWhatNeedsYou(t *testing.T) {
 func TestRailClicks(t *testing.T) {
 	h := narrowWindow(t, 100)
 	rows := h.m.railRows()
-	y := 1 + slices.IndexFunc(rows, func(r col1Row) bool { return r.ID == "ab616" })
+	y := 1 + slices.IndexFunc(rows, func(r col1Row) bool { return r.ID == "ab642" })
 	h.clicked(2, y-1)
 	wantFocusAt(t, h, "a click on a repo's bar", BlockProjects)
 	h.clicked(60, 10)
 	wantFocusAt(t, h, "a click on the terminal", BlockTerminal)
 	h.clicked(2, y)
 	h.answer()
-	if h.m.project != "ab616" {
+	if h.m.project != "ab642" {
 		t.Errorf("a click on a project went to %q", h.m.project)
 	}
 	wantFocusAt(t, h, "a click on a project", BlockList)

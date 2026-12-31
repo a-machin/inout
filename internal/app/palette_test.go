@@ -675,7 +675,7 @@ func TestPaletteNumberEnterOpensTheTab(t *testing.T) {
 var palNow = time.Unix(1_800_000_000, 0)
 
 var palProjects = []protocol.ProjectInfo{
-	{ID: "sd", Name: "Session policy", Ticket: "AB-616", Repo: "/work/kitchen-timer", Main: "sdm", Working: 1},
+	{ID: "sd", Name: "Picnic weekend", Ticket: "AB-642", Repo: "/work/kitchen-timer", Main: "sdm", Working: 1},
 	{ID: "dr", Name: "Decisions revamp", Repo: "/work/inout", Main: "drm", NeedsYou: 1, Working: 3},
 	{ID: "old", Name: "Old work", Archived: true},
 }
@@ -685,7 +685,7 @@ var palTabs = []protocol.TabInfo{
 	{ID: "loose", Name: "scratch shell", Kind: "shell"},
 	{ID: "sdf", Name: "Forum", Kind: "forum", ProjectID: "sd"},
 	{ID: "sdm", Name: "main", Kind: "claude", ProjectID: "sd", Key: "main"},
-	{ID: "ab1c", Name: "1C Session policy prompt", Kind: "claude", ProjectID: "sd", Key: "1C", Title: "Session policy prompt",
+	{ID: "ab1c", Name: "1C Picnic weekend prompt", Kind: "claude", ProjectID: "sd", Key: "1C", Title: "Picnic weekend prompt",
 		State: "working", Since: palNow.Add(-3 * time.Hour).Unix()},
 	{ID: "ab1b", Name: "1B Expired sign-in prompt", Kind: "claude", ProjectID: "sd", Key: "1B", Title: "Expired sign-in prompt", State: "done"},
 	{ID: "drf", Name: "Forum", Kind: "forum", ProjectID: "dr"},
@@ -735,12 +735,12 @@ func TestPaletteGroups(t *testing.T) {
 		t.Fatalf("groups %v", heads)
 	}
 	got := palLabels(res, palProject)
-	want := []string{"AB-616 Session policy · kitchen-timer|◌1", "Decisions revamp · inout|●1"}
+	want := []string{"AB-642 Picnic weekend · kitchen-timer|◌1", "Decisions revamp · inout|●1"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("projects %q, want %q (column 1's order, not the archived one)", got, want)
 	}
 	got = palLabels(res, palSession)
-	want = []string{"Session policy prompt 1C · AB-616|◌3h", "Expired sign-in prompt 1B · AB-616|✓",
+	want = []string{"Picnic weekend prompt 1C · AB-642|◌3h", "Expired sign-in prompt 1B · AB-642|✓",
 		"Text box 5K · Decisions revamp|●", "Flagged one 5F · Decisions revamp|✦", "scratch shell · Top level|"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("sessions %q, want %q", got, want)
@@ -762,22 +762,22 @@ func TestPaletteGroups(t *testing.T) {
 func TestPaletteQuery(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	h.press("ctrl+alt+p")
-	typeText(h, "ab616")
+	typeText(h, "ab642")
 	var got []string
 	for _, it := range h.m.paletteResults() {
 		got = append(got, it.label+"|"+it.right)
 	}
 	want := []string{
-		"AB-616 Session policy · kitchen-timer|◌1",
-		"Session policy prompt 1C · AB-616|◌3h",
-		"Expired sign-in prompt 1B · AB-616|✓",
-		"Open AB-616's harness|^⇧s",
-		"Open AB-616's forum|^b f",
-		"Open AB-616's board|^b B",
-		"Open AB-616's notes|^⇧e",
-		"Open AB-616's changes|^b V",
-		"Open AB-616's project settings|^b .",
-		"✳ Ask Claude: “ab616”|^s",
+		"AB-642 Picnic weekend · kitchen-timer|◌1",
+		"Picnic weekend prompt 1C · AB-642|◌3h",
+		"Expired sign-in prompt 1B · AB-642|✓",
+		"Open AB-642's harness|^⇧s",
+		"Open AB-642's forum|^b f",
+		"Open AB-642's board|^b B",
+		"Open AB-642's notes|^⇧e",
+		"Open AB-642's changes|^b V",
+		"Open AB-642's project settings|^b .",
+		"✳ Ask Claude: “ab642”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("rows:\n%s\nwant:\n%s\n(a scattered-letter match must not flood the list)", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -796,7 +796,7 @@ func TestPaletteOtherProjectHarnessNoKey(t *testing.T) {
 		}
 		return nil
 	}
-	got := find(h.m.paletteResults(), "Open AB-616's harness")
+	got := find(h.m.paletteResults(), "Open AB-642's harness")
 	if got == nil || got.right != "" {
 		t.Fatalf("another project's harness has no key: %+v", got)
 	}
@@ -823,7 +823,7 @@ func TestPaletteNoMainAgent(t *testing.T) {
 func TestPaletteEnterProject(t *testing.T) {
 	h := palWindow(t, "dr", "dr5k")
 	h.press("ctrl+alt+p")
-	typeText(h, "ab616")
+	typeText(h, "ab642")
 	h.press("enter")
 	h.follow(palTabs)
 	if sel := h.m.Selection(); sel.Project != "sd" {
@@ -855,7 +855,7 @@ func TestPaletteEnterSession(t *testing.T) {
 func TestPaletteEnterForum(t *testing.T) {
 	h := palWindow(t, "dr", "dr5k")
 	h.press("ctrl+alt+p")
-	typeText(h, "ab616")
+	typeText(h, "ab642")
 	for i, it := range h.m.paletteResults() {
 		if it.kind == palForum {
 			h.m.palette.sel = i
@@ -864,7 +864,7 @@ func TestPaletteEnterForum(t *testing.T) {
 	h.press("enter")
 	h.srv.none(t, protocol.TypeForum) // it's open already
 	if s := h.m.Selection(); s.Tab != "sdf" {
-		t.Fatalf("on %+v, want AB-616's forum", s)
+		t.Fatalf("on %+v, want AB-642's forum", s)
 	}
 }
 
@@ -909,10 +909,10 @@ func TestPaletteLongName(t *testing.T) {
 
 func TestPaletteProjectTicketNotTwice(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, nil)
-	projects := []protocol.ProjectInfo{{ID: "p", Name: "AB-616 Session policy", Ticket: "AB-616"}}
+	projects := []protocol.ProjectInfo{{ID: "p", Name: "AB-642 Picnic weekend", Ticket: "AB-642"}}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: nil, Projects: projects})
 	h.press("ctrl+alt+p")
-	if got := palLabels(h.m.paletteResults(), palProject); len(got) != 1 || got[0] != "AB-616 Session policy|" {
+	if got := palLabels(h.m.paletteResults(), palProject); len(got) != 1 || got[0] != "AB-642 Picnic weekend|" {
 		t.Fatalf("project %q", got)
 	}
 }
@@ -1141,13 +1141,13 @@ func TestPaletteCursorInTheQuery(t *testing.T) {
 func TestPaletteEditingKeys(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
-	typeText(h, "one AB-616")
+	typeText(h, "one AB-642")
 	for _, c := range []struct {
 		key, want string
 		at        int
 	}{
-		{"home", "one AB-616", 0}, {"end", "one AB-616", 10}, {"super+left", "one AB-616", 0}, {"super+right", "one AB-616", 10},
-		{"alt+left", "one AB-616", 4}, {"alt+right", "one AB-616", 10}, {"alt+backspace", "one ", 4}, {"super+backspace", "", 0},
+		{"home", "one AB-642", 0}, {"end", "one AB-642", 10}, {"super+left", "one AB-642", 0}, {"super+right", "one AB-642", 10},
+		{"alt+left", "one AB-642", 4}, {"alt+right", "one AB-642", 10}, {"alt+backspace", "one ", 4}, {"super+backspace", "", 0},
 	} {
 		h.press(c.key)
 		if in := h.m.palette.input; in.Value() != c.want || in.Cursor() != c.at {
@@ -1209,20 +1209,20 @@ func TestPaletteProjectThenForumOrHarness(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "sd"})
 	h.press("ctrl+alt+p")
-	const sd, plug = "Open AB-616's forum", "Open InOut plugins' forum"
+	const sd, plug = "Open AB-642's forum", "Open InOut plugins' forum"
 	for _, c := range []struct{ query, want string }{
 		{"plugins forum", plug},
 		{"pluginsforum", plug},
 		{"inout plugins forum", plug},
 		{"plugins' forum", plug},
-		{"ab616 forum", sd},
-		{"ab-616 forum", sd},
-		{"ab-616's forum", sd},
-		{"open ab616 forum", sd},
-		{"session policy forum", sd},
-		{"open session policy forum", sd},
-		{"ab616 harness", "Open AB-616's harness"},
-		{"ab616 notes", "Open AB-616's notes"},
+		{"ab642 forum", sd},
+		{"ab-642 forum", sd},
+		{"ab-642's forum", sd},
+		{"open ab642 forum", sd},
+		{"picnic weekend forum", sd},
+		{"open picnic weekend forum", sd},
+		{"ab642 harness", "Open AB-642's harness"},
+		{"ab642 notes", "Open AB-642's notes"},
 		{"plugins notes", "Open InOut plugins' notes"},
 	} {
 		h.m.palette.input = NewInput("", false)
@@ -1264,7 +1264,7 @@ func TestPaletteForumFocusesTheTerminal(t *testing.T) {
 	h := findWindow(t, "5k1")
 	h.m.Focus(BlockList)
 	h.press("ctrl+alt+p")
-	typeText(h, "open ab-616's forum")
+	typeText(h, "open ab-642's forum")
 	h.press("enter")
 	if msg := h.srv.last(t, protocol.TypeForum); msg.Project != "sd" {
 		t.Fatalf("asked for %q's forum", msg.Project)

@@ -266,7 +266,7 @@ func TestTextAfterAKeySeesIt(t *testing.T) {
 
 func TestShellWaits(t *testing.T) {
 	for line, want := range map[string]bool{
-		"ash@mac app % ": false, "$ ": false, "~/app ❯ ": false, "bash-5.2$ ": false, "ash@mac ~> ": false,
+		"sam@mac app % ": false, "$ ": false, "~/app ❯ ": false, "bash-5.2$ ": false, "sam@mac ~> ": false,
 		"> ": true, "dquote> ": true, "cmdsubst quote> ": true,
 		"zsh: sure you want to delete all 3 files in /tmp/x [yn]? ": true, "Overwrite? ": true, "Carry on [y/N]: ": true,
 	} {

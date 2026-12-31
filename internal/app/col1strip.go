@@ -116,7 +116,7 @@ func stripName(r col1Row) string {
 var ticketName = regexp.MustCompile(`^([A-Za-z]+)-(\d+)`)
 
 // shortLabel is a project's name in four cells: for a ticket its first
-// letter and last three digits (AB-616 is A616), for more than one word
+// letter and last three digits (AB-642 is A642), for more than one word
 // three letters of the first and the first of those after it (Decisions
 // revamp is DecR), and otherwise the first four letters.
 func shortLabel(name string) string {

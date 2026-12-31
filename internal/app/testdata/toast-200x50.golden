@@ -12,17 +12,17 @@
 │   4 InOut plugins          ◌1││ ✳ Project harness              ^⇧s││                                                                                                                                 │
 │   5 InOut redesign         ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │ ▾ kitchen-timer              ││ # Forum                       ^b f││                                                                                                                                 │
-│   6 AB-616 Session policy  ◌1││                                   ││                                                                                                                                 │
+│   6 AB-642 Picnic weekend  ◌1││                                   ││                                                                                                                                 │
 │   7 RFC-117 Shopping API   ◌1││ SESSIONS 2                 ^t +new││                                                                                                                                 │
-│   8 AB-478 PR 65 review    ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
+│   8 AB-425 PR 12 review    ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
 │   9 Dev Env tooling         ✓││▎2 1A1 Sending                    ◌││                                                                                                                                 │
 │ ▾ foundry-game-cardboard     ││                                   ││                                                                                                                                 │
 │   Foundry game             ◌2││                                   ││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                   ✓││                                   ││                                                                                                                                 │
 │   book-clue-dev catch-up   ✦1││                                   ││                                                                                                                                 │
-│   AB-430 runbook            ✓││                                   ││                                                                                                                                 │
-│   AB-478/AB-887 tickets     ✓││                                   ││                                                                                                                                 │
+│   AB-412 runbook            ✓││                                   ││                                                                                                                                 │
+│   AB-425/AB-864 tickets     ✓││                                   ││                                                                                                                                 │
 │ ▸ Archived (3)               ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

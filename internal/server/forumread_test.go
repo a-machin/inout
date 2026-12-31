@@ -164,7 +164,7 @@ func TestForumPostSummary(t *testing.T) {
 	}
 }
 
-// What's new starts at the first post that waited for Ash. It stays as they
+// What's new starts at the first post that waited for the user. It stays as they
 // read and as posts come while the forum is on show, and moves when some have
 // waited again. A woke note is never news.
 func TestForumNewFrom(t *testing.T) {

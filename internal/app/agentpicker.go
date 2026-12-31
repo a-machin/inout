@@ -4,7 +4,7 @@ package app
 // top centre of the tab area by the prefix then C, or from the palette. The
 // one a new session here runs is first, and those that can't start are last,
 // grey, with why. The server is asked for them each time, so a file just added
-// shows. What Ash types before they're here is for the list, once they are.
+// shows. What the user types before they're here is for the list, once they are.
 
 import (
 	"slices"
@@ -26,7 +26,7 @@ const (
 	agentsLate = "The list of agents didn't come"
 )
 
-// agentPicker is the open list. Until its agents are here, typed is what Ash
+// agentPicker is the open list. Until its agents are here, typed is what the user
 // has pressed and pasted.
 type agentPicker struct {
 	list  dropList
@@ -69,7 +69,7 @@ func (m *Model) agentsCame(ask string, rows []protocol.AgentChoice) {
 	}
 }
 
-// agentsTyped does what Ash typed before the agents were here, now they are.
+// agentsTyped does what the user typed before the agents were here, now they are.
 // Enter on one that can't start ends it: the rest was for a session there
 // isn't, and as keys for the list could start another.
 func (m *Model) agentsTyped() tea.Cmd {
@@ -87,7 +87,7 @@ func (m *Model) agentsTyped() tea.Cmd {
 }
 
 // keepForAgents keeps msg, a key or a paste, until the agents are here, and
-// reports whether it did. Esc closes the list instead, until Ash has picked.
+// reports whether it did. Esc closes the list instead, until the user has picked.
 func (m *Model) keepForAgents(msg tea.Msg) bool {
 	if m.mode != modeAgentPicker || !m.agentsComing() {
 		return false
@@ -111,7 +111,7 @@ func keyName(msg tea.Msg) string {
 }
 
 // agentsGiveUp closes a list whose agents never came. What was typed for it
-// goes nowhere, and neither does what Ash types as it closes.
+// goes nowhere, and neither does what the user types as it closes.
 func (m *Model) agentsGiveUp() {
 	m.closeAgentPicker()
 	m.stopTyping(agentsLate)

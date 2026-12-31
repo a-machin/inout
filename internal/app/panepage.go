@@ -2,7 +2,7 @@ package app
 
 // This file is what can go in a pane: any open tab, and a project's notes,
 // forum and board, which have a row in column 2 before they're ever opened. One
-// that isn't open yet is asked for without leaving the session Ash is in, and
+// that isn't open yet is asked for without leaving the session the user is in, and
 // goes in its pane when it's here.
 
 import (
@@ -80,7 +80,7 @@ func (m *Model) putInPane(p paneTab, at string, side layout.Side) bool {
 	m.shell.list.forumTabs(m) // a forum's posts are on show now
 	t, _ := m.tabInfo(tab)
 	if p.kind == "board" && t.ProjectID != p.project {
-		m.send(protocol.Message{Type: protocol.TypeBoard, Project: p.project, Tab: tab, Stay: true}) // it's this project's now, as when Ash goes to it
+		m.send(protocol.Message{Type: protocol.TypeBoard, Project: p.project, Tab: tab, Stay: true}) // it's this project's now, as when the user goes to it
 	}
 	if moved {
 		m.notice = sessionName(m.projects, t) + " moved here from another split"
@@ -148,7 +148,7 @@ func (m *Model) pageCame(id, tab string) bool {
 		side := m.inSide()
 		m.putInPane(paneTab{tab: tab}, a.beside.tab, a.beside.side)
 		if side {
-			m.Focus(BlockSide) // Ash has gone into it since, and may be typing
+			m.Focus(BlockSide) // the user has gone into it since, and may be typing
 		}
 	}
 	return true

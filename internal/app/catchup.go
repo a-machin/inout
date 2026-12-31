@@ -215,7 +215,7 @@ func (p *catchupPage) Hints(m *Model) []Hint {
 }
 
 // catchupTop is the lines of the page above its rows: the headline, and the
-// way to what happened while Ash was away.
+// way to what happened while the user was away.
 const catchupTop = 2
 
 func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {

@@ -257,7 +257,7 @@ func (s *Server) budgetHolds(project string, at int64) int64 {
 }
 
 // carryRow reports whether a time for project's sessions starts r: not one the
-// user has started, or paused, himself since. f.mu is held.
+// user has started, or paused, themselves since. f.mu is held.
 func (s *Server) carryRow(r *finishRow, in func(string) bool) bool {
 	project := r.Project
 	if rec, ok := s.tabs.listedRecord(r.Tab); ok {

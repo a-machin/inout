@@ -45,7 +45,7 @@ func busyView(t *testing.T, w, h int) (*Model, *fakeServer) {
 	return view(t, srv, w, h), srv
 }
 
-// What's new comes first: what needs Ash, then what was decided or asked, then
+// What's new comes first: what needs the user, then what was decided or asked, then
 // the rest, and after that the earlier posts by day. Replies are under what
 // they answer, a long conversation is folded, and who was woken isn't there.
 func TestListGolden(t *testing.T) {
@@ -158,7 +158,7 @@ func TestFoldedReplies(t *testing.T) {
 	}
 }
 
-// What needs Ash stops saying so once someone has answered it.
+// What needs the user stops saying so once someone has answered it.
 func TestNeedsYouUntilAnswered(t *testing.T) {
 	m, srv := busyView(t, 100, 30)
 	if !strings.Contains(plain(m), "NEEDS YOU\n") && !strings.Contains(plain(m), "NEEDS YOU ") {
@@ -180,7 +180,7 @@ func TestReplyGoesToWhoeverWroteIt(t *testing.T) {
 	for id, want := range map[string]struct{ to, prompt string }{
 		"p10": {"1B1", "reply → 1B1 › "},   // its key
 		"p13": {"main", "reply → main › "}, // no key
-		"p9":  {"main", "reply → main › "}, // Ash's own, which was for main
+		"p9":  {"main", "reply → main › "}, // the user's own, which was for main
 	} {
 		m, srv := busyView(t, 100, 20)
 		m.show(id)
@@ -303,8 +303,8 @@ func TestCursorStaysInSight(t *testing.T) {
 	check("a smaller window")
 }
 
-// While Ash reads, a new post moves nothing on the screen. When some have
-// waited for him he comes back to the top of the list, where they are.
+// While the user reads, a new post moves nothing on the screen. When some have
+// waited for them they come back to the top of the list, where they are.
 func TestNewPostsAndComingBack(t *testing.T) {
 	srv := &fakeServer{posts: many(60), newFrom: "p50"}
 	m := view(t, srv, 80, 12)
@@ -330,7 +330,7 @@ func TestNewPostsAndComingBack(t *testing.T) {
 	if m.open != "" || m.top != 0 || !strings.Contains(plain(m), "brand new") {
 		t.Errorf("back after a while, %q is open, %d down:\n%s", m.open, m.top, plain(m))
 	}
-	// Not when he is in the middle of writing.
+	// Not when they are in the middle of writing.
 	press(m, "down", "enter", "wait", "hey")
 	was, srv.newFrom = m.open, "p64"
 	add()

@@ -378,7 +378,7 @@ func TestFinishUndoIsSaidOnceAcrossARestart(t *testing.T) {
 
 // Login page has finished and waits for Import recipes, which is asked to stop.
 // Login page isn't to be woken by that until the user lets them carry on, or
-// starts Import recipes again himself.
+// starts Import recipes again themselves.
 func TestStopsNow(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	importing, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
@@ -427,7 +427,7 @@ func TestStopsNow(t *testing.T) {
 	srv.finish.mu.Unlock()
 	is(false, "never told")
 
-	// One he stopped with esc before it was told still does, until he says.
+	// One they stopped with esc before it was told still does, until they say.
 	srv.finish.mu.Lock()
 	srv.finish.rows = nil
 	srv.finish.mu.Unlock()
@@ -579,7 +579,7 @@ func TestFinishUpGoesOnAfterAStop(t *testing.T) {
 	}
 }
 
-// Whoever the user has started since goes on being woken, and one he started
+// Whoever the user has started since goes on being woken, and one they started
 // after an earlier stop is held by the next.
 func TestStopHoldsUntilTheUserStartsIt(t *testing.T) {
 	srv, ts, project, _, _ := budgetServer(t, "85", "finish")
