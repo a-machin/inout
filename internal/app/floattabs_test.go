@@ -254,10 +254,13 @@ func TestDrawFloatRowsCleansTitles(t *testing.T) {
 		return []floatRow{{Key: "a", N: 1, Mark: "⌗", Title: title, Hint: "^⇧s"}}
 	}
 	want := m.drawFloatRows(row("npm run dev"), "a", 0, floatColW, 1)[0]
-	for _, title := range []string{"npm\nrun dev", "npm\trun\r\ndev", "\x1b[31mnpm run\x1b[0m dev", "npm run dev\x07", "\x1b]0;x\x07npm run dev"} {
+	for _, title := range []string{"npm\nrun dev", "npm\trun\r\ndev", "\x1b[31mnpm run\x1b[0m dev", "npm run dev\x07"} {
 		if got := m.drawFloatRows(row(title), "a", 0, floatColW, 1)[0]; got != want {
 			t.Errorf("%q is drawn %q, want %q", title, got, want)
 		}
+	}
+	if got := m.drawFloatRows(row("npm\x1b]0;SECRET\x07"), "a", 0, floatColW, 1)[0]; strings.Contains(got, "SECRET") || strings.Contains(got, "\x07") {
+		t.Errorf("words in a code are drawn: %q", got)
 	}
 }
 

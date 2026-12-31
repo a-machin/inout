@@ -53,7 +53,9 @@ type hookArgs struct {
 type hookAnswer struct {
 	Taken   bool   `json:"taken"`
 	Context string `json:"context,omitempty"`
-	Block   string `json:"block,omitempty"`
+	// Own is the user's own words in Context or Block, which go as they are.
+	Own   []string `json:"own,omitempty"`
+	Block string   `json:"block,omitempty"`
 	// Waits is the waits whose ends are in there: the hook says once it has
 	// printed them, with the waits-given op.
 	Waits []string `json:"waits,omitempty"`

@@ -19,6 +19,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -580,6 +581,7 @@ func (d *drawer) clean(s string) string {
 func (d *drawer) decode(b []byte) string {
 	if bytes.IndexByte(b, '\\') >= 0 || bytes.IndexByte(b, '&') >= 0 {
 		b = util.UnescapePunctuations(util.ResolveEntityNames(util.ResolveNumericReferences(b)))
+		return d.clean(unseen.Said(string(b))) // the rest was looked at whole
 	}
 	return d.clean(string(b))
 }

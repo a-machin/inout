@@ -1236,7 +1236,7 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 			in.waitFrom(typed)
 			if !in.saidQuiet {
 				in.saidQuiet = true
-				c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Your keys did nothing, as this command has only just been typed for you. Read it first, then press enter"})
+				c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Read the command first, then press enter: it has only just been typed for you"})
 			}
 			return
 		}

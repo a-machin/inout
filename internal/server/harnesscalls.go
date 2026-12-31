@@ -291,6 +291,9 @@ func (s *Server) registerHarnessCalls() {
 		if _, err := s.harnessCaller("role-write", caller, "write a role"); err != nil {
 			return nil, err
 		}
+		if err := noneHidden(a.Content); err != nil {
+			return nil, err
+		}
 		r, err := roles.Write(paths.Roles(), a.Name, a.Content)
 		if err != nil {
 			return nil, err
@@ -784,6 +787,9 @@ func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) 
 	if err := settings.CheckAbout(a.About); err != nil {
 		return "", roles.Role{}, err
 	}
+	if _, err := saidPrompt(a.Prompt); err != nil {
+		return "", roles.Role{}, err
+	}
 	if a.Agent != "" || a.Model != "" {
 		if _, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return "", roles.Role{}, err
@@ -954,6 +960,9 @@ func (s *Server) projectGrow(caller string, pid int, raw json.RawMessage) (any, 
 	}
 	if strings.TrimSpace(a.Brief) == "" {
 		return nil, errors.New("project_grow needs a brief")
+	}
+	if _, err := saidPrompt(a.Brief); err != nil {
+		return nil, err
 	}
 	if _, err := s.callerRecord("project-grow", caller); err != nil {
 		return nil, err

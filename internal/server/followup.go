@@ -8,6 +8,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -178,7 +179,7 @@ func (w wokenText) short(byUser bool) string {
 // that reaches it alone, or its tab's id, with the start of its name.
 func nameToGive(records []store.TabRecord, r store.TabRecord) string {
 	name := sessionName(r)
-	if len([]rune(name)) <= saidLong {
+	if len([]rune(name)) <= saidLong && unseen.First(name) == "" { // it's cleaned on its way, and would be nobody's
 		if to := reached(records, []string{name}); len(to) == 1 && to[0] == r.ID {
 			return name
 		}

@@ -56,11 +56,14 @@ type From struct {
 	Title string `json:"title"`
 }
 
+// Users is whether it's the user, and not a session.
+func (f From) Users() bool { return f.Key == "A" && f.Tab == "" }
+
 // Name is who added a card as the forum says it: "A" only for A's own (key A
 // and no tab), otherwise the key and title. A session whose key and title
 // come out as A anyway is called "session A"; with neither it is "someone".
 func (f From) Name() string {
-	if f.Key == "A" && f.Tab == "" {
+	if f.Users() {
 		return "A"
 	}
 	name := strings.TrimSpace(f.Key + " " + f.Title)

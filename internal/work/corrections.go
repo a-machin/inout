@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // A correction is an ordinary post that says which earlier post of its author's
@@ -144,7 +148,12 @@ func (f Fixes) WrongIn(id string) []string {
 // Correcting is p as a correction of the post old: of the words wrong in it, or
 // of all of it for "".
 func (p Post) Correcting(old Post, wrong string) (Post, error) {
-	wrong = OneLine(wrong)
+	wrong = OneLine(unseen.Out(ansi.Strip(wrong)))
+	if !old.has(wrong) {
+		if w := OneLine(unseen.Unnoted(wrong)); w != "" { // copied with what InOut said of it
+			wrong = w
+		}
+	}
 	if wrong != "" && !old.has(wrong) {
 		return Post{}, fmt.Errorf("%s doesn't have the words %q: give them exactly as they are there, or leave wrong out to take back all of it", old.ID, cut(wrong))
 	}
@@ -157,6 +166,7 @@ func (p Post) Correcting(old Post, wrong string) (Post, error) {
 
 // has is whether the post has words in it, whatever its line ends and markdown.
 func (p Post) has(words string) bool {
+	p.Summary, p.Text = unseen.Out(ansi.Strip(p.Summary)), unseen.Out(ansi.Strip(p.Text)) // as it was read
 	if strings.Contains(OneLine(p.Summary), words) || strings.Contains(OneLine(p.Text), words) {
 		return true
 	}

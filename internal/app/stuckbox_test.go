@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -117,6 +118,116 @@ func TestTheBoxWaitsForTheSliders(t *testing.T) {
 	h.update(nil)
 	if !boxUp(h) {
 		t.Error("it didn't come once they'd closed")
+	}
+}
+
+// Nor the one that closes a tour or a session's loose ends.
+func TestTheBoxWaitsForATour(t *testing.T) {
+	for name, f := range map[string]Float{"tour": &tourFloat{tab: "c", stops: tourViews()}, "loose ends": &looseFloat{tab: "c"}} {
+		h, step := boxHarness(t)
+		h.m.OpenFloat(f)
+		step(time.Minute)
+		boxNow(h)
+		if boxUp(h) {
+			t.Fatalf("it came up over the %s", name)
+		}
+		h.m.CloseFloat()
+		step(typingFor + time.Second)
+		h.update(nil)
+		if !boxUp(h) {
+			t.Errorf("it didn't come once the %s had closed", name)
+		}
+	}
+}
+
+// Esc is a session's or a shell's own, and closes the rest.
+func TestWhichFloatsEscCloses(t *testing.T) {
+	h, _ := boxHarness(t)
+	for _, c := range []struct {
+		name string
+		f    Float
+		want bool
+	}{
+		{"the notes", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeNotes, tab: "x"}, true},
+		{"the forum", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeForum, tab: "x"}, true},
+		{"the board", &scopeFloat{scope: ProjectFloat, project: "p1", on: protocol.TypeBoard, tab: "x"}, true},
+		{"Settings", &scopeFloat{scope: GlobalFloat, on: settingsTab}, true},
+		{"a main agent", &scopeFloat{scope: ProjectFloat, project: "p1", on: "harness", tab: "x"}, false},
+		{"one still starting", &scopeFloat{scope: GlobalFloat, on: "harness", ask: "h1"}, true},
+		{"a plugin's space", &spaceFloat{}, true},
+		{"no float", nil, false},
+	} {
+		h.m.shell.float = c.f
+		if got := h.m.escCloses(); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// Only the session the keys are in is being answered, not one seen beside it.
+func TestAStuckSessionInAnotherPaneDoesntHoldTheBox(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].Stuck, tabs[1].Stuck = nil, nil
+	h := cardHarness(t, 200, 50, tabs)
+	h.clock()
+	if why := h.m.SplitBeside("c", "d", layout.SideRight); why != "" {
+		t.Fatal(why)
+	}
+	tabs = stuckTabs()
+	tabs[0].WhenStuck, tabs[1].Stuck = settings.StuckBox, nil
+	tabs[2].Stuck = &protocol.Stuck{ID: "three", At: 50, Flag: "Plug in the kiln"}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if !boxUp(h) || h.m.confirm.stuckTab != "a" {
+		t.Errorf("no box about a:\n%s", h.plain())
+	}
+}
+
+// Nor the one that closes a page.
+func TestTheBoxWaitsForAPageToClose(t *testing.T) {
+	for _, page := range []string{"y", "w"} {
+		h, step := boxHarness(t)
+		h.press("ctrl+b", page)
+		step(time.Minute)
+		boxNow(h)
+		if boxUp(h) {
+			t.Fatalf("it came up over ctrl+b %s", page)
+		}
+		h.press("esc")
+		step(typingFor + time.Second)
+		h.update(nil)
+		if !boxUp(h) {
+			t.Errorf("it didn't come once ctrl+b %s had closed", page)
+		}
+	}
+}
+
+// Gone to answer one, the user isn't stopped by the next till they've left it.
+func TestTheNextBoxWaitsForTheAnswer(t *testing.T) {
+	h, step := boxHarness(t)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].WhenStuck = settings.StuckBox, settings.StuckBox
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	step(2 * time.Second)
+	h.press("g")
+	step(typingFor + time.Second)
+	h.update(nil)
+	if h.m.Selection().Tab != "a" || boxUp(h) || !strings.Contains(cardText(h), "Glaze list") {
+		t.Fatalf("on a, there's a box about b or no card:\n%s", h.plain())
+	}
+	h.m.goTo("d")
+	h.update(nil)
+	if !boxUp(h) || h.m.confirm.stuckTab != "b" {
+		t.Fatal("away from a, there's no box about b")
+	}
+	h.m.goTo("a") // by an agent's goto, as the box has the keys
+	h.update(nil)
+	if boxUp(h) {
+		t.Error("back on a, the box about b is over it")
+	}
+	h.m.goTo("d")
+	h.update(nil)
+	if !boxUp(h) {
+		t.Error("and it hasn't come back since")
 	}
 }
 

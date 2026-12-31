@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -744,6 +745,10 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		typed := s.lastTyped(c.Plugin)
+		if p.Claude != nil {
+			p.Claude.AppendSystemPrompt = unseen.SaidBut(p.Claude.AppendSystemPrompt, typed...)
+		}
 		claudeArgs, err := p.Claude.args()
 		if err != nil {
 			return nil, err
@@ -755,6 +760,8 @@ func (s *Server) registerPluginMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("kind %q: want shell, claude or command", p.Kind)}
 		case p.Kind == "command" && len(p.Argv) == 0:
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a command tab needs argv"}
+		case argvHides(p.Argv) != nil:
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: argvHides(p.Argv).Error()}
 		case p.Resume != "" && p.Kind != "claude":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "only a claude tab can resume a session"}
 		case p.Resume != "" && !plainSessionID(p.Resume):
@@ -769,7 +776,7 @@ func (s *Server) registerPluginMethods() {
 			p.Prompt = ""
 		}
 		tab, err := s.tabs.OpenFor(c.Plugin, p.After, Opening{Kind: p.Kind, Cwd: p.Cwd, Name: claude.OneLine(p.Name),
-			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs, First: p.First})
+			Prompt: p.Prompt, Typed: typed, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs, First: p.First})
 		if err != nil {
 			return nil, err
 		}
@@ -1404,13 +1411,14 @@ func (s *Server) registerPanelMethods() {
 				Focus  bool   `json:"focus"`
 				Keep   bool   `json:"keep"`
 				Tab    string `json:"tab"`
+				Why    string `json:"why"`
 			}
 			if err := pluginParams(raw, &p); err != nil {
 				return nil, err
 			}
 			for _, c := range s.clientsNow() {
 				if c.name == p.Window {
-					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Focus: p.Focus, Keep: p.Keep, Focused: p.Tab})
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Text: pluginText(p.Why), Focus: p.Focus, Keep: p.Keep, Focused: p.Tab})
 					return nil, nil
 				}
 			}

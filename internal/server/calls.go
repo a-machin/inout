@@ -507,6 +507,9 @@ func (s *Server) startSession(caller string, pid int, raw json.RawMessage) (any,
 	if err != nil {
 		return nil, err
 	}
+	if _, err := saidPrompt(a.Prompt); err != nil { // before a worktree is made for it
+		return nil, err
+	}
 	by := s.whoseDoing(caller, pid) // before git, as the caller may go meanwhile
 	cwd := a.Cwd
 	if a.Worktree != "" {

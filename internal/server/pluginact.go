@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
@@ -21,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // listFreshWait is how long a plugin has to set a list's rows again once it's
@@ -83,6 +83,8 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		return nil, fmt.Errorf("%s is run on your own tab, so leave out %q", cmd.ID, a.On)
 	case cmd.AgentsText != "" && row == "":
 		return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
+	case hides(row):
+		return nil, errors.New("that text has characters in it that can't be seen, so nothing was done: leave them out")
 	default:
 		// Made plain here, so that what the user is shown is what's sent.
 		lines := strings.Split(row, "\n")
@@ -92,9 +94,6 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		row, text = "", strings.TrimSpace(strings.Join(lines, "\n"))
 		if cmd.AgentsText != "" && text == "" {
 			return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
-		}
-		if unseen(text) {
-			return nil, errors.New("that text has characters in it that can't be seen, so nothing was done: leave them out")
 		}
 	}
 	tab := s.toldTab(from.ID)
@@ -167,15 +166,42 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	return "Chose it. The plugin " + name + " doesn't say how it went.", nil
 }
 
-// unseen is whether text has a character in it that shows as nothing, so the
-// user would say yes to more than they can see. One that joins emoji is fine.
-func unseen(text string) bool {
-	return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cf, r) && r != '\u200d' })
+// hides is whether text has a character in it that shows as nothing, so the
+// user would say yes to more than they can see.
+func hides(text string) bool {
+	return unseen.Hidden(text) > 0
+}
+
+// hiddenIn is the strings of raw that hide something.
+func hiddenIn(raw json.RawMessage) (out []string) {
+	var in func(v any)
+	in = func(v any) {
+		switch v := v.(type) {
+		case string:
+			if hides(v) {
+				out = append(out, v)
+			}
+		case []any:
+			for _, one := range v {
+				in(one)
+			}
+		case map[string]any:
+			for name, one := range v {
+				in(name)
+				in(one)
+			}
+		}
+	}
+	var v any
+	if json.Unmarshal(raw, &v) == nil {
+		in(v)
+	}
+	return out
 }
 
 // choosable is whether a row's id can be shown to the user just as the plugin
 // is sent it.
-func choosable(id string) bool { return claude.OneLineWhole(id) == id && !unseen(id) }
+func choosable(id string) bool { return claude.OneLineWhole(id) == id && !hides(id) }
 
 // agreedTo asks the user q, and is why it isn't to go ahead.
 func agreedTo(ask asker, q questionArgs) error {

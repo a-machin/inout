@@ -304,7 +304,7 @@ func (cardOverlay) Rect(m *Model, window, term Rect) Rect {
 		box = FloatMedium(term) // all of it, as it grows while it opens
 	case *looseFloat:
 		box = m.slotRect(f)
-	case *decidesFloat: // which the user opened to read, over a card that will wait
+	case *decidesFloat, *tourFloat: // which the user opened to read, over a card that will wait
 		box = m.slotRect(f)
 	}
 	clear := func(r Rect) bool {
@@ -531,9 +531,10 @@ func asksItsFlag(s *protocol.Stuck, asked int64) bool {
 }
 
 // toastRepeats is whether t says no more than a card does: the session flagged
-// its tab, its reply asks what it flagged, or the Decisions plugin has something
-// there. A session with no card as the page lists it is still said in the corner:
-// its row can be on the next page, or further down.
+// its tab, its reply asks what it flagged, the Decisions plugin has something
+// there, or it has finished as it got stuck and its own card or box is up. A
+// session with no card as the page lists it is still said in the corner: its row
+// can be on the next page, or further down.
 func (m *Model) toastRepeats(t *toast) bool {
 	return slices.ContainsFunc(m.cardsOffPage(), func(c *protocol.TabInfo) bool {
 		if c.ID != t.tab {
@@ -542,6 +543,11 @@ func (m *Model) toastRepeats(t *toast) bool {
 		switch t.kind {
 		case toastFlagged:
 			return true
+		case toastDone:
+			up, _ := m.shownCard()
+			box := m.mode == modeConfirm && m.confirm.stuckTab == c.ID
+			after := time.Duration(c.Since-c.Stuck.At) * time.Second
+			return (box || up != nil && up.ID == c.ID) && after.Abs() < sameReply
 		case toastPlugin:
 			return c.Stuck.Decision+c.Stuck.Waits != "" && t.plugin == "Decisions"
 		case toastNeedsYou: // it flagged its tab, then ended its reply with the question

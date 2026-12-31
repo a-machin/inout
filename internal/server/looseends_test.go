@@ -46,6 +46,10 @@ func TestLooseEndsAreRecorded(t *testing.T) {
 			t.Fatalf("%q: shows %+v", c.ends, got)
 		}
 	}
+	setEnds(t, srv, id, "Not run.\x1b]0;SECRET\x07")
+	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"Not run. (11 hidden characters taken out)"}) {
+		t.Fatalf("words in a code left %q", got)
+	}
 	setEnds(t, srv, id, "the key is password: hunter2horse\x1b[31m")
 	if got := looseIn(srv, ts, id).Ends; len(got) != 1 || strings.Contains(got[0], "hunter2horse") || strings.Contains(got[0], "\x1b") {
 		t.Fatalf("not cleaned: %q", got)
@@ -94,6 +98,19 @@ func TestLooseEndsThatAreFine(t *testing.T) {
 	}
 	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"c"}) {
 		t.Errorf("shows %q", got)
+	}
+	setEnds(t, srv, id, "a\u200b", "c")
+	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"c"}) {
+		t.Errorf("one that's fine came back with something hidden in it: %q", got)
+	}
+	setEnds(t, srv, id, "d\u200b")
+	ts.looseEndsFine(id, srv.now())
+	setEnds(t, srv, id, "d", "d\u200b\u200b")
+	if got := looseIn(srv, ts, id).Ends; len(got) != 0 {
+		t.Errorf("one that's fine came back without what was hidden in it: %q", got)
+	}
+	if _, fail := setEnds(t, srv, id, strings.Repeat("(9 hidden characters taken out) ", 8)); fail == "" {
+		t.Error("what it says itself didn't count in its length")
 	}
 }
 
