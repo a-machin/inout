@@ -71,6 +71,10 @@ var secretShapes = []struct {
 	{"cookie", "Cookie: session=%s", "\n"},
 	{"next line", "Password:\n%s\n", "\n"},
 	{"next line, in code", "Password:\n\n```\n%s\n```\n", "\n"},
+	{"next line, in code in a list", "- Password:\n\n  ```\n  %s\n  ```\n", "\n"},
+	{"next line, in code in a list, lower down", "1. Password:\n   ```sh\n\n   user sam\n   %s\n   ```\n2. Next", "\n"},
+	{"next line, in code in a quote", "> Password:\n> ```\n> %s\n> ```\n", "\n"},
+	{"next line, in code in a quote, lower down", "> - Password:\n>\n>   ```text\n>\n>   user sam\n>   %s\n>   ```\n", "\n"},
 	{"next line, under a heading", "## Password\n\n`%s`\n", "`\n"},
 	{"over lines, quoted", "password = \"\"\"\n%s\n\"\"\"", "\n"},
 	{"table", "| Password | %s |", "|\n"},
@@ -452,6 +456,7 @@ func TestRedactStartIsTheSame(t *testing.T) {
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "tokens:\n" + strings.Repeat("- zebra7\n", 400) + "- \"zebra7\" x\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "db_pass:\n```\n" + strings.Repeat("they said\n", 300) + "\"hi\" to us\n```\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "secrets: [\n" + strings.Repeat("they said\n", 300) + "\"hi\", to us\n]\n\"\n",
+		"- password:\n  ```\n\n" + strings.Repeat("  zebra7 maple\n", 300) + "  ```\n", "> password:\n> ```\n>\n" + strings.Repeat("> zebra7 maple\n", 300) + "> ```\n",
 		"-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("zebra7, maple.\n", 400) + "-----END PRIVATE KEY-----\n",
 	} {
 		for before := 0; before < 200; before += 7 * cutStep {
@@ -482,7 +487,7 @@ func TestRedactStartIsTheSame(t *testing.T) {
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)
 	for _, secret := range []string{
-		"password: \"zebra7 maple\"\n", "password:\n```\nzebra7\nmaple\n```\n", "password: [\n  \"zebra7\",\n  \"maple\"\n]\n", "https://sam:zebra7@example.com/a\n",
+		"password: \"zebra7 maple\"\n", "password:\n```\nzebra7\nmaple\n```\n", "- password:\n  ```\n\n  zebra7\n  maple\n  ```\n", "> password:\n> ```\n> zebra7\n> maple\n> ```\n", "password: [\n  \"zebra7\",\n  \"maple\"\n]\n", "https://sam:zebra7@example.com/a\n",
 		"-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----\n", "ghp_zebra7maple\n", "| Password | zebra7 |\n", "the password is zebra7.\n",
 	} {
 		text := "Before.\n" + secret + after

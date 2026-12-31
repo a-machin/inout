@@ -110,6 +110,11 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"in empty fences":    "password:\n```\n\n",
 		"in indented fences": "password:\n  ```\n\n",
 		"fences":             "```\n\n",
+		"in a list, fences":  "- password:\n  ```\n  x\n",
+		"in a quote, fences": "> password:\n> ```\n",
+		"fences, deeper in":  "password:\n```\n     ```\n",
+		"backticks":          "password=```",
+		"empty in a quote":   ">\n> ```\n",
 		"variables, fenced":  "DB_PASS:\n```\n$HOME\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -164,6 +169,9 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"credentials:\n```\nsk" + "-ant-abcdefghijklmnop\nzebra7 maple\n" + strings.Repeat("and so on\n", 600) + "```\n", "auth:\n```\n\nuser sam zebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\nRun:\n```sh\nmake test\n```\n",
+		// In a list, in a quote and in both, with a password that isn't on the first line.
+		"- password:\n  ```\n  abc1\n  zebra7\n  ```\n", "* **Password:**\n\n\t```\n\n\tzebra7\n\t```\n", "> password:\n> ```zebra7\n> ```\n", ">> token:\n>> ```json\n>> {}\n>> zebra7\n>> ```\n",
+		"- password:\n  ```\n  abc1\n  zebra7\n```\n", "- password:\n  ```\n  a\n      ```\n  zebra7\n  ```\n", "- first:\n  ```\n  ls\n  ```\n- password:\n  ```\n  abc1\n  zebra7\n  ```\n",
 		"password:\n```\n\n| user | login |\n|---|---|\n| sam | zebra7 |\n",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
@@ -290,6 +298,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
 		"Copy this:\n```\nDB_USER=sam\nDB_PASSWORD=\n```\n\nThen start it.\n", "Copy this:\n```\nDB_PASSWORD=\n```\n\n" + strings.Repeat("Then start it.\n", 400) + "```\nmake test\n```\n",
+		"- Steps:\n\n  ```sh\n  make test\n  ```\n\n  Then start it.\n", "> Copy this:\n> ```\n> DB_PASSWORD=\n> ```\n>\n> Then start it.\n", "- Copy this:\n  ```\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n",
 		"Steps:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "Login:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "DB_PASS:\n```\n$HOME\n```\n",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
@@ -311,6 +320,8 @@ func TestRedactTakesALongOneWhole(t *testing.T) {
 				"fence, an empty line first": "password:\n```\n\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
 				"fence, more empty lines":    "password:\r\n```\r\n\r\n \r\n" + pad + "x\r\n" + strings.Repeat("a zebra7\r\n", size/10) + "```\r\n",
 				"fence, a variable first":    "DB_PASS:\n```\n$HOME\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"fence, in a list":           "- password:\n  ```\n\n  " + pad + "x\n" + strings.Repeat("  a zebra7\n", size/11) + "  ```\n",
+				"fence, in a quote":          "> password:\n> ```\n> " + pad + "x\n" + strings.Repeat("> a zebra7\n", size/11) + "> ```\n",
 				"one line":                   "password=" + pad + strings.Repeat("zebra7.", size/7),
 			} {
 				if got := Redact(text); strings.Contains(got, "zebra7") {
@@ -335,5 +346,26 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	}
 	if s := "a\u200bb"; Redact(s) != s {
 		t.Error("a text with no secret in it changed")
+	}
+	// Whatever goes from a text goes from it with something hidden put anywhere in it.
+	all, random := tries(t, 2000)
+	text := maker(random)
+	for i := range all {
+		plain := strings.ReplaceAll(text(), "\x01", "")
+		if i%4 == 0 {
+			plain = []string{"password:\n```\n", "- password:\n  ```\n  ", "> password:\n> ```\n> "}[random.IntN(3)] + "x\nQWa1 lantern\n```\n" + plain
+		}
+		runes := []rune(plain)
+		at := random.IntN(len(runes) + 1)
+		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060"}[random.IntN(3)] + string(runes[at:])
+		if unseen.Seen(hidden) != plain {
+			continue // it's where one belongs
+		}
+		less, got := Redact(plain), unseen.Seen(Redact(hidden))
+		for _, half := range []string{"QWa1", "QWb2", "QWc3", "lantern", "maple"} {
+			if strings.Contains(plain, half) && !strings.Contains(less, half) && strings.Contains(got, half) {
+				t.Fatalf("%+q\nleaves %q\nplain  %q", hidden, got, less)
+			}
+		}
 	}
 }
