@@ -116,6 +116,10 @@ func (s *Server) devFromWindow(m protocol.Message) (devAsk, error) {
 	return a, nil
 }
 
+// errCantTell is the system not saying what a process is, which it may in a
+// moment.
+var errCantTell = errors.New("couldn't tell whether")
+
 // lostProgram is the program of r, whose tab is held aside, once it's sure to be
 // the one InOut started there. A process id can be another program's by now, and
 // what's kept of r is a file.
@@ -129,7 +133,7 @@ func lostProgram(r devRun) (int, error) {
 	dir := folderOf(pid)
 	if !lostRuns(r) {
 		if !lostGone(r) {
-			return 0, fmt.Errorf("couldn't tell whether process %d is still the program it started", pid)
+			return 0, fmt.Errorf("%w process %d is still the program it started", errCantTell, pid)
 		}
 		return not("isn't the program it started any more")
 	}

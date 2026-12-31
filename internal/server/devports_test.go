@@ -158,7 +158,7 @@ func TestACopyThatCantBeToldIsNotLetThrough(t *testing.T) {
 	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
 		t.Fatal(err)
 	}
-	w.ts.roots = newRepoRoots(func(string) (string, bool) { return "", false })
+	w.slowGit(w.repo)
 	opened := func() error {
 		return w.srv.noDevCopyOpened(w.b, w.ts.Get(w.b).Term.ProgramPID(), run.Entry.Command, w.repo)
 	}
@@ -235,7 +235,7 @@ func TestSlowGitIsSaidOfASharedServer(t *testing.T) {
 	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
 		t.Fatal(err)
 	}
-	w.ts.roots = newRepoRoots(func(string) (string, bool) { return "", false })
+	w.slowGit(w.repo, photos)
 	if r := w.must("dev-get", w.b, devArgs{Name: "web", Cwd: photos}); !strings.Contains(r.Text, "couldn't tell which checkout") {
 		t.Errorf("dev-get says %q", r.Text)
 	}

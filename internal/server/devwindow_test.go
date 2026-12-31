@@ -244,7 +244,8 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 // A program the system can't say anything of isn't taken as ended: its server
 // would show as stopped while it runs, and a second be started.
 func TestAProgramThatCantBeLookedUpHasntEnded(t *testing.T) {
-	told := filepath.Join(t.TempDir(), "told") // there once the program was told to end
+	dir := t.TempDir()
+	told, ready := filepath.Join(dir, "told"), filepath.Join(dir, "ready") // there once the program was told to end, and could be
 	was, wait := aliveNow, lostKillAfter
 	t.Cleanup(func() { aliveNow, lostKillAfter = was, wait })
 	var says atomic.Bool
@@ -252,12 +253,12 @@ func TestAProgramThatCantBeLookedUpHasntEnded(t *testing.T) {
 		_, err := os.Stat(told)
 		return (says.Load() || err != nil) && was(pid)
 	}
-	lostKillAfter = 500 * time.Millisecond
+	lostKillAfter = 3 * time.Second // for a busy computer to run its trap in
 	w := devWorldWith(t)
-	e := devservers.Entry{Name: "web", Command: []string{"sh", "-c", `trap 'echo > "$0"' HUP; while :; do sleep 1; done`, told}}
+	e := devservers.Entry{Name: "web", Command: []string{"sh", "-c", `trap 'echo > "$0"' HUP; echo > "$1"; while :; do sleep 1; done`, told, ready}}
 	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
 	w.must("dev-start", w.a, devArgs{Name: "web"})
-	time.Sleep(300 * time.Millisecond) // for its trap to be set
+	eventually(t, busy, "its trap to be set", func() bool { _, err := os.Stat(ready); return err == nil })
 	r := w.lose()
 	defer func() {
 		if proc.Alive(r.PID) { // only when this fails: nothing else ends it
@@ -273,6 +274,10 @@ func TestAProgramThatCantBeLookedUpHasntEnded(t *testing.T) {
 	}
 	if !w.srv.devLive(w.shared()) || !w.ts.isHeldAside(r.Tab) {
 		t.Error("it counts as stopped while its program runs")
+	}
+	// Asked again while the system still doesn't say.
+	if _, _, err := w.do("dev-stop", w.a, askYes, devArgs{Name: "web"}); err == nil || !strings.Contains(err.Error(), "Try again in a moment") || strings.Contains(err.Error(), "restarts") {
+		t.Errorf("asked again, said %v", err)
 	}
 	says.Store(true)
 	if got := w.must("dev-stop", w.a, devArgs{Name: "web"}); got.State != devOff || proc.Alive(r.PID) {
