@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/AaronMachin/inout/internal/shelltext"
 )
 
 // Least and Most are how many goes a set may have.
@@ -257,22 +259,9 @@ func Run(reply string) (command, rest string) {
 	return "", strings.TrimSpace(reply)
 }
 
-// misread is what makes a shell run something else than a line reads as: a !, or
-// a ^ in front, takes a line from its history, and so do fc and zsh's r, and
-// what's after a # is a comment to the reader and in a script, but not at zsh's
-// prompt.
-var misread = regexp.MustCompile("!|^\\^|(^|[\\s;&|(){}<>`])#|(^|[^\\w./=:@%+-])(r|fc)($|[^\\w./=:@%+-])")
-
-// Typable reports whether command can be shown and typed in a shell as it is.
-// A session wrote it, so what the user reads has to be what their enter runs.
-// Only the characters of a plain keyboard are let through, which leaves out all
-// that could enter it, act on the terminal, or draw as nothing or as something
-// else, and nothing that's misread. What a program it names then does isn't
-// looked at.
-func Typable(command string) bool {
-	return command != "" && len(command) <= maxRun && command == strings.TrimSpace(command) &&
-		!strings.ContainsFunc(command, func(r rune) bool { return r < ' ' || r > '~' }) && !misread.MatchString(command)
-}
+// Typable reports whether command can be shown and typed in a shell as it is
+// (internal/shelltext).
+func Typable(command string) bool { return shelltext.WhyNot(command, maxRun) == "" }
 
 // fenceOf is the run of ` or ~ that line opens a code block with, "" for none.
 func fenceOf(line string) string {

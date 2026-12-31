@@ -419,7 +419,7 @@ The goes start from the last commit of the session you're in. Work there that is
 
 "Compare the ways a job was tried" in the palette shows them, in the session panel. Each has a card with its state, lines added and taken out, its last test run and its branch. While a session works its card has the end of its screen. Once it has finished, the card has a picture in text of what it made, when there's something to look at, and then what it says is good and bad about going that way. A narrow window shows one card at a time.
 
-To see what a go made rather than read about it, `enter` goes to its session and `s` to a shell in its folder. When the session said how to run what it made, the card has the command, and a new shell has it typed at its prompt. InOut never enters it: you press `enter` if you want it run. Once it's typed, your keys do nothing there until you've left them alone for half a second, so an `enter` pressed early or held down can't run it before you've read it. Only the characters of a plain keyboard are typed, and nothing a shell would run as something else than it reads as, such as `!`, `fc` or a `#` comment. A command with any of those, or an accented file name, stays in the reply on the card, and you get a plain shell. When it can't be typed, as in macOS's own bash, which doesn't say when it's ready, the bottom bar has it instead. `ctrl+b` `G`, or a click on "back to comparing" in the bottom bar, comes back to the card of the go you're at, from its session or its shell. So with three of them it's `s`, `enter`, look, `ctrl+b` `G`, `→` and again. Two that use the same port can't run at once.
+To see what a go made rather than read about it, `enter` goes to its session and `s` to a shell in its folder. When the session said how to run what it made, the card has the command, and a new shell has it typed at its prompt. InOut never enters it: you press `enter` if you want it run. Once it's typed, your keys do nothing there until it's been on your screen for half a second, and it's two seconds since your last `enter`, as that one may still be held down. Only the characters of a plain keyboard are typed, and nothing a shell would run as something else than it reads as, such as `!`, `fc` or a `#` comment. A command with any of those, or an accented file name, stays in the reply on the card, and you get a plain shell. When it can't be typed, as in macOS's own bash, which doesn't say when it's ready, the bottom bar has it instead. `ctrl+b` `G`, or a click on "back to comparing" in the bottom bar, comes back to the card of the go you're at, from its session or its shell. So with three of them it's `s`, `enter`, look, `ctrl+b` `G`, `→` and again. Two that use the same port can't run at once.
 
 | Key | What it does |
 |---|---|
@@ -827,6 +827,7 @@ The prefix then `h` puts a letter on every link, file, branch, commit and comman
 | --- | --- |
 | a letter | Copy it |
 | its capital | Type it into this session, without pressing Enter |
+| `+`, then a letter | [Save it as a command](#saved-commands) with a name. `+` again goes back to copying |
 | `esc` or `q` | Leave |
 
 The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
@@ -881,6 +882,36 @@ A shell's row in the sessions list shows the last command in it, at the left, an
 It stays until the next command starts, and the Session block says the same (`✗ npm test · exit 1 after 3m`). A tab you've named keeps its name. Only the program and up to two plain words show or are kept, never flags or anything that could be a password: `mysql -u root -phunter2` is `mysql …`. A name zsh doesn't know isn't shown at all, in case it's a password typed at the wrong moment.
 
 It works in zsh, in shells InOut starts. InOut starts zsh with a few lines of its own that mark where each command starts and ends, then your own files are read as usual, and none of them are changed. Any other shell, one over SSH, one after `exec zsh`, and one that was open before InOut had this just say `zsh` or `bash`, as they always have. To go without it, put `precmd_functions=(${precmd_functions:#_inout_ready})` at the end of your `.zshrc`.
+
+## Saved commands
+
+Each project can keep a short list of commands worth using again, with the parts that change as blanks:
+
+```
+npm run publish -- --episode {number} --at {time}
+```
+
+**Using one.** Open the palette (`ctrl+alt+p`) and type part of its name. The commands of the project you're in are under COMMANDS IN and its name. `enter` opens the command with a box for each blank, and it fills in as you type.
+
+| Key | Action |
+| --- | --- |
+| `enter` | Types the command in a new shell, or goes to a blank that's still empty |
+| `option+c` | Copies the command as it shows. A blank you haven't filled stays as `{time}` |
+| `tab` | The next blank |
+| `option+e` | Changes its name or the command, or removes it |
+| `option+z` | Puts it back as it was, when a session has changed it |
+
+`option+c` on its row in the palette copies the command as it was saved. When the row hasn't room for all of it, it opens instead, so you can read what you copy.
+
+InOut never enters it: you read it at the shell's prompt and press `enter` there. The shell opens in the folder the form names. That's the folder of the session you're on, or the project's repo. Keys pressed while it opens are left out, and once the command is typed, keys do nothing there until it's been on your screen for half a second, and it's two seconds since your last `enter`, as that one may still be held down. A command with something a shell could take another way, such as a `!`, or a character that isn't on a plain keyboard, isn't typed, and the form says which. You can still copy it. If the shell isn't ready in time, the bottom bar says so, and the form still has what you filled in when you next open it. That's always so in macOS's own bash, which doesn't say when it's ready.
+
+**Saving one.** Press the prefix then `h`, then `+`, then the letter of a command on screen. Give it a name, and put a word in curly brackets wherever a part changes, such as `{number}`. "Save a command to use again" in the palette opens the same form with nothing in it. The same blank twice is asked for once. `${HOME}`, `{a,b}` and `{{name}}` aren't blanks. `{print}` is one, so for awk or jq write `{ print }`, with spaces.
+
+**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says "not used yet" until you've had it typed, copied it from its form or changed the command yourself. A new name alone doesn't count. When one changes a command you had, the form shows both, and `option+z` still puts yours back after you've tried the new one. If a session changes it again after that, it's the one you last used that's kept. Agents can't remove any. A command that didn't come through InOut, as `commands.json` was edited by a program or by hand, says "not used yet" too.
+
+**How it last went.** A row says "worked 3 days ago", or is grey and says "failed yesterday". InOut knows this only for zsh, and only from the shell it typed the command in.
+
+The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you've used of it is in `commands-known/` in the state folder. What you fill in isn't kept with it. (As for any command you run, the shell keeps its history, and InOut keeps the first words of the last one for the shell's row.) A command that looks like it has a password or key in it is refused, so put a blank there.
 
 ## Claude in a tab
 
@@ -1211,6 +1242,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
+| `inout commands list`, `inout commands save --name <name> "<command>"` | Lists the project's saved commands, or saves one (see [Saved commands](#saved-commands)). `--replace` changes the one with that name. |
 | `inout goes start --name <name> --way <way> --way <way> --size small\|large "<the job>"` | Starts two to four sessions on one job, each going about it differently, once you've said yes (see [Several goes at one job](#several-goes-at-one-job)). `inout goes list` says how they're getting on and which you picked |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
 | `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
@@ -1553,7 +1585,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `loose-ends`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `stop-good-moments`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `save-command`, `usage-budget`, `closing-questions`, `loose-ends`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `stop-good-moments`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 

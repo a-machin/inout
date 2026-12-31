@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/goes"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
@@ -843,6 +844,9 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.srv.finishAgain()
 	case protocol.TypeFinishUndo:
 		go c.finishUndo()
+	case protocol.TypeCommands:
+		c.srv.used(c)
+		go c.commands(m)
 	case protocol.TypeGoes:
 		if m.Goes == nil || m.Goes.Do != protocol.GoesLook { // a page looks by itself
 			c.srv.used(c)
@@ -1275,7 +1279,12 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 // which is nil when it didn't open.
 func (c *client) typeFirst(tab *Tab, m protocol.Message) {
 	if tab != nil && m.Kind == "shell" && m.Cwd != "" && m.Text != "" {
-		go c.typeAtPrompt(m.ID, tab.Record.ID, m.Cwd, m.Text)
+		c.send(protocol.Message{Type: protocol.TypeTyping, ID: m.ID, Tab: tab.Record.ID})
+		if m.Commands != nil {
+			go c.typeSaved(tab.Record.ID, m)
+			return
+		}
+		go c.typeAtPrompt(m, tab.Record.ID, m.Cwd, goes.Typable, func() {})
 	}
 }
 

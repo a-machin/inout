@@ -44,6 +44,7 @@ const (
 	palSetting                  // a setting: its choices, or Settings on it (see palettesettings.go)
 	palChoice                   // one of the choices of a setting
 	palShortcuts                // Settings, on your own shortcuts
+	palCommand                  // a saved command: its blanks, then a shell (see savedcommands.go)
 	palOpened                   // go to what an agent has just opened, or list it (see opened.go)
 )
 
@@ -53,6 +54,7 @@ const (
 	paletteRecent         // the last visited, while the query is empty
 	paletteHere           // what can be done where the user is, then too (see palettehere.go)
 	paletteProjects
+	paletteCommands
 	paletteSessions
 	palettePages // the open tabs that aren't sessions, in a split's list
 	paletteOld   // what the server found (see palettehistory.go)
@@ -63,7 +65,7 @@ const (
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
+var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "", "PROJECTS", "COMMANDS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
 
 // palette is the open palette's state.
 type palette struct {
@@ -110,6 +112,8 @@ type palItem struct {
 	stale                 bool   // it was found for an older query
 	setting               string // a setting's row, by its id
 	choice                int    // which of its choices
+	saved                 string // a saved command's row, by its id
+	dim                   bool   // drawn grey, as it failed last time
 }
 
 // group is the heading the row is listed under.
@@ -132,6 +136,8 @@ func (it palItem) group() int {
 		return paletteOld
 	case palTakeOut:
 		return paletteTakeOut
+	case palCommand:
+		return paletteCommands
 	case palSetting:
 		return paletteInSettings
 	case palChoice:
@@ -206,6 +212,10 @@ func (paletteFloat) Hints(m *Model) []Hint {
 		}
 		return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: move, Label: "move"}, esc}
 	}
+	if res := m.paletteResults(); m.palette.sel >= 0 && m.palette.sel < len(res) && res[m.palette.sel].kind == palCommand {
+		return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "⌥c", Label: "copy", Press: copyCommandKey},
+			{Key: "tab", Label: "next group", Press: "tab"}, {Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
 		{Key: move, Label: "move"},
 		{Key: "⌥t", Label: "open only", Press: openOnlyKey}, {Key: "⌥s", Label: "closed only", Press: closedOnlyKey},
@@ -277,6 +287,9 @@ func (m *Model) openPaletteFor(viaColon bool, split *splitPick) tea.Cmd {
 	}
 	m.palette.sel = m.paletteBest(m.paletteResults())
 	m.readHistory()
+	if project := m.viewed(); project != "" && split == nil {
+		m.askCommands(project, protocol.Commands{})
+	}
 	return cmd
 }
 
@@ -322,6 +335,7 @@ func (m *Model) paletteResults() []palItem {
 		}
 	}
 	projects := m.paletteProjects(q)
+	saved := m.paletteCommands(q)
 	sessions := m.paletteSessions(q)
 	var actions []palItem
 	actions = append(actions, m.paletteProjectActions(q, projects)...)
@@ -423,11 +437,11 @@ func (m *Model) paletteResults() []palItem {
 		if len(recent) == 0 {
 			rest, here = append(rest, here...), nil // somewhere to go is always first
 		}
-		return slices.Concat(top, recent, here, rest, projects, actions, m.typedPaletteItems(q))
+		return slices.Concat(top, recent, here, rest, projects, saved, actions, m.typedPaletteItems(q))
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
-	out := append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
+	out := append(append(append(append(projects, saved...), sessions...), actions...), m.typedPaletteItems(q)...)
 	return append(out, m.paletteSettings(q, actions)...)
 }
 
@@ -689,6 +703,9 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	if it.kind == palSetting || it.kind == palChoice {
 		return styledLine{{text: m.paletteSettingSays(it), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
+	if it.kind == palCommand {
+		return styledLine{{text: m.commandSays(it), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
 	if it.kind == palShortcuts {
 		return styledLine{{text: "See what each key does, and give anything another key", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
@@ -888,7 +905,7 @@ func (m *Model) paletteKeep(held heldRow) {
 	res, was := m.paletteResults(), held.it
 	at := slices.IndexFunc(res, func(it palItem) bool {
 		return it.kind == was.kind && it.project == was.project && it.opens == was.opens && (it.tabID == was.tabID || it.opens != "") && it.action == was.action &&
-			it.closed == was.closed && it.session == was.session && it.setting == was.setting && it.choice == was.choice
+			it.closed == was.closed && it.session == was.session && it.setting == was.setting && it.choice == was.choice && it.saved == was.saved
 	})
 	if at < 0 {
 		at = m.paletteBest(res)
@@ -1027,6 +1044,10 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.paletteMove(res, keys.Down)
 	case k == "ctrl+k":
 		m.paletteMove(res, keys.Up)
+	case k == copyCommandKey:
+		if p.sel >= 0 && p.sel < len(res) && res[p.sel].kind == palCommand {
+			return true, m.copyFromPalette(res[p.sel])
+		}
 	case k == typedKey:
 		if at := slices.IndexFunc(res, func(it palItem) bool { return it.kind == palTyped }); at >= 0 {
 			p.sel = at
@@ -1197,6 +1218,10 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.openProjectSettings(it.project)
 	case palSetting:
 		return m.openPlaceOn(it.setting, true)
+	case palCommand:
+		if c, ok := m.savedCommand(it.project, it.saved); ok {
+			return m.openCommand(it.project, c)
+		}
 	case palShortcuts:
 		return m.openPlaceOn(settingRow{key: "keys"}.id(), false)
 	case palChoice:
@@ -1226,6 +1251,9 @@ func (m *Model) paletteRect() (x, y, w, h int) {
 	r := FloatMedium(term)
 	return r.X, r.Y, r.W, r.H
 }
+
+// paletteSaidRoom is how wide a row's second line can be in a palette w wide.
+func paletteSaidRoom(w int) int { return max(w-6, 1) }
 
 // paletteRows is how many lines of results the box has, leaving two for the
 // rule and the preview line under them.
@@ -1408,7 +1436,11 @@ func (m *Model) paletteBox() string {
 	for i := p.top; i < len(lines) && len(rows) < m.paletteRows(); i++ {
 		l := lines[i]
 		if l.header != "" {
-			rows = append(rows, base.Render(" ")+muted.Bold(true).Render(l.header))
+			title := l.header
+			if title == paletteHeadings[paletteCommands] {
+				title = m.commandsHeading(m.viewed())
+			}
+			rows = append(rows, base.Render(" ")+muted.Bold(true).Render(title))
 			continue
 		}
 		if l.item < 0 {
@@ -1421,8 +1453,11 @@ func (m *Model) paletteBox() string {
 			bg := lipgloss.NewStyle().Background(t.Selected)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
 		}
+		if it.dim {
+			leftStyle = leftStyle.Foreground(t.Muted).Bold(false)
+		}
 		if l.said {
-			room := max(inner-2, 1)
+			room := paletteSaidRoom(w)
 			said := saidRow(it.said, strings.Fields(strings.ToLower(m.paletteQuery())), room, rightStyle, leftStyle.Bold(true))
 			pad := max(room-ansi.StringWidth(said), 0)
 			rows = append(rows, gap.Render("   ")+said+gap.Render(strings.Repeat(" ", pad+1)))

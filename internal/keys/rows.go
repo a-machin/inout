@@ -141,6 +141,7 @@ var actionWords = map[Action]words{
 	UsageBudget:   {"Asks for a percentage, and stops this project's sessions once that much of your weekly Claude usage is gone. It counts your whole account's usage, not only this project's.", "limit cap percent weekly tokens cost spend money stop"},
 	FinishUp:      {"Asks every working session, in every project, to finish the step it is on, commit it and stop, and shows which have, and which could not be asked. It checks with you first.", "wind down end day usage limit pause commit"},
 	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
+	SaveCommand:   {"Keeps a command in this project's list, with the parts that change as blanks. Find it in the palette later, fill the blanks, and have it typed in a shell or copy it.", "snippet workflow template blanks remember reuse shell saved"},
 	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
 	Return:        {"Goes back to where you were before you went to a session that needed you, or to the page comparing the ways a job was tried.", "previous goes card"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},

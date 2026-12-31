@@ -314,6 +314,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finish = msg.Finish
 	case protocol.TypeGoes:
 		m.goesCame(msg.ID, msg.Goes)
+	case protocol.TypeCommands:
+		m.commandsCame(msg.ID, msg.Commands)
 	case protocol.TypeCarryAt:
 		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
@@ -340,9 +342,17 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.folderGone(msg)
 	case protocol.TypeDesktop:
 		m.copyCmd = tea.Batch(m.copyCmd, tea.Raw(terminalNotice(msg.Text)))
+	case protocol.TypeTyping:
+		m.commandComing(msg.ID, msg.Tab)
+	case protocol.TypeTyped:
+		m.commandTyped(msg.ID, msg.Tab, msg.Text)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {
+			delete(m.toRead, msg.Tab) // it wasn't typed
+		}
 		m.goNotTyped(msg.ID)
+		m.commandNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
@@ -350,6 +360,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
 		m.pageRefused(msg.ID)
+		m.commandNotTyped(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
@@ -357,7 +368,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, errors.New(msg.Text)) {
 			return
 		}
-		if m.agentsRefused(msg.ID) {
+		if m.agentsRefused(msg.ID) || m.commandsRefused(msg.ID, msg.Text) {
 			return
 		}
 		if m.rewindRefused(msg.ID) {
