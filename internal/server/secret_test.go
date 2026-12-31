@@ -72,8 +72,6 @@ func TestACommandSavedBeforeIsCutDown(t *testing.T) {
 		t.Errorf("read as %+v", recs)
 	}
 	ask := protocol.Notification{Kind: "needs_you", Text: "approve Bash: cat " + madeUpSecret}
-	h := newHistory(paths.Notifications())
-	h.add(ask)
 	b, err := json.Marshal([]protocol.Notification{ask, {Kind: "done", Text: "approve it: now"}})
 	must(t, err)
 	must(t, store.WriteFile(paths.Notifications(), b))
