@@ -115,11 +115,11 @@ type decidesFloat struct {
 	row       int  // the slider with the keys
 	// moving is what each slider was last moved to, until what was sent comes
 	// back, so that quick presses each move it on.
-	moving [2]move
+	moving [2]slid
 }
 
-// move is a change on its way: to stop to, or with -1 back to what it follows.
-type move struct {
+// slid is a change on its way: to stop to, or with -1 back to what it follows.
+type slid struct {
 	to int
 	at time.Time // zero for none
 }
@@ -230,7 +230,7 @@ func (f *decidesFloat) move(m *Model, row, to int) {
 	if now < 0 {
 		return // nobody would take it
 	}
-	f.moving[row] = move{to, m.now()}
+	f.moving[row] = slid{to, m.now()}
 	switch {
 	case row == 0 && f.ofProject:
 		m.send(protocol.Message{Type: protocol.TypeDecides, Project: f.project, Index: to + 1})
@@ -266,7 +266,7 @@ func (f *decidesFloat) step(m *Model, by int) {
 // swap goes between the session and its project.
 func (f *decidesFloat) swap() {
 	if f.tab != "" && f.project != "" {
-		f.ofProject, f.moving = !f.ofProject, [2]move{}
+		f.ofProject, f.moving = !f.ofProject, [2]slid{}
 	}
 }
 
@@ -278,7 +278,7 @@ func (f *decidesFloat) follow(m *Model) (gone bool) {
 	}
 	t, ok := m.toastTab(f.tab)
 	if ok && t.ProjectID != f.project {
-		f.project, f.ofProject, f.moving = t.ProjectID, false, [2]move{}
+		f.project, f.ofProject, f.moving = t.ProjectID, false, [2]slid{}
 	}
 	return !ok
 }

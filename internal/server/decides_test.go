@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // decidesServer is a server with the Decisions plugin, which has said its steps:
@@ -23,7 +24,15 @@ func decidesServer(t *testing.T) (srv *Server, ts *Tabs, project, one, msgs stri
 	dir := setup(t)
 	msgs = installFake(t, decisionsPlugin, []string{"ui.notify", "tabs.read"}, []string{"startup"},
 		map[string]any{"subscribe": []string{"tab/changed", "tab/opened"}})
-	srv, ts = pluginServer(t)
+	ts = newTabs(t)
+	srv = newServer(ts, "test")
+	t.Cleanup(srv.close)
+	// Before the events are read, as they list the projects.
+	ws, err := work.Open(paths.ProjectsFile())
+	must(t, err)
+	srv.work = ws
+	go srv.readEvents()
+	srv.loadPlugins()
 	waitPlugin(t, srv, decisionsPlugin, plugin.StateRunning)
 	p, err := srv.work.Create("Recipe app", "", time.Now())
 	must(t, err)

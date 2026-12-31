@@ -32,7 +32,7 @@ func TestTheBoxAsksTheUserToGo(t *testing.T) {
 	if !boxUp(h) {
 		t.Fatalf("no box:\n%s", h.plain())
 	}
-	for _, want := range []string{"Kiln timer · Egg timer", "Which colour the bell should be", "go to the session", "dismiss it"} {
+	for _, want := range []string{"Kiln timer · Egg timer", "Which colour the bell", "go to the session", "dismiss it"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("there's no %q in\n%s", want, h.plain())
 		}

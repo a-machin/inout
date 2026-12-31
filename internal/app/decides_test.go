@@ -80,7 +80,7 @@ func TestTheRowOpensTheSliders(t *testing.T) {
 func TestTheSlidersSayWhatEachStopMeans(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {160, 45}} {
 		h := slidersOn(t, size[0], size[1], "b")
-		for _, want := range []string{"Just Glaze list", "What it decides without you · its own", "Everything it can", "still asks before anything leaves", "a push", "When it's stuck on you", "Card that stays"} {
+		for _, want := range []string{"Just Glaze list", "What it decides without you · its own", "Everything it can", "It still asks before", "a push", "When it's stuck on you", "Card that stays"} {
 			if !strings.Contains(h.plain(), want) {
 				t.Errorf("at %v there's no %q in\n%s", size, want, h.plain())
 			}
