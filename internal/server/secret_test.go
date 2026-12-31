@@ -98,7 +98,7 @@ func TestAnAgentsAskDoesNotShowTheCommand(t *testing.T) {
 	id := tab.Record.ID
 	ready(t, ts, id)
 	for msg, want := range map[string]string{
-		"approve Bash: cat " + madeUpSecret:           "approve Bash: cat",
+		"approve Bash: cat " + madeUpSecret:           "approve Bash",
 		"approve Bash: PASS=" + madeUpSecret + " x9":  "approve Bash",
 		"approve Fetch: https://x/?k=" + madeUpSecret: "approve Fetch",
 		"Run this? $ cat " + madeUpSecret:             "Run this?",
@@ -111,6 +111,21 @@ func TestAnAgentsAskDoesNotShowTheCommand(t *testing.T) {
 				t.Fatalf("%q asks %q", msg, c.NeedsYou)
 			}
 			return c != nil && c.State == claude.NeedsYou && c.NeedsYou == want
+		})
+	}
+	// Anything else it says is kept, less what looks like a password.
+	for _, says := range []string{"state=blocked", "state=blocked:kind=question", "state=error"} {
+		msg := "Run this? password=" + madeUpSecret
+		signals(t, dir, id, "state=working:app=talker", says+":app=talker:msg="+base64.StdEncoding.EncodeToString([]byte(msg)))
+		eventually(t, 10*time.Second, "what goes with "+says, func() bool {
+			said := ""
+			if c := doing(ts.Get(id).Record); c != nil {
+				said = c.NeedsYou + c.Stopped
+			}
+			if strings.Contains(said, madeUpSecret) {
+				t.Fatalf("%s says %q", says, said)
+			}
+			return strings.HasPrefix(said, "Run this?")
 		})
 	}
 	for _, n := range srv.history.list() {

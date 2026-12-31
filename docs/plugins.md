@@ -305,7 +305,7 @@ A direct key is added to InOut's keymap, and works whichever block has focus. A 
 
 `when` is one context, or a list that must all hold. A key whose `when` doesn't hold goes to the tab, as any key InOut doesn't use does.
 
-A `[[selections]]` key works in copy mode while something is selected: it sends its command the selection as `text` in `command/run` (lines the terminal wrapped joined, as copying joins them) and `source`, the tab's running command or else its name, then leaves copy mode. InOut says nothing about it itself, so the plugin says what came of it. With nothing selected the key does nothing. Copy mode's strip lists the key after its own `p pin`, with its `label`, or else the command's title in lower case.
+A `[[selections]]` key works in copy mode while something is selected: it sends its command the selection as `text` in `command/run` (lines the terminal wrapped joined, as copying joins them) and `source`, the tab's running command (its program and a plain word or two, never the rest, which can hold a password) or else its name, then leaves copy mode. InOut says nothing about it itself, so the plugin says what came of it. With nothing selected the key does nothing. Copy mode's strip lists the key after its own `p pin`, with its `label`, or else the command's title in lower case.
 
 | Context | Holds when |
 | --- | --- |

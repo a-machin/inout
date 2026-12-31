@@ -53,6 +53,14 @@ func TestProgramNamesNoArgument(t *testing.T) {
 		"$'" + s + "' x":                                "",
 		"!" + s:                                         "",
 		"> " + s + " curl x":                            "curl",
+		"TILL.KEY=ab/" + s:                              "",
+		"KEY-ID=Zebra/" + s + " make":                   "",
+		"arr[1]=x/" + s + " curl x":                     "",
+		"https://u:p@till.example/" + s:                 "",
+		"PASS=${X:-a b/" + s + " c} curl x":             "",
+		"curl ${X:-a b/" + s + " c}":                    "curl",
+		"scripts/ring " + s:                             "ring",
+		"curl " + strings.Repeat("x", longest):          "",
 		"":                                              "", "  \n ": "", "'": "", "\\": "",
 	} {
 		if got := Program(command); strings.Contains(got, "hunter2") || got != want {

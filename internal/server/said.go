@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/progstatus"
@@ -173,17 +174,18 @@ func (e *entry) saidLocked(now time.Time) *store.Said {
 			if from.Kind == progstatus.Permission || strings.HasPrefix(text, "approve ") {
 				text = claude.AskShown(text) // it can have the whole command in it
 			}
+			text = record.Redact(text)
 			said.Ask = cmp.Or(text, wants[from.Kind])
 		case progstatus.Error:
-			said.Why = cmp.Or(text, "error")
+			said.Why = cmp.Or(record.Redact(text), "error")
 		}
 	case e.report != nil:
 		said = store.Said{State: e.report.state, Report: true}
 		switch said.State {
 		case claude.NeedsYou:
-			said.Ask = e.report.message
+			said.Ask = record.Redact(e.report.message)
 		case claude.Error:
-			said.Why = cmp.Or(e.report.message, "error")
+			said.Why = cmp.Or(record.Redact(e.report.message), "error")
 		}
 	default:
 		return nil

@@ -21,19 +21,24 @@ func Describes(description, command string) string {
 	if said == "" || strings.Contains(has, said) || strings.Contains(has, " ") && strings.Contains(said, has) {
 		return ""
 	}
-	afterSecret := 0 // how many more words could be the secret one names
-	for _, w := range strings.Fields(description) {
-		word := strings.TrimFunc(visible(w), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
-		if len([]rune(word)) > 2 && (afterSecret > 0 || !ordinary(word)) && strings.Contains(has, plainly(word)) {
+	secret := false // whether it names one, which could be any word then
+	words := strings.Fields(visible(description))
+	for _, w := range words {
+		words = append(words, strings.FieldsFunc(w, notInWord)...) // "till:key" is two
+	}
+	for _, w := range words {
+		secret = secret || namesSecret.MatchString(strings.TrimFunc(w, notInWord))
+	}
+	for _, w := range words {
+		w = strings.TrimFunc(w, notInWord)
+		if len([]rune(w)) > 2 && (secret || !ordinary(w)) && strings.Contains(has, plainly(w)) {
 			return ""
-		}
-		afterSecret--
-		if namesSecret.MatchString(word) {
-			afterSecret = 2
 		}
 	}
 	return description
 }
+
+func notInWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }
 
 // plainly is text with nothing in it that can differ in a copy of it: quotes,
 // characters that can't be seen, and capitals.
@@ -61,7 +66,7 @@ func ordinary(word string) bool { return plainWord.MatchString(word) }
 
 var (
 	plainWord   = regexp.MustCompile(`^([A-Z]?[a-z]+|[A-Z]+|[0-9]{1,5})([./_-]+([A-Z]?[a-z]+|[A-Z]+))*$`)
-	namesSecret = regexp.MustCompile(`(?i)(password|passphrase|passcode|token|secret|key|credentials?|pin)$`)
+	namesSecret = regexp.MustCompile(`(?i)(password|passwd|passphrase|passcode|code|token|bearer|auth|login|secret|key|credential|pin)s?$`)
 )
 
 // commandSummary is what a tab says of command: what Claude says it does, or else the
@@ -74,30 +79,31 @@ func commandSummary(description, command string) string {
 }
 
 // AskShown is what an agent asks leave for, without the command that can be in
-// it: "approve Bash: make" of Claude's "approve Bash: make KEY=abc". It's "" when
-// what's said can't be told from a command.
+// it: "approve Bash" of Claude's "approve Bash: make KEY=abc". It's "" when what's
+// said can't be told from a command.
 func AskShown(ask string) string {
 	if rest, ok := strings.CutPrefix(ask, "approve "); ok {
-		tool, command, _ := strings.Cut(rest, ":")
+		tool, _, _ := strings.Cut(rest, ":")
 		if !toolName.MatchString(tool) {
 			return ""
 		}
-		if tool == "Bash" {
-			if program := shellcmd.Program(command); program != "" {
-				tool += ": " + program
-			}
-		}
 		return "approve " + tool
 	}
-	if i := strings.IndexAny(ask, ":$`'\""); i >= 0 {
-		ask = ask[:i]
+	if at := startsCommand.FindStringIndex(ask); at != nil {
+		ask = ask[:at[0]]
 	}
 	words := strings.Fields(ask)
-	if slices.ContainsFunc(words, func(w string) bool { return !ordinary(strings.TrimRight(w, "?.,!…")) }) {
+	if slices.ContainsFunc(words, func(w string) bool {
+		return !ordinary(strings.ReplaceAll(strings.TrimRight(w, "?.,!…"), "'", ""))
+	}) {
 		return ""
 	}
 	return strings.Join(words, " ")
 }
+
+// startsCommand is where a command could start in what an agent asks. The
+// apostrophe of "can't" isn't one.
+var startsCommand = regexp.MustCompile("[:$`\"]|\\B'|'\\B")
 
 // toolName is a tool as Claude names it: "Bash", "Edit Notebook", "mcp__till__ring".
 var toolName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*( [A-Z][a-z]+)*$`)

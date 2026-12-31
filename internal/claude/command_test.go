@@ -24,6 +24,18 @@ func TestDescribes(t *testing.T) {
 			t.Errorf("%q gives %q", said, got)
 		}
 	}
+	const joined = "mysql -u till -phunter2madeup shop"
+	for _, said := range []string{"Log in as till:hunter2madeup", "Log in with password=hunter2madeup", "Check hunter2madeup's access",
+		"Log in (till/hunter2madeup)", "Log in with hunter2madeup,till"} {
+		if got := Describes(said, joined); got != "" {
+			t.Errorf("%q gives %q", said, got)
+		}
+	}
+	for _, said := range []string{"Log in using zebra as the password", "Log in with password for till: zebra", "Use passwords zebra", "Unlock using code zebra", "Send bearer zebra"} {
+		if got := Describes(said, "mysql -pzebra"); got != "" {
+			t.Errorf("%q gives %q", said, got)
+		}
+	}
 	for said, command := range map[string]string{"List all tools": "ls", "Run make for the till": "make"} {
 		if Describes(said, command) == "" {
 			t.Errorf("%q of %q is dropped", said, command)
@@ -33,7 +45,7 @@ func TestDescribes(t *testing.T) {
 
 func TestAskShown(t *testing.T) {
 	for ask, want := range map[string]string{
-		"approve Bash: cat /x hunter2":     "approve Bash: cat",
+		"approve Bash: cat /x hunter2":     "approve Bash",
 		"approve Bash: hunter2":            "approve Bash",
 		"approve Update: /work/hunter2.go": "approve Update",
 		"approve Edit Notebook":            "approve Edit Notebook",
@@ -42,6 +54,8 @@ func TestAskShown(t *testing.T) {
 		"trust this folder":                "trust this folder",
 		"Run `cat hunter2`?":               "Run",
 		"Run cat hunter2?":                 "",
+		"Codex can't continue: hunter2":    "Codex can't continue",
+		"Don't run this?":                  "Don't run this?",
 		"":                                 "",
 	} {
 		if got := AskShown(ask); got != want {
