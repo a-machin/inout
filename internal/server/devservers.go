@@ -963,7 +963,9 @@ func (s *Server) devSees(a devAsk) (seen devSeen, root string, err error) {
 	if r, ok := s.dev.run(a.project, a.key); ok && (a.op == "dev-stop" || a.op == "dev-restart") && s.devLive(r) {
 		seen.tab, seen.using = r.Tab, s.devOthers(r, a.caller, a.user)
 		if s.tabs.isHeldAside(r.Tab) {
-			if seen.lost, err = lostProgram(r); err != nil {
+			if seen.lost, err = lostProgram(r); errors.Is(err, errCantTell) {
+				return seen, "", fmt.Errorf("InOut can't reach %s's tab, and %w, so nothing was stopped. Try again in a moment", a.Name, err)
+			} else if err != nil {
 				return seen, "", fmt.Errorf("InOut can't reach %s's tab, and %w, so nothing was stopped. It tries again when InOut restarts", a.Name, err)
 			}
 		}
