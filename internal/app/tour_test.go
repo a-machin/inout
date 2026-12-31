@@ -161,6 +161,14 @@ func TestTourIsAskedForWithItsCost(t *testing.T) {
 	tourHas(t, h, "20 minutes later", "18,000 tokens", "210,000")
 
 	tabs = tourTabs(nil)
+	tabs[4].State = "paused"
+	h = sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	if h.m.notice != tourNotYet || h.m.confirm != nil {
+		t.Errorf("stopped part way: %q", h.m.notice)
+	}
+
+	tabs = tourTabs(nil)
 	tabs[4].State = "working"
 	h = sessionWindow(t, "f", tabs)
 	h.press("ctrl+b", "*")
@@ -228,7 +236,7 @@ func TestTourSaysAnotherIsBeingWritten(t *testing.T) {
 	tabs := tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 3, Writing: true})
 	h := sessionWindow(t, "f", tabs)
 	h.press("ctrl+b", "*")
-	tourHas(t, h, "with another on its way", "another is being written")
+	tourHas(t, h, "with another on its way", "Tour · another is being written · ")
 	tabs = tourTabs(nil)
 	tabs[4].Since = 0
 	h = sessionWindow(t, "f", tabs)

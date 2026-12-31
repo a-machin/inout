@@ -85,6 +85,9 @@ type Session struct {
 	// TourFrom is set while it writes a tour, to when the work before that ended.
 	// The time from then until it stops isn't work, so WorkFrom moves on by it.
 	TourFrom time.Time `json:"tourFrom,omitzero"`
+	// TourOver is that its last turn wrote one, until it does something more: its
+	// Stop can come twice.
+	TourOver bool      `json:"tourOver,omitempty"`
 	Closing  time.Time `json:"closing,omitzero"`
 	// Rested is when the last turn of its conversation was, for a Claude with no
 	// state that InOut has seen to be at rest: started again and not used since,
@@ -311,14 +314,11 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		effect.FirstPrompt = s.LastPrompt == ""
 		ours := IsTourAsk(e.Prompt) // it's no work, and not the user's words
 		switch {
-		case ours && s.TourFrom.IsZero():
-			if s.TourFrom = s.Since; s.Since.IsZero() { // InOut or its Claude was started again
-				if s.TourFrom = now; !s.WorkFrom.IsZero() {
-					s.WorkFrom = now
-				}
-			}
-		case !ours:
-			if s = afterTour(s, now); s.WorkFrom.IsZero() {
+		case ours:
+			s = StartTour(s, now)
+		default:
+			s = EndTour(s, now)
+			if s.TourOver = false; s.WorkFrom.IsZero() {
 				s.WorkFrom = now
 			}
 		}
@@ -345,6 +345,10 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "PreToolUse":
 		s.Tool = toolLine(e)
 		if e.AgentID == "" {
+			if !s.TurnEnded.IsZero() { // that turn is over, and this is another
+				s = EndTour(s, now)
+			}
+			s.TourOver = false
 			s.Background, s.TurnEnded = 0, time.Time{}
 			s.SentBack = time.Time{}
 		}
@@ -392,7 +396,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		s.Tool, s.Background, s.TurnEnded, s.SentBack = "", 0, time.Time{}, time.Time{}
 		if e.Name == "Interrupt" && (e.Source == "user" || e.Source == "") {
-			s = moveTo(s, Paused, now)
+			if s = moveTo(s, Paused, now); touring {
+				s = moveTo(s, Done, now)
+			}
+			break
+		}
+		if touring { // the work had finished before it, so nothing's left part way
+			s = moveTo(s, Done, now)
 			break
 		}
 		s = moveTo(s, Error, now)
@@ -410,25 +420,41 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 	}
 	if s.State == Done || s.State == Paused || s.State == Error {
-		s = afterTour(s, now)
+		s = EndTour(s, now)
 	}
 	switch e.Name {
-	case "UserPromptSubmit":
-		effect.Tour = IsTourAsk(e.Prompt)
+	case "UserPromptSubmit", "PreToolUse":
+		effect.Tour = !s.TourFrom.IsZero()
 	case "SessionStart", "SessionEnd":
 	default:
-		effect.Tour = touring
+		effect.Tour = touring || s.TourOver
 	}
 	return s, effect
 }
 
-// afterTour is s with the time its tour took left out of its work. By the
-// clock on the wall, as Go's own stops while the Mac sleeps.
-func afterTour(s Session, now time.Time) Session {
-	if !s.TourFrom.IsZero() && !s.WorkFrom.IsZero() {
+// StartTour is s as it starts the turn that writes a tour.
+func StartTour(s Session, now time.Time) Session {
+	if !s.TourFrom.IsZero() {
+		return s
+	}
+	if s.TourFrom = s.Since; s.Since.IsZero() { // InOut or its Claude was started again
+		if s.TourFrom = now; !s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
+	}
+	return s
+}
+
+// EndTour is s once that turn is over, with the time it took left out of its
+// work. By the clock on the wall, as Go's own stops while the Mac sleeps.
+func EndTour(s Session, now time.Time) Session {
+	if s.TourFrom.IsZero() {
+		return s
+	}
+	if !s.WorkFrom.IsZero() {
 		s.WorkFrom = s.WorkFrom.Round(0).Add(now.Round(0).Sub(s.TourFrom.Round(0)))
 	}
-	s.TourFrom = time.Time{}
+	s.TourFrom, s.TourOver = time.Time{}, true
 	return s
 }
 

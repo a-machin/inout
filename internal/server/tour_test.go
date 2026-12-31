@@ -55,6 +55,10 @@ func TestTourIsKeptWhenItsTrue(t *testing.T) {
 	if got := tourOf(r); got == nil || got.Stops != 1 || got.Writing || r.Tour.Stops[0].Line != 3 {
 		t.Fatalf("%+v, kept %+v", got, r.Tour)
 	}
+	home := realPath(t, t.TempDir())
+	if got, fail := opCall(t, srv, "tour-set", id, map[string]any{"cwd": home, "stops": tourStops("func Total() int { return 0 }")}); fail != "" || strings.Contains(got, home) {
+		t.Errorf("run from another folder: %q, %q", got, fail)
+	}
 	if closedRecord(r).Tour == nil {
 		t.Error("lost when the tab closes")
 	}
@@ -71,9 +75,16 @@ func TestTourIsAskedForOnLowToo(t *testing.T) {
 	if err := srv.askTour(id); err == nil {
 		t.Fatal("typed into one that's working")
 	}
+	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Error })
+	if err := srv.askTour(id); err == nil || !strings.Contains(err.Error(), "part way") {
+		t.Fatalf("its work isn't finished: %v", err)
+	}
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Done })
 	must(t, srv.askTour(id))
 	eventually(t, 5*time.Second, "it to be typed", func() bool { return strings.Contains(screenOf(ts, id), "The user would like a tour") })
+	if ts.Get(id).Record.Claude.TourFrom.IsZero() {
+		t.Error("with its prompt's hook lost, nothing says it's a tour's turn")
+	}
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Working })
 	if got := tourOf(ts.Get(id).Record); got == nil || !got.Writing {
 		t.Errorf("not being written: %+v", got)
@@ -131,7 +142,7 @@ func TestNothingInterruptsATour(t *testing.T) {
 	}
 	given := func(e claude.Event) bool { return strings.Contains(srv.handOver(id, e).Context, "read this") }
 	changeClaude(ts, id, func(c *claude.Session) { c.TourFrom = time.Now() })
-	if given(claude.Event{Name: "UserPromptSubmit", Prompt: claude.TourAsk("inout")}) || given(claude.Event{Name: "PostToolUse"}) || posts() != 0 {
+	if given(claude.Event{Name: "UserPromptSubmit", Prompt: claude.TourAsk("inout")}) || given(claude.Event{Name: "PostToolUse"}) || given(claude.Event{Name: "SessionStart", Source: "compact"}) || posts() != 0 {
 		t.Error("given something else to do while it writes")
 	}
 	changeClaude(ts, id, func(c *claude.Session) { c.TourFrom = time.Time{} })

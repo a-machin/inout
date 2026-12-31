@@ -105,7 +105,9 @@ func (s *Server) registerClaudeCalls() {
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
-		if note := s.stoppedFor(caller, a.Event); note != "" {
+		if s.writesTour(caller) {
+			// It's told with what comes after the tour.
+		} else if note := s.stoppedFor(caller, a.Event); note != "" {
 			ans.Context, ans.Stopped = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n"), true
 		}
 		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
@@ -601,6 +603,7 @@ func (ts *Tabs) checkTurns() {
 				return false
 			}
 			s := *c
+			s = claude.EndTour(s, at) // its Stop never came
 			s.TurnEnded, s.Tool = at, ""
 			r.Claude = &s
 			after = cloneRecord(*r)

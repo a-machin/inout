@@ -132,6 +132,11 @@ func (s *Server) setTour(caller string, stops []tour.Stop, cwd string) (string, 
 	return "The user can open the tour now: " + counted(len(stops), "stop") + ", checked in " + root + ".", nil
 }
 
+// partWay reports whether r's Claude stopped before its work was finished.
+func partWay(r store.TabRecord) bool {
+	return r.Claude != nil && (r.Claude.State == claude.Paused || r.Claude.State == claude.Error)
+}
+
 // askTour asks tab's session for a tour, as the user did. An error is why not,
 // to follow "it".
 func (s *Server) askTour(tab string) error {
@@ -142,12 +147,16 @@ func (s *Server) askTour(tab string) error {
 	if err := s.closingRefused(t, byUser); err != nil {
 		return err
 	}
+	if partWay(t.Record) {
+		return errors.New("stopped part way through its work: it can write one once it has finished")
+	}
 	permit, err := s.spend.Asked(context.Background(), spend.Tour)
 	if err != nil {
 		return err
 	}
 	defer permit.Done()
-	if err := s.typeResting(t, claude.TourAsk(acts.Quote(inoutBin())), func(r store.TabRecord) bool { return !s.isClosing(tab) && closingRests(r) }); err != nil {
+	was := t.Record.Claude.Since
+	if err := s.typeResting(t, claude.TourAsk(acts.Quote(inoutBin())), func(r store.TabRecord) bool { return !s.isClosing(tab) && closingRests(r) && !partWay(r) }); err != nil {
 		return err
 	}
 	s.tabs.update(tab, func(r *store.TabRecord) bool {
@@ -157,6 +166,10 @@ func (s *Server) askTour(tab string) error {
 		}
 		next.Asked = s.now().Unix()
 		r.Tour = &next
+		if c := r.Claude; c != nil && c.State != claude.Working && !c.TourOver && c.Since.Equal(was) {
+			now := claude.StartTour(*c, s.now()) // here too, in case its hook is lost
+			r.Claude = &now
+		}
 		return true
 	})
 	return nil

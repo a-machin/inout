@@ -535,7 +535,10 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	// its watcher, as a prompt: in this hook's context it would start nothing.
 	// So is one queued again as InOut restarted: a watcher may be giving it to
 	// Claude already, and says so once it is back.
-	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
+	var now, back []delivery
+	if e.Name != "SessionStart" || !s.writesTour(caller) { // compacted part way through one
+		now, back = s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
+	}
 	var texts []string
 	if e.Name != "SessionStart" {
 		// One typed there started this turn. Any of its hooks says so, as the

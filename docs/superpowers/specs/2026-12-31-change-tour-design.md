@@ -23,7 +23,7 @@ It's never asked for by itself. On low it still goes ahead, as the user asked (`
 Each stop has a file, a line number and that line as it is.
 
 - **As it's given:** InOut reads the file. A line that isn't in it, a file outside the session's checkout, or a line with nothing to find it by (`}`) refuses the whole tour, saying which stop and why, so the session puts it right in the same turn. Where the line is there once under another number, InOut puts the number right. Where it's there several times, the number has to be right.
-- **As it's opened:** InOut reads the files again, in the server. A line that has moved shows where it is now, "moved from 88". One whose words are in the file more than once, such as `return nil, err`, counts as moved only with the same two lines before it and after it. One that's there once needs only one of those sides, so an edit beside it doesn't lose it. One that isn't there any more says "This line has changed since the tour was written", with the line as it was and no code beside it. One whose words are still there, but maybe as another line, says InOut can't tell. A file that has gone says so.
+- **As it's opened:** InOut reads the files again, in the server. A line that has moved shows where it is now, "moved from 88". One whose words are in the file more than once, such as `return nil, err`, counts as moved only with the same two lines before it and after it. One that was there once needs only one of those sides, so an edit beside it doesn't lose it. One that isn't there any more says "This line has changed since the tour was written", with the line as it was and no code beside it. One whose words are still there, but maybe as another line, says InOut can't tell. A file that has gone says so.
 
 InOut checks where a stop points, not what it says. The page says so at the first stop.
 
@@ -56,6 +56,7 @@ A pop-up over the session:
 
 - **The code in the pop-up, not in the side view.** The side view belongs to the session, and can have a page in it already.
 - **`inout tour set` checks by the session's own checkout,** or another worktree of the same repo when the command ran there, and follows no link out of it. A session started outside git has the checkout the command ran in. The home folder is never taken, unless it's the session's own checkout.
+- **Only finished work.** One stopped by an error or by the user can't be asked. A tour that fails leaves the session finished, as it was.
 - **The turn is the tour's alone.** Messages and posts that wait for the session come after it, and plugins aren't told of it: the notes plugin would have a model write the session's record again.
 - **Six stops at most,** 60 characters for a title, 300 for why, 200 for the check. No fewest: a small change has one.
 - **No mark on the row.** It has nothing for the user to do.

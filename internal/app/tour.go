@@ -56,7 +56,7 @@ func (m *Model) toggleTour(tab string) tea.Cmd {
 
 // offerTour asks whether t's session is to write a tour, and says what it costs.
 func (m *Model) offerTour(t protocol.TabInfo) {
-	if t.State == "working" || t.State == "needs_you" || t.NeedsYou != "" {
+	if t.State != "done" && t.State != "" || t.NeedsYou != "" {
 		m.notice = tourNotYet
 		return
 	}

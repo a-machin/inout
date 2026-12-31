@@ -48,6 +48,11 @@ type Stop struct {
 	// written, to tell it from another with the same words. Checked fills it in.
 	// It's sums, as those lines aren't checked for secrets.
 	Round []string `json:"round,omitempty"`
+	// Twice is that its words were in the file more than once. Of is how many of
+	// those had the same lines round them too, and Nth which of them it was, from 0.
+	Twice bool `json:"twice,omitempty"`
+	Of    int  `json:"of,omitempty"`
+	Nth   int  `json:"nth,omitempty"`
 }
 
 // State is how a stop's line is now.
@@ -117,6 +122,8 @@ func Checked(root string, stops []Stop) ([]Stop, error) {
 			return nil, fmt.Errorf("stop %d: %s has that line %d times, and not at %d. Give the number of the one you mean", n, file, len(at), s.Line)
 		}
 		s.Round, _ = round(lines, s.Line)
+		alike := alikeOf(lines, at, s.Round)
+		s.Twice, s.Of, s.Nth = len(at) > 1, len(alike), slices.Index(alike, s.Line)
 		out[i] = s
 	}
 	return out, nil
@@ -204,22 +211,29 @@ func read(root, file string) ([]string, error) {
 // when it can't be told from another with the same words.
 func now(lines []string, s Stop) int {
 	at := find(lines, s.Code)
-	if len(at) == 1 {
-		// By itself it needs only one side as it was, as an edit may touch it.
+	if len(at) == 1 && !s.Twice {
+		// It needs only one side as it was, as an edit may touch the other.
 		is, tells := round(lines, at[0])
 		if at[0] == s.Line || len(s.Round) == 2 && (tells[0] && is[0] == s.Round[0] || tells[1] && is[1] == s.Round[1]) {
 			return at[0]
 		}
 		return 0
 	}
-	at = slices.DeleteFunc(at, func(n int) bool { is, _ := round(lines, n); return !slices.Equal(is, s.Round) })
-	switch {
-	case slices.Contains(at, s.Line):
-		return s.Line
-	case len(at) == 1:
-		return at[0]
+	if alike := alikeOf(lines, at, s.Round); len(alike) > 0 && len(alike) == s.Of {
+		return alike[s.Nth]
 	}
 	return 0
+}
+
+// alikeOf is those of the lines at that have sums round them.
+func alikeOf(lines []string, at []int, sums []string) []int {
+	var out []int
+	for _, n := range at {
+		if is, _ := round(lines, n); slices.Equal(is, sums) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // find is the numbers of the lines that are code, whatever their spacing.

@@ -171,3 +171,43 @@ func TestSameWordsInANewPlace(t *testing.T) {
 		t.Errorf("lost it for an edit beside it: %+v", v)
 	}
 }
+
+// Of two alike in all but what follows, the one that's left isn't taken for the
+// one that was rewritten, and twins keep their order as they move.
+func TestTwinsArentMixedUp(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) {
+		if err := os.WriteFile(filepath.Join(dir, "till.go"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const head = "data, err := os.ReadFile(p)\nif err != nil {\n"
+	at := func(line int) []Stop {
+		stops, err := Checked(dir, []Stop{stop(line, "return nil, err")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stops
+	}
+	write(head + "return nil, err\n}\nprices(data)\n" + head + "return nil, err\n}\ntaxes(data)\n")
+	stops := at(3)
+	write(head + "return nil, wrap(err)\n}\nprices(data)\n" + head + "return nil, err\n}\ntaxes(data)\n")
+	if v := Look(dir, stops)[0]; v.State != Unsure {
+		t.Errorf("shows the other one: %+v", v)
+	}
+
+	const twin = head + "return nil, err\n}\nuse(data)\n"
+	write(twin + twin)
+	stops = at(8)
+	if v := Look(dir, stops)[0]; v.State != Same {
+		t.Errorf("as it was: %+v", v)
+	}
+	write("1\n2\n3\n4\n5\n" + twin + twin) // the first is at 8 now
+	if v := Look(dir, stops)[0]; v.State != Moved || v.Line != 13 {
+		t.Errorf("the first twin has the second's place: %+v", v)
+	}
+	write(twin + twin + twin)
+	if v := Look(dir, stops)[0]; v.State != Unsure {
+		t.Errorf("of three, any may be it: %+v", v)
+	}
+}
