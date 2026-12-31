@@ -333,6 +333,7 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 		"ghp_zebra1-x\u200bghp_maple2\npa\u200bssword: ghp_zebra1-xghp_maple2\n":         "maple2",
 		"ghp_zebra1-x\u200bghp_maple2 pa\u200bssword: ghp_zebra1-xghp_maple2\n":          "maple2",
 		"Authorization: x\u2028y\npa\u200bssword: horse\ntoken=zebra7\x1b]0;z \u2028w\n": "horse",
+		"pa\u200bssword: horse\ntoken=\x1b]0;zebra7 horse\n":                             "horse",
 		"password: https://example.com/maple\n\x011\x02":                                 "maple",
 	} {
 		if got := Redact(text); strings.Contains(unseen.Out(got), gone) {

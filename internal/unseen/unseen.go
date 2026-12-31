@@ -80,17 +80,22 @@ func Through(s, gone string, take func(string) string) string {
 	// there were each is where it was, and is settled alone. With fewer there's no
 	// telling which is which, and all go.
 	lines, left, had := strings.Split(out, "\n"), strings.Split(was, "\n"), strings.Split(seen, "\n")
-	known := len(lines) == len(had) && len(left) == len(had)
+	known, raw := len(lines) == len(had) && len(left) == len(had), strings.Split(s, "\n")
 	for i, l := range lines {
 		switch {
 		case known && (left[i] == l || left[i] == had[i]): // only what's in l went
-		case known && l == had[i]:
+		case known && l == had[i] && noCode(raw[i]): // a code that lost its start shows its words
 			lines[i] = left[i]
 		case strings.TrimSpace(l) != "":
 			lines[i] = strings.Replace(l, strings.TrimSpace(l), gone, 1)
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func noCode(s string) bool {
+	out, _ := Codes(s)
+	return out == s
 }
 
 // Seen is Out a line at a time, so a terminal code with no end takes only the rest of
