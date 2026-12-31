@@ -458,3 +458,65 @@ func TestAReadingThatFailsIsNotSwapping(t *testing.T) {
 		}
 	}
 }
+
+// Scrolls a program ignored don't use up the lines of a click that waited.
+func TestWhatIsCountedApartHasLinesForEachSort(t *testing.T) {
+	b := newBench(t, Window)
+	felt := func(name string, d time.Duration) {
+		m := Begin()
+		b.at = b.at.Add(d)
+		Felt(Nothing, m, Entry{Name: name, Answer: millis(d)})
+	}
+	for range 5 {
+		felt("wheel", 6*time.Second)
+	}
+	felt("click", 8*time.Second)
+	b.l.Flush()
+	by := map[string]int{}
+	for _, e := range b.entries() {
+		if e.Kind == KindSlow {
+			by[e.Name]++
+		}
+	}
+	if by["wheel"] != 3 || by["click"] != 1 {
+		t.Errorf("%v", by)
+	}
+}
+
+// What waits for a terminal that is slow again and again is only put down to
+// it with a line for each time, so more of those are written.
+func TestATerminalSlowAgainAndAgainHasALineForEach(t *testing.T) {
+	b := newBench(t, Window)
+	for range 30 {
+		b.takes(Write, "", 300*time.Millisecond, 0)
+	}
+	b.l.Flush()
+	n := 0
+	for _, e := range b.entries() {
+		if e.What == "write" {
+			n++
+		}
+	}
+	if n != 12 {
+		t.Errorf("%d lines", n)
+	}
+}
+
+// A server frozen again and again in a minute has a line for each time too.
+func TestAFrozenServerHasALineForEachTime(t *testing.T) {
+	b := newBench(t, Server)
+	for _, late := range []time.Duration{1500, 1500, 1500, 2500} {
+		b.at = b.l.due.Add(late * time.Millisecond)
+		b.l.tick()
+	}
+	b.pass(every)
+	var got []float64
+	for _, e := range b.entries() {
+		if e.What == "late" {
+			got = append(got, e.Ms)
+		}
+	}
+	if len(got) != 4 || got[3] != 2500 {
+		t.Errorf("%v", got)
+	}
+}
