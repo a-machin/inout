@@ -243,6 +243,51 @@ func TestAnAgentsGotoWaitsForAHalfTypedLine(t *testing.T) {
 	}
 }
 
+// The tab may close while the goto waits.
+func TestAnAgentsGotoToATabThatClosesMeanwhile(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two", "agent")
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
+	w, _ := actWindow(t, srv, func(protocol.Act) protocol.Act {
+		ts.Close(ids["two"])
+		for end := time.Now().Add(5 * time.Second); ts.Get(ids["two"]) != nil && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		return protocol.Act{Said: "yes"}
+	})
+	w.goTo(ids["one"])
+	if got, why := opCall(t, srv, "goto", ids["agent"], map[string]string{"id": ids["two"]}); !strings.Contains(why, "no tab has the id") {
+		t.Errorf("answered %q, %q", got, why)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.focused != ids["one"] {
+		t.Errorf("the window is on %s", w.focused)
+	}
+}
+
+// In a plugin's float a letter may be a command, so nothing there counts, but for
+// an agent's own prompt there.
+func TestHalfTypedInAPluginsFloat(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two")
+	ts.mu.Lock()
+	r := &ts.tabs[ids["one"]].tab.Record
+	r.Kind, r.Space = "claude", "fake.all"
+	ts.mu.Unlock()
+	ts.setDraft(ids["one"], true)
+	w := splitsWindow(t, srv)
+	w.mu.Lock()
+	w.focused = ids["one"]
+	w.mu.Unlock()
+	if in := srv.halfTypedIn(w, ids["one"]); in == "" {
+		t.Error("a line to the agent that asks isn't seen")
+	}
+	if in := srv.halfTypedIn(w, ids["two"]); in != "" {
+		t.Errorf("another agent's: %q", in)
+	}
+}
+
 func TestActWaitsWhileAshIsTyping(t *testing.T) {
 	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
 	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond

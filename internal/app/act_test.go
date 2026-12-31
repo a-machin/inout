@@ -202,6 +202,24 @@ func TestMayGoOnlyAnswers(t *testing.T) {
 	}
 }
 
+// Something may be half written in a plugin's strip or float, so an agent
+// elsewhere waits for it. One asked in there is let through.
+func TestGoingWaitsForAPluginsStripAndFloat(t *testing.T) {
+	strip := dockWindow(t)
+	strip.press("ctrl+shift+j")
+	float := spaceWindow(t, "a1")
+	f := openOverlay(t, float)
+	float.m.lastTyped = lastTyped{}
+	for in, h := range map[string]*harness{"dt": strip, f.tab: float} {
+		if got := h.acts(protocol.Act{Name: protocol.ActMayGo, From: "elsewhere"}); !got.Busy {
+			t.Errorf("in %s, from elsewhere: %+v", in, got)
+		}
+		if got := h.acts(protocol.Act{Name: protocol.ActMayGo, From: in}); got.Busy || got.Said == "" {
+			t.Errorf("in %s, from there: %+v", in, got)
+		}
+	}
+}
+
 func TestNowhereToGoBackToIsSaid(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs[:1])
 	if got := h.acts(protocol.Act{Name: "previous-session"}); got.Why != "No previous session" {
