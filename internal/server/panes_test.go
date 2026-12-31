@@ -23,7 +23,7 @@ func TestGotoAPaneKeepsItsSize(t *testing.T) {
 	c.showPanes(ids["b1"], ids["a2"])
 	window(srv).goTo(ids["a2"])
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "after a goto to the other pane", ids["a2"], 40, 10, "ab-616")
+	wantOn(t, srv, "after a goto to the other pane", ids["a2"], 40, 10, "ab-642")
 }
 
 func TestGotoOutsideThePanesTakesTheSizeOfTheOneWithTheKeys(t *testing.T) {
@@ -40,8 +40,8 @@ func TestClosingThePaneWithTheKeysGoesToTheNextPane(t *testing.T) {
 	c.showPanes(ids["b1"], ids["a2"], ids["top"])
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
-	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
-	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-616")
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-642" })
+	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-642")
 }
 
 // showFilled shows on at 60x20 with hidden panes behind it, each to be 40x10.
@@ -63,8 +63,8 @@ func TestClosingThePaneThatFillsThePanelGoesToAnotherOfItsSplit(t *testing.T) {
 	eventually(t, 5*time.Second, "the first hidden pane to go", func() bool { return ts.Get(ids["top"]) == nil })
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
-	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
-	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-616")
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-642" })
+	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-642")
 }
 
 // What it hid is that tab's: gone somewhere else, the next in the list is next.
@@ -176,8 +176,8 @@ func TestClosingAPaneJustAfterTheFloatOverIt(t *testing.T) {
 	c.focusedOn(ids["b1"])
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
-	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
-	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-616")
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-642" })
+	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-642")
 }
 
 // The tab under a float closes, then the float, before the window has said what
@@ -192,5 +192,5 @@ func TestClosingAFloatJustAfterThePaneUnderIt(t *testing.T) {
 	eventually(t, 5*time.Second, "the tab under the float to go", func() bool { return ts.Get(ids["b1"]) == nil && !window(srv).shows(ids["b1"]) })
 	ts.Close(ids["top"])
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-616")
+	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-642")
 }

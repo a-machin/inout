@@ -17,7 +17,7 @@ func TestAListSentDuringAMoveIsFromBeforeIt(t *testing.T) {
 			Shown: []protocol.ShownTab{{Tab: tab, Cols: 60, Rows: 20}}})
 	}
 	show(ids["a2"], 1)
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	c.took() // or what's left of that show waits for the lock below too
 
 	w := window(srv)
@@ -38,7 +38,7 @@ func TestAListSentDuringAMoveIsFromBeforeIt(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	srv.sendTabsTo([]*client{w})
-	during := c.inProjectNow("ab-616") // before the next list can take its place
+	during := c.inProjectNow("ab-642") // before the next list can take its place
 	srv.focus.mu.Unlock()
 	if during.Asked > 2 {
 		t.Errorf("a list from the project left has Asked %d, as if it were from after move 2", during.Asked)

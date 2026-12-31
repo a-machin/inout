@@ -20,7 +20,7 @@ import (
 func marked(t *testing.T) (*Server, *Tabs, string) {
 	t.Helper()
 	srv, ts, dir := forumServer(t)
-	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-642", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)

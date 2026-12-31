@@ -63,7 +63,7 @@ func TestWhatAnOldViewsKeysSay(t *testing.T) {
 	}
 }
 
-// oldView is a tab of kind in ab-616 whose program is from before they moved
+// oldView is a tab of kind in ab-642 whose program is from before they moved
 // by themselves: one that shows rows, and is at rest by its keys.
 func oldView(t *testing.T, ts *Tabs, dir, kind string, rows ...string) string {
 	t.Helper()

@@ -38,10 +38,10 @@ func TestForumReadIsShort(t *testing.T) {
 		if i == 1 {
 			p.ReplyTo, p.Summary = "p1", "A summary."
 		}
-		if _, err := srv.postToForum("ab-616", p); err != nil {
+		if _, err := srv.postToForum("ab-642", p); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := srv.postToForum("ab-616", work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}); err != nil {
+		if _, err := srv.postToForum("ab-642", work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestForumReadIsShort(t *testing.T) {
 func TestForumReadLeavesOutTheOldest(t *testing.T) {
 	srv, _, ids, _ := projectWindow(t)
 	reader := ids["a2"]
-	pf, err := srv.forumFor("ab-616")
+	pf, err := srv.forumFor("ab-642")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +114,8 @@ func TestForumReadLeavesOutTheOldest(t *testing.T) {
 		t.Error("a session with an older tool isn't told what to do")
 	}
 	// Another project's posts are asked for in that project.
-	other := forumLines(t, srv, reader, `{"project":"ab-616"}`)
-	if n, p := other[1], other[2]; n["read"] != "forum_read before p249 project ab-616" || p["whole"] != "forum_read id p249 project ab-616 (or since p248)" {
+	other := forumLines(t, srv, reader, `{"project":"ab-642"}`)
+	if n, p := other[1], other[2]; n["read"] != "forum_read before p249 project ab-642" || p["whole"] != "forum_read id p249 project ab-642 (or since p248)" {
 		t.Errorf("with a project it's %v and %v", n["read"], p["whole"])
 	}
 	// Every post is reached, page by page.
@@ -169,7 +169,7 @@ func TestForumPostSummary(t *testing.T) {
 // waited again. A woke note is never news.
 func TestForumNewFrom(t *testing.T) {
 	srv, ts, _, _ := projectWindow(t)
-	pf, err := srv.forumFor("ab-616")
+	pf, err := srv.forumFor("ab-642")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,22 +179,22 @@ func TestForumNewFrom(t *testing.T) {
 		if _, err := pf.forum.Post(p, time.Now().Add(-ago)); err != nil {
 			t.Fatal(err)
 		}
-		srv.refreshForumFacts("ab-616")
+		srv.refreshForumFacts("ab-642")
 	}
 	real, woke := work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "x"}, work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}
 	want := func(when, from string, unread int) {
 		t.Helper()
-		p, _ := srv.work.Get("ab-616")
+		p, _ := srv.work.Get("ab-642")
 		if got := srv.forumNewFrom(p); got != from {
 			t.Errorf("%s: new from %q, want %q", when, got, from)
 		}
-		if got := forumInfoOf(t, srv, ts, "ab-616"); got.ForumNew != unread {
+		if got := forumInfoOf(t, srv, ts, "ab-642"); got.ForumNew != unread {
 			t.Errorf("%s: %d unread, want %d", when, got.ForumNew, unread)
 		}
 	}
 	look := func() {
 		t.Helper()
-		if err := srv.markForumSeen("ab-616"); err != nil {
+		if err := srv.markForumSeen("ab-642"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,7 +211,7 @@ func TestForumNewFrom(t *testing.T) {
 	want("still reading", "p1", 0)
 	post(woke, time.Hour) // p5
 	want("only a woke note since", "p1", 0)
-	if got := forumInfoOf(t, srv, ts, "ab-616").ForumLatest; got == nil || got.ID != "p4" {
+	if got := forumInfoOf(t, srv, ts, "ab-642").ForumLatest; got == nil || got.ID != "p4" {
 		t.Errorf("the latest post is %+v", got)
 	}
 	post(real, time.Hour) // p6
@@ -224,15 +224,15 @@ func TestForumNewFrom(t *testing.T) {
 // The forum's own tab reads every post as it is, with where new starts.
 func TestForumViewCall(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
-	if _, err := srv.postToForum("ab-616", work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}); err != nil {
+	if _, err := srv.postToForum("ab-642", work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "x"}); err != nil {
+	if _, err := srv.postToForum("ab-642", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-616", Stay: true})
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-642", Stay: true})
 	var tab string
-	eventually(t, 10*time.Second, "the forum tab", func() bool { tab = srv.tabs.forumOf("ab-616"); return tab != "" })
+	eventually(t, 10*time.Second, "the forum tab", func() bool { tab = srv.tabs.forumOf("ab-642"); return tab != "" })
 	got, err := srv.calls["forum-view"](tab, json.RawMessage(`{"since":"p1"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -249,17 +249,17 @@ func TestForumViewCall(t *testing.T) {
 // not after a while: it would take them there when they came for something else.
 func TestTheForumIsToldWhichPost(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
-	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "question", Text: "Which blue?"}); err != nil {
+	if _, err := srv.postToForum("ab-642", work.Post{From: work.From{Key: "1B1"}, Kind: "question", Text: "Which blue?"}); err != nil {
 		t.Fatal(err)
 	}
-	tab, err := srv.ensureForumTab("ab-616")
+	tab, err := srv.ensureForumTab("ab-642")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Its own program would take what this asks for.
 	other := mustNew(t, srv.tabs, "shell", t.TempDir(), "")
 	srv.tabs.update(tab, func(r *store.TabRecord) bool { r.ProjectID = ""; return true })
-	srv.tabs.update(other, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	srv.tabs.update(other, func(r *store.TabRecord) bool { r.ProjectID = "ab-642"; return true })
 	view := func() string {
 		t.Helper()
 		got, err := srv.calls["forum-view"](other, json.RawMessage(`{}`))
@@ -268,13 +268,13 @@ func TestTheForumIsToldWhichPost(t *testing.T) {
 		}
 		return got.(work.ForumView).GoTo
 	}
-	c.send(protocol.Message{Type: protocol.TypeForumAt, Project: "ab-616", Text: "p1"})
+	c.send(protocol.Message{Type: protocol.TypeForumAt, Project: "ab-642", Text: "p1"})
 	eventually(t, 5*time.Second, "the post", func() bool { return view() == "p1" })
 	if got := view(); got != "" {
 		t.Errorf("given again: %q", got)
 	}
 	srv.forumTabMu.Lock()
-	srv.forumGoTo["ab-616"] = forumGoTo{post: "p1", at: srv.clock().Add(-2 * forumAtFor)}
+	srv.forumGoTo["ab-642"] = forumGoTo{post: "p1", at: srv.clock().Add(-2 * forumAtFor)}
 	srv.forumTabMu.Unlock()
 	if got := view(); got != "" {
 		t.Errorf("given late: %q", got)

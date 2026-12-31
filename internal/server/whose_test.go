@@ -82,9 +82,9 @@ func TestAPluginIsAskedByWhoeverStartedTheShell(t *testing.T) {
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 	main, _ := sessionTab(t, ts, dir, "main", claude.Working)
-	inThe(ts, one, "ab-616")
-	inThe(ts, main, "ab-616")
-	tab, err := ts.newFloatShell("ab-616", dir, openerFor(ts.Get(one).Record), one)
+	inThe(ts, one, "ab-642")
+	inThe(ts, main, "ab-642")
+	tab, err := ts.newFloatShell("ab-642", dir, openerFor(ts.Get(one).Record), one)
 	must(t, err)
 	shell := tab.Record.ID
 	claudeIn(ts, shell)
@@ -95,7 +95,7 @@ func TestAPluginIsAskedByWhoeverStartedTheShell(t *testing.T) {
 		t.Fatalf("the plugin heard %v, want it from %q and its session", calls, one)
 	}
 	// The main agent only stands in for a Claude in the user's own shell there.
-	users, err := ts.NewFloatShell("ab-616", dir)
+	users, err := ts.NewFloatShell("ab-642", dir)
 	must(t, err)
 	claudeIn(ts, users.Record.ID)
 	if _, fail := rawCall(t, srv, "plugin-tool", users.Record.ID, map[string]any{"tool": "fake_get"}); fail != "" {

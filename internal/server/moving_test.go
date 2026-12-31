@@ -104,7 +104,7 @@ func TestAsOwnInputCountsDuringAMove(t *testing.T) {
 		"a click": {func(c *testClient, ids map[string]string) {
 			c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["main"], Input: true,
 				Shown: []protocol.ShownTab{{Tab: ids["main"], Cols: 80, Rows: 24}}})
-		}, "ab-616"},
+		}, "ab-642"},
 		"a number": {func(c *testClient, ids map[string]string) {
 			c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
 		}, ""},
@@ -136,11 +136,11 @@ func TestAsOwnInputCountsDuringAMove(t *testing.T) {
 // still told which tab it's on.
 func TestPickingTheProjectOfAMove(t *testing.T) {
 	srv, _, ids, c, release := movingWindow(t)
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-642"})
 	c.took()
 	release()
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "after it", ids["a2"], 80, 24, "ab-616")
+	wantOn(t, srv, "after it", ids["a2"], 80, 24, "ab-642")
 }
 
 // Moved away and back before it heard of either, the window is already on

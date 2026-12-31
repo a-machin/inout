@@ -90,7 +90,7 @@ func TestWhoReachesWhichTab(t *testing.T) {
 	}
 }
 
-// reachServer is a forumServer with a main agent in ab-616 and an ordinary
+// reachServer is a forumServer with a main agent in ab-642 and an ordinary
 // session, both with Claude sessions.
 func reachServer(t *testing.T) (srv *Server, ts *Tabs, dir, main, other string) {
 	t.Helper()

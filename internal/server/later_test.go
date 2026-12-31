@@ -233,7 +233,7 @@ func TestForumPostTakesLater(t *testing.T) {
 // The server's own timer looks for posts that have come due.
 func TestTheTimerWakesForHeldPosts(t *testing.T) {
 	srv, ts, dir := forumServer(t)
-	p, err := srv.work.Create("AB-616", "", time.Now())
+	p, err := srv.work.Create("AB-642", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
