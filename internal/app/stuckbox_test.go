@@ -120,6 +120,74 @@ func TestTheBoxWaitsForTheSliders(t *testing.T) {
 	}
 }
 
+// Nor the one that closes a tour or a session's loose ends.
+func TestTheBoxWaitsForATour(t *testing.T) {
+	for name, f := range map[string]Float{"tour": &tourFloat{tab: "c", stops: tourViews()}, "loose ends": &looseFloat{tab: "c"}} {
+		h, step := boxHarness(t)
+		h.m.OpenFloat(f)
+		step(time.Minute)
+		boxNow(h)
+		if boxUp(h) {
+			t.Fatalf("it came up over the %s", name)
+		}
+		h.m.CloseFloat()
+		step(typingFor + time.Second)
+		h.update(nil)
+		if !boxUp(h) {
+			t.Errorf("it didn't come once the %s had closed", name)
+		}
+	}
+}
+
+// Nor the one that closes a page.
+func TestTheBoxWaitsForAPageToClose(t *testing.T) {
+	for _, page := range []string{"y", "w"} {
+		h, step := boxHarness(t)
+		h.press("ctrl+b", page)
+		step(time.Minute)
+		boxNow(h)
+		if boxUp(h) {
+			t.Fatalf("it came up over ctrl+b %s", page)
+		}
+		h.press("esc")
+		step(typingFor + time.Second)
+		h.update(nil)
+		if !boxUp(h) {
+			t.Errorf("it didn't come once ctrl+b %s had closed", page)
+		}
+	}
+}
+
+// Gone to answer one, the user isn't stopped by the next till they've left it.
+func TestTheNextBoxWaitsForTheAnswer(t *testing.T) {
+	h, step := boxHarness(t)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].WhenStuck = settings.StuckBox, settings.StuckBox
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	step(2 * time.Second)
+	h.press("g")
+	step(typingFor + time.Second)
+	h.update(nil)
+	if h.m.Selection().Tab != "a" || boxUp(h) || !strings.Contains(cardText(h), "Glaze list") {
+		t.Fatalf("on a, there's a box about b or no card:\n%s", h.plain())
+	}
+	h.m.goTo("d")
+	h.update(nil)
+	if !boxUp(h) || h.m.confirm.stuckTab != "b" {
+		t.Fatal("away from a, there's no box about b")
+	}
+	h.m.goTo("a") // by an agent's goto, as the box has the keys
+	h.update(nil)
+	if boxUp(h) {
+		t.Error("back on a, the box about b is over it")
+	}
+	h.m.goTo("d")
+	h.update(nil)
+	if !boxUp(h) {
+		t.Error("and it hasn't come back since")
+	}
+}
+
 // One no longer wanted goes: another way was chosen elsewhere, or the window was
 // taken to the session.
 func TestABoxNoLongerWantedGoes(t *testing.T) {

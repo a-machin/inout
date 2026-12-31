@@ -258,7 +258,11 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if kind == toastStopped {
 			line = cmp.Or(claude.OneLine(t.Stopped), "error")
 		}
-		m.startToast(&toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)})
+		said := &toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)}
+		if m.toast != nil && m.toastRepeats(said) {
+			continue // it wouldn't be drawn, and would take the place of one that is
+		}
+		m.startToast(said)
 		m.toastNew = true
 	}
 	m.togetherMore()

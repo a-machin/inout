@@ -1041,7 +1041,7 @@ A session InOut started can also stop at a question before it does anything, suc
 
 ### A session stuck on you
 
-When a session that works by itself can't go on without you, a card says so at the top left of the window, over whatever is there: which session, what it's working on and what it's stuck on. It stays until you answer, dismiss it or it's settled some other way, and it's still there after InOut restarts. It never takes the keyboard. If you're typing on a line it would cover, it goes to the bottom left. It's never over the palette or a session's loose ends: with no corner clear of them it waits until they've closed. Nor is it over Catch me up or the overview for a session they list as needing you: its row says what the card would have, as far as it fits. The corner still says when a session gets stuck while you're there. A corner message with the same flag or decision isn't shown as well, nor one for a question the session ends that reply with.
+When a session that works by itself can't go on without you, a card says so at the top left of the window, over whatever is there: which session, what it's working on and what it's stuck on. It stays until you answer, dismiss it or it's settled some other way, and it's still there after InOut restarts. It never takes the keyboard. If you're typing on a line it would cover, it goes to the bottom left. It's never over the palette, a tour, the two sliders or a session's loose ends: with no corner clear of them it waits until they've closed. Nor is it over Catch me up or the overview for a session they list as needing you: its row says what the card would have, as far as it fits. The corner still says when a session gets stuck while you're there. A corner message with the same flag or decision isn't shown as well, nor one for a question the session ends that reply with, or for it finishing then.
 
 A session brings one when it flags its tab, or when a decision that blocks it waits for you. A finished turn, a permission question, a question in a reply or a decision it's carrying on without doesn't. Nor does the session you're looking at. One you prompted yourself in the last 5 minutes has its card after that, if it's still stuck.
 
@@ -1062,7 +1062,7 @@ An agent's session has a row in the Session block that says how much it decides 
 | --- | --- |
 | Notification | Its row turns purple and a message shows for a few seconds |
 | Card that stays | The card above |
-| Popup box | A box asks you to go to it, with `g`, or `x` to dismiss it. It waits until you've stopped typing, and a card shows until then. A question a command waits on goes first, and once you've seen what a session flagged in one window it's a card in the others |
+| Popup box | A box asks you to go to it, with `g`, or `x` to dismiss it. It waits until you've stopped typing, closed any page or pop-up you're reading and answered or left a session that's stuck on you, and a card shows until then. A question a command waits on goes first, and once you've seen what a session flagged in one window it's a card in the others |
 
 `←` and `→` move a slider and change it at once, and `↑` and `↓` go between the two. `tab` goes between this session and its whole project. A session with its own goes back to its project's with `u`.
 

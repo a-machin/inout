@@ -582,7 +582,7 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 	}
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "\r"})
 	c.next("that it did nothing", func(m protocol.Message) bool {
-		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "did nothing")
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "only just been typed")
 	})
 	// Held, or at the end of a line they were still typing, it outlasts the wait.
 	for range 2 * readWait / (50 * time.Millisecond) {

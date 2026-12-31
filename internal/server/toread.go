@@ -11,7 +11,7 @@ import (
 // (typedforthem.go in internal/app). The rest is dropped here: which keys enter a
 // line is the shell's to say, so it's all of them.
 
-const unreadKey = "That key did nothing, as this command was typed for you and hasn't been read in this window yet. Read it, wait two seconds, then press enter"
+const unreadKey = "Read it, wait two seconds, then press enter: this command was typed for you and hasn't been read in this window yet"
 
 // unsaidEnters is how many enters, each from a user who had read the command, end
 // the wait in a shell that was to say what it runs and hasn't: something since

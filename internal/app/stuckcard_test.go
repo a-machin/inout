@@ -400,6 +400,7 @@ func TestTheCardIsNeverOverABoxOfInOuts(t *testing.T) {
 		for name, open := range map[string]func(h *harness){
 			"palette":    func(h *harness) { h.m.openPalette(false) },
 			"loose ends": func(h *harness) { h.m.OpenFloat(&looseFloat{tab: "e"}) },
+			"tour":       func(h *harness) { h.m.OpenFloat(&tourFloat{tab: "e", stops: tourViews()}) },
 		} {
 			tabs := append(stuckTabs(), protocol.TabInfo{ID: "e", Name: "Bell", Kind: "claude", Order: 4, State: "done",
 				LooseEnds: &protocol.LooseEnds{Ends: []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}}})
@@ -606,5 +607,38 @@ func TestAPageWithNoCardStillHearsOfOneThatGetsStuck(t *testing.T) {
 		if said := cardText(h); !strings.Contains(said, "Glaze list") {
 			t.Errorf("ctrl+b %s with the help over it has no card:\n%s", page, h.plain())
 		}
+	}
+}
+
+// A session that stops as it gets stuck isn't also said to have finished beside
+// its own card. One that's only counted on another's card is, and so is one that
+// finishes something later.
+func TestAStuckSessionIsntSaidToHaveFinished(t *testing.T) {
+	for _, c := range []struct {
+		tab   string
+		since int64
+		said  bool
+	}{{"a", 105, false}, {"a", 100 + 3600, true}, {"b", 205, true}} {
+		tabs := stuckTabs()
+		tabs[0].Since, tabs[1].Since = c.since, c.since
+		h := cardHarness(t, 160, 45, tabs)
+		h.m.startToast(&toast{tab: c.tab, kind: toastDone, line: "Claude has finished", until: h.m.now().Add(toastFor)})
+		if got := strings.Contains(h.plain(), "Claude has finished"); got != c.said {
+			t.Errorf("%s, finished at %d: said %v\n%s", c.tab, c.since, got, h.plain())
+		}
+	}
+}
+
+// Nor does what isn't said take the place of another session's message.
+func TestAMessageTheCardSaysLeavesTheOneShowing(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].State = "working"
+	h := cardHarness(t, 160, 45, tabs)
+	h.m.startToast(&toast{tab: "c", kind: toastNeedsYou, line: "Run the tests?", until: h.m.now().Add(toastFor)})
+	tabs = stuckTabs()
+	tabs[0].Since = 105
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if !strings.Contains(h.plain(), "Run the tests?") {
+		t.Errorf("c's message has gone:\n%s", h.plain())
 	}
 }
