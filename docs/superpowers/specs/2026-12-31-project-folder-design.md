@@ -10,11 +10,11 @@ The pages (`brief.md`, `forum.md`, `board.md`, `decisions.md`, `sessions/`) are 
 
 ## Passwords
 
-Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then every string in the whole project does once more, whatever field it's in, so a new field can't be missed. It's `record.Redact` and what `inout config save` looks for in options and variables. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
+Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then every string in the whole project does once more, whatever field it's in, so a new field can't be missed. It's `record.Redact`, what `inout config save` looks for in options and variables, and each list or object given to a name that saving a setup would refuse. A test compares the two over many names and shapes. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
 
 A post that corrects another can quote only the password, without the words that gave it away. So the quote is kept only when it's in the other post as that's written out.
 
-It takes ordinary words out too: 97 different lines in 42,422 over four real projects, about 1 in 440, nearly all of them writing about tokens. Loosening it would weaken it for everything else that uses it.
+It takes ordinary words out too: 97 different lines in 42,422 over four real projects, about 1 in 440, nearly all of them writing about tokens. That was before it looked for credentials and lists, which adds 1 or 2 lines in the 27,862 of this repo's own docs. What's after `credentials:` goes to the end of its line. Loosening it would weaken it for everything else that uses it.
 
 ## What it reads
 
@@ -22,7 +22,7 @@ Only ordinary files. A link in the project's folder isn't followed, as what it g
 
 ## Decisions and sessions
 
-The decisions pane keeps decisions by repo and session, not by InOut project. A decision is a project's when its session is, by InOut's own records or the plugin's list of sessions. It goes by its tab only when nothing knows its session, as a tab can move to another project. Any other from the same repo is counted, and the output says how many.
+The decisions pane keeps decisions by repo and session, not by InOut project. A decision is a project's when its session is, by InOut's own records or the plugin's list of sessions. It goes by its tab only when nothing knows its session, as a tab can move to another project. Each conversation and each tab is one project's, by the newest record of it with open tabs first, so two projects' folders never have the same one. Any other from the same repo is counted, and the output says how many.
 
 A session's page is made from what InOut has: its account, plan, notes, closing answers and branch. No conversation is copied. Claude Code's docs say the format is internal and changes between versions.
 

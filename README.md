@@ -1654,7 +1654,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`), such as `tabs.json`
 | `files/` | The project's other markdown, such as its plan and briefs |
 | `data/` | The same again as JSON, for programs |
 
-- **It takes out what looks like a password, key or token**, with the check `inout config save` uses, and says where each was. It can miss one, so read the folder through before you give it to anyone. It can also take an ordinary word for one, mostly in writing about tokens. The project itself isn't changed.
+- **It takes out what looks like a password, key or token**, with the check `inout config save` uses, and says where each was. It can miss one, so read the folder through before you give it to anyone. It can also take ordinary words for one, mostly in writing about tokens, and what's after "credentials:" goes to the end of the line. The project itself isn't changed.
 - **Not in it:** the conversations, files that aren't markdown, links to other files, and where things were on this computer. The output and the folder's `README.md` list what was left out. Your own notes about the project are only in it with `--my-notes`.
 - **A session is in the project it's in now.** One that was moved to another project, or whose conversation was carried on in one, takes its account and all its decisions there, those from before too. A git repo inside the project's folder isn't the project's, so it's left out.
 - **It's written to a new or empty folder**, and not inside a git repo, where it could be pushed with everything else (your home folder can be one). Nor is it written in a folder InOut or the decisions pane keeps things in. InOut never sends it anywhere.

@@ -253,15 +253,20 @@ func (s Source) Gather(name string) (Gathered, error) {
 	return g, nil
 }
 
-// Keeps is every folder InOut and the decisions pane keep things in, projects'
-// own among them, as any can be a link to somewhere else.
-func (s Source) Keeps() []string {
-	projects := filepath.Join(s.State, "projects")
-	out := []string{s.State, s.Decisions, filepath.Join(s.State, "notes"), projects}
-	all, _ := os.ReadDir(projects)
-	for _, d := range all {
-		if path := filepath.Join(projects, d.Name()); d.Type()&fs.ModeSymlink != 0 {
-			out = append(out, path)
+// Keeps is every folder InOut and the decisions pane keep things in, with config,
+// where its settings are: those, and whatever in one of them is a link to a folder
+// somewhere else, such as a project's own.
+func (s Source) Keeps(config string) []string {
+	out := []string{s.State, config}
+	if s.Decisions != "" {
+		out = append(out, s.Decisions)
+	}
+	for _, in := range append(slices.Clone(out), filepath.Join(s.State, "projects")) {
+		all, _ := os.ReadDir(in)
+		for _, d := range all {
+			if d.Type()&fs.ModeSymlink != 0 || in == s.State && d.Name() == "projects" {
+				out = append(out, filepath.Join(in, d.Name()))
+			}
 		}
 	}
 	return out

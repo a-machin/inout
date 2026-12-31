@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
 func TestWithoutSecretsTakesOutOnlyTheSecret(t *testing.T) {
@@ -61,13 +64,13 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"credentials: hunter22":                     "credentials: [redacted]",
 		"- **Credentials:** sam hunter22":           "- **Credentials:** [redacted]",
 		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": [redacted], "port": 80}`,
-		"{\"credentials\": {\n  \"user\": \"sam\",\n  \"value\": \"hunter22\"\n},\n\"port\": 80}": "{\"credentials\": [redacted]\n\n\n,\n\"port\": 80}",
+		"{\"credentials\": {\n  \"user\": \"sam\",\n  \"value\": \"hunter22\"\n},\n\"port\": 80}": "{\"credentials\": [redacted]\n,\n\"port\": 80}",
 		"run --access-key '{hunter22'":   "run --access-key [redacted]",
 		`run --access-key "hunter22 and`: "run --access-key [redacted] and",
 		"private_key: {hunter22":         "private_key: [redacted]",
 	} {
 		got, lines := WithoutSecrets(text)
-		if got != want || len(lines) == 0 {
+		if got != want || len(lines) != 1 {
 			t.Errorf("%q\n became %q\n    not %q, lines %v", text, got, want, lines)
 		}
 		if again, _ := WithoutSecrets(got); again != got {
@@ -84,9 +87,9 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 // What inout config save wouldn't save has to go from here too.
 func TestWithoutSecretsFindsWhatSavingASetupDoes(t *testing.T) {
 	n := 0
-	for _, name := range []string{"password", "passwd", "pass", "passphrase", "token", "secret", "secrets", "credential", "credentials", "db_credential", "private_key", "privateKey", "private-key", "api_key", "access-key", "auth", "my_pat", "db_pwd"} {
+	for _, name := range []string{"password", "passwd", "pass", "passphrase", "passwords", "password_list", "secret_values", "token", "secret", "secrets", "credential", "credentials", "db_credential", "private_key", "privateKey", "private-key", "api_key", "access-key", "auth", "my_pat", "db_pwd"} {
 		for _, shape := range []string{"%s: %s", "%s:\n%s", "%s=%s", "%s = %s", "--%s %s", "--%s=%s", `"%s": %s`, `{"a": 1, "%s": %s, "b": 2}`, "{\n  \"%s\":\n  %s\n}"} {
-			for _, value := range []string{"hunter22", `"hunter22"`, "'hunter22'", "'{hunter22'", "{hunter22", `"hunter22`, "-hunter22", "[hunter22", `["x", "hunter22"]`, `{"x": "hunter22"}`, `"x hunter22"`} {
+			for _, value := range []string{"hunter22", `"hunter22"`, "'hunter22'", "'{hunter22'", "{hunter22", `"hunter22`, "-hunter22", "[hunter22", `["x", "hunter22"]`, `{"x": "hunter22"}`, `"x hunter22"`, "['x', 'hunter22']", "[x, hunter22]", "[12, 44, hunter22]", "${X:-hunter22}", "{\n  \"x\": \"hunter22\",\n}", "{\n  // one\n  \"x\": \"hunter22\"\n"} {
 				text := fmt.Sprintf(shape, name, value)
 				saved := secretLine(text) == 0 && !secretArg(text) && !tellingKey().MatchString(text)
 				var v any
@@ -113,5 +116,42 @@ func TestWithoutSecretsCountsLinesPastSecretsAndKeys(t *testing.T) {
 	text := "--token hunter22\n--token hunter23\n" + key + "\n--token hunter24\nplain\n" + key + "\n--token hunter25"
 	if got, lines := WithoutSecrets(text); !slices.Equal(lines, []int{1, 2, 3, 7, 9, 13}) || strings.Contains(got, "hunter") {
 		t.Errorf("lines %v in %q", lines, got)
+	}
+}
+
+func TestWithoutSecretsKeepsWhatIsAfterOne(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"private_key": [12, 44, 201], "port": 80}`:     `{"private_key": [redacted], "port": 80}`,
+		`{"credentials_ttl": 3600, "port": 80}`:          `{"credentials_ttl": [redacted], "port": 80}`,
+		`credentials: ["hunter22"] and more words`:       `credentials: [redacted] and more words`,
+		"credentials: hunter22\r\nnext\r\n":              "credentials: [redacted]\r\nnext\r\n",
+		"passwords:\n  {\n  'a': 'hunter22',\n  }\nnext": "passwords:\n  [redacted]\nnext",
+		"passwords: [\n  hunter22\n\nThe next paragraph": "passwords: [redacted]\n\nThe next paragraph",
+		"| `psql postgres://sam:hunter22@db/x` | runs |": "| `psql postgres://sam:[redacted]@db/x` | runs |",
+		"AUTH=${AUTH:-hunter22} run":                     "AUTH=[redacted] run",
+	} {
+		if got, lines := WithoutSecrets(text); got != want || len(lines) != 1 {
+			t.Errorf("%q\n became %q\n    not %q, lines %v", text, got, want, lines)
+		}
+	}
+}
+
+func TestWithoutSecretsIsQuickOnOddText(t *testing.T) {
+	for name, text := range map[string]string{
+		"names in names":     strings.Repeat(`{"password":`, 80000),
+		"many on a line":     strings.Repeat(`"credential": "x", `, 50000),
+		"brackets":           strings.Repeat("[{", 500000),
+		"names and brackets": strings.Repeat("a=[", 300000),
+	} {
+		at := time.Now()
+		record.Redact(text)
+		shared := time.Since(at)
+		at = time.Now()
+		WithoutSecrets(text)
+		if took := time.Since(at); took > 10*time.Second {
+			t.Errorf("%s: %v, of which the shared check %v", name, took, shared)
+		} else {
+			t.Logf("%s: %v, of which the shared check %v", name, took, shared)
+		}
 	}
 }

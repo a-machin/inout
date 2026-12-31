@@ -19,7 +19,7 @@ func made(from string) string {
 }
 
 func day(at int64) string {
-	if at <= 0 {
+	if at <= 1 {
 		return "not known"
 	}
 	return time.Unix(at, 0).Format("2 Jan 2006 15:04")
@@ -378,6 +378,7 @@ func (g Gathered) missing() []string {
 		"Cards that were deleted.",
 	}
 	out = append(out, "What InOut keeps for itself about the project: the servers its sessions started, and who has been told of which post.")
+	out = append(out, "Sessions InOut has forgotten. It keeps the record of a closed one for at least 90 days.")
 	if g.NoMine {
 		out = append(out, "Your own notes about the project: you have none.")
 	}

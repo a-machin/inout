@@ -134,7 +134,7 @@ func (c projectCmd) export(project, to string) int {
 	if to, err = filepath.Abs(setups.Path(to, c.home)); err != nil {
 		return fail(err.Error() + ". Nothing was written")
 	}
-	place, err := projectfolder.Place(to, c.home, append(c.source.Keeps(), paths.ConfigDir())...)
+	place, err := projectfolder.Place(to, c.home, c.source.Keeps(paths.ConfigDir())...)
 	switch {
 	case errors.Is(err, projectfolder.ErrThere):
 		return fail(tilde(to, c.home) + " has something in it already. Give a new folder. Nothing was written")

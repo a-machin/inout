@@ -570,7 +570,7 @@ func TestEachConversationIsInOneProject(t *testing.T) {
 			if got := strings.Contains(all, "Where d8 goes"); got != (project == c.want) {
 				t.Errorf("%s: %s has the decision: %v", name, project, got)
 			}
-			if strings.Contains(c.decision, `"c1"`) && !strings.Contains(name, "only the plugin") {
+			if strings.Contains(c.decision, `"c1"`) {
 				if got := strings.Contains(all, "The account of c1"); got != (project == c.want) {
 					t.Errorf("%s: %s has the account: %v", name, project, got)
 				}
@@ -595,11 +595,11 @@ func TestNothingIsWrittenInAProjectsFolderByItsLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, to := range []string{filepath.Join(moved, "out"), filepath.Join(dir, "out"), filepath.Join(moved, "briefs", "out")} {
-		if _, err := Place(to, t.TempDir(), s.Keeps()...); err == nil {
+		if _, err := Place(to, t.TempDir(), s.Keeps(filepath.Join(s.State, "none"))...); err == nil {
 			t.Errorf("%s was allowed", to)
 		}
 	}
-	if _, err := Place(filepath.Join(filepath.Dir(moved), "out"), t.TempDir(), s.Keeps()...); err != nil {
+	if _, err := Place(filepath.Join(filepath.Dir(moved), "out"), t.TempDir(), s.Keeps(filepath.Join(s.State, "none"))...); err != nil {
 		t.Errorf("beside it: %v", err)
 	}
 }
@@ -611,6 +611,28 @@ func TestAReposFilesAreNotTheProjects(t *testing.T) {
 	g, err := s.Gather("recipe-app")
 	if err != nil || len(g.Files) != 2 || !strings.Contains(g.Says("x"), "checkout/: it's a git repo of its own") {
 		t.Errorf("%d files, %v, said:\n%s", len(g.Files), err, g.Says("x"))
+	}
+}
+
+// The tab's own file is of the last conversation it had.
+func TestATabsNoteOfAConversationThatMovedStaysOut(t *testing.T) {
+	for of, want := range map[string]bool{"c1": false, "c0": true, "": false} {
+		s := recipe(t, "")
+		repo := t.TempDir()
+		put(t, filepath.Join(repo, ".nvim", "fterm", "notes", "n1.claude.json"), `{"summary":"The tab's note","session":"`+of+`"}`)
+		put(t, filepath.Join(s.State, "tabs.json"), `[{"id":"t7","kind":"claude","claudeSession":"c1","projectId":"other","created":9}]`)
+		rec := func(at, event, talk string) string {
+			return `{"at":` + at + `,"event":"` + event + `","record":{"id":"t1","kind":"claude","claudeSession":"` + talk + `","projectId":"recipe-app","project":"` + repo + `","noteId":"n1","created":5}}` + "\n"
+		}
+		put(t, filepath.Join(s.State, "tab-record.jsonl"), rec("1798000400000", "opened", "c0")+rec("1798000500000", "closed", "c1"))
+		g, err := s.Gather("recipe-app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, _ := encoded(g.Folder)
+		if len(g.Sessions) != 1 || strings.Contains(all, "The tab's note") != want {
+			t.Errorf("of %q: %d sessions, has the note: %v", of, len(g.Sessions), !want)
+		}
 	}
 }
 

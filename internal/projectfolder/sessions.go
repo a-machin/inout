@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -99,7 +100,7 @@ func (s Source) sessions(project string) (known, error) {
 		add(e.Record, e.At/1000)
 	}
 	for _, t := range k.byID {
-		if t.session && t.r.ProjectID == project && t.r.InBar() && t.r.Role != roles.Harness {
+		if t.session && t.r.ProjectID == project && t.r.Role != roles.Harness {
 			k.tabs = append(k.tabs, t)
 		}
 	}
@@ -109,10 +110,25 @@ func (s Source) sessions(project string) (known, error) {
 	return k, nil
 }
 
+// bookEntry is what the decisions plugin remembers of a session.
+type bookEntry struct{ Project, Seen string }
+
+// remembered adds the project's sessions that InOut has forgotten and the plugin
+// hasn't, when there's an account of them.
+func (k *known) remembered(book map[string]bookEntry, written map[string]string) {
+	for _, id := range slices.Sorted(maps.Keys(book)) {
+		if b := book[id]; b.Project == k.project && k.byTalk[id] == nil && written[id] != "" {
+			t := &tab{r: store.TabRecord{ProjectID: k.project}, session: true, talks: []string{id}, closed: max(1, when(b.Seen).Unix())}
+			k.byTalk[id] = t
+			k.tabs = append(k.tabs, t)
+		}
+	}
+}
+
 // whose is what a decision made in conversation talk and tab id belongs to: its
 // tab, when there's a record of it, and whether it's the project's. sure is
 // false when nothing says.
-func (k known) whose(talk, id string, book map[string]struct{ Project string }) (t *tab, ours, sure bool) {
+func (k known) whose(talk, id string, book map[string]bookEntry) (t *tab, ours, sure bool) {
 	if t = k.byTalk[talk]; t != nil {
 		return t, t.r.ProjectID == k.project, true
 	}
@@ -149,6 +165,7 @@ type account struct {
 	Now     any    `json:"now"`    // {"text"}, or text in InOut's
 	Plan    []Step `json:"plan"`
 	Links   []Link `json:"links"`
+	Session string `json:"session"` // in InOut's, the conversation it's of
 }
 
 func (a account) now() string {
@@ -190,8 +207,18 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 	var sessions []Session
 	written := map[string]string{} // a conversation's account
 	files := s.decisionFiles(c, written)
+	book, err := s.pluginBook()
+	if err != nil {
+		c.skip("the decisions pane's list of sessions", err.Error()+". A decision by a session InOut has forgotten may be missing")
+	}
+	k.remembered(book, written)
 	ids := map[*tab]string{}
 	for _, t := range k.tabs {
+		// A floating one, such as a quick question, is only here when somebody
+		// wrote down what it was for.
+		if !t.r.InBar() && !slices.ContainsFunc(t.talks, func(id string) bool { return written[id] != "" }) {
+			continue
+		}
 		one := Session{ID: fmt.Sprintf("s%d", len(sessions)+1)}
 		ids[t] = one.ID
 		sessions = append(sessions, s.session(c, one, t, written))
@@ -212,10 +239,6 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 		c.skip(count(n, "decision")+" in the decisions folder", "can't be read, so whether this project made them isn't known")
 	}
 	var own []Decision
-	book, err := s.pluginBook()
-	if err != nil {
-		c.skip("the decisions pane's list of sessions", err.Error()+". A decision by a session InOut has forgotten may be missing")
-	}
 	for _, d := range read {
 		if d.ID == "" || d.State == "clarity-check" {
 			continue // being checked before the user sees it
@@ -267,9 +290,9 @@ func (s Source) decisionFiles(c *checker, written map[string]string) (files []st
 
 // pluginBook is which project each session was in, as the decisions plugin
 // keeps it.
-func (s Source) pluginBook() (map[string]struct{ Project string }, error) {
+func (s Source) pluginBook() (map[string]bookEntry, error) {
 	var f struct {
-		Sessions map[string]struct{ Project string }
+		Sessions map[string]bookEntry
 	}
 	data, err := readFile(filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), maxData)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -311,8 +334,12 @@ func (s Source) session(c *checker, one Session, t *tab, written map[string]stri
 	one.Moved = t.moved && len(t.talks) == 0
 	if a.Summary == "" && !one.Moved && t.r.NoteID != "" && t.r.Repo != "" {
 		if got, ok := read(filepath.Join(t.r.Repo, ".nvim", "fterm", "notes", t.r.NoteID+".claude.json")); ok {
-			a = got
-			a.Summary = cmp.Or(a.Summary, a.Answer)
+			// The tab's file is of the last conversation it had, which may be
+			// in another tab since.
+			if got.Session == "" && !t.moved || slices.Contains(t.talks, got.Session) {
+				a = got
+				a.Summary = cmp.Or(a.Summary, a.Answer)
+			}
 		}
 	}
 	one.Key = c.text(where, t.r.Key)
