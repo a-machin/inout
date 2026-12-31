@@ -463,6 +463,9 @@ type Model struct {
 
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
+	// editsKept is the edits Changes has read, of any project, those of the
+	// page last open first (keepEdits).
+	editsKept []*sessionEdits
 
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
@@ -745,9 +748,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case activityLoaded:
 		msg.apply()
 		return nil
-	case changesLoaded:
-		msg.apply()
-		return nil
+	case changesRead:
+		return msg.apply(m)
 	case changesGit:
 		return msg.apply()
 	case fileWorkMsg:

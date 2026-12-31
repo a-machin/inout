@@ -1213,7 +1213,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palNotes:
 		return m.GoToFixed(it.project, "notes")
 	case palChanges:
-		return m.goToChanges(it.project)
+		return m.goToChanges(it.project, "")
 	case palSettings:
 		return m.openProjectSettings(it.project)
 	case palSetting:

@@ -115,7 +115,7 @@ func TestSessionUnderAPageIsSeenAsItCloses(t *testing.T) {
 	tabs := catchupTabs()
 	h := col1Window(t, overviewProjects, tabs, "o")
 	h.m.shell.lastTab = map[string]string{"q": "g"}
-	h.m.goToChanges("q")
+	h.m.goToChanges("q", "")
 	if h.update(nil); h.m.reads.Visited["g"] != 0 {
 		t.Fatal("seen under the page")
 	}
@@ -184,7 +184,7 @@ func TestEverythingSaysHowLongEachHasWaited(t *testing.T) {
 func TestChangesFromEverythingGoesToTheProject(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
 	h.m.SelectEverything()
-	h.m.goToChanges("p")
+	h.m.goToChanges("p", "")
 	if h.m.shell.scope != ScopeProject || h.m.viewed() != "p" {
 		t.Fatalf("scope %v on %q", h.m.shell.scope, h.m.viewed())
 	}
