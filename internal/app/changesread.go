@@ -270,6 +270,8 @@ func (f *changesFloat) steady(m *Model, change func()) {
 	}
 	lines, pick := f.list(m, w), f.state(m).pick
 	picked := head(lines, pick)
+	// At the top with nothing opened, they see what's new come in there.
+	atTop := f.top == 0 && len(f.shown(m)) > 0 && f.shown(m)[0].key == pick && f.state(m).open != pick
 	key, was := pick, picked
 	if was < f.top || was >= f.top+page {
 		key, was = "", -1
@@ -288,7 +290,7 @@ func (f *changesFloat) steady(m *Model, change func()) {
 		f.moved = true // the edit to be shown has come
 		return
 	}
-	if was < 0 || f.moved {
+	if was < 0 || f.moved || atTop {
 		return
 	}
 	if now := head(lines, key); now >= 0 {

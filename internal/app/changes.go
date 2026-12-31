@@ -225,7 +225,8 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 		f.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	f.cancel, f.unavailable, f.others, f.wheeled = cancel, false, false, false
+	f.cancel, f.unavailable, f.others = cancel, false, false
+	f.wheeled = f.wheeled && f.reading // r part way through leaves them where they are
 	var sources []*changeSource
 	var dirs []string
 	seen := map[string]bool{}
@@ -623,10 +624,10 @@ func (f *changesFloat) step(m *Model, n int) {
 	}
 	switch {
 	case n > 0 && last >= f.top+page && last-first >= page/2:
-		f.top += n
+		f.top, f.wheeled = f.top+n, true
 		return
 	case n < 0 && first < f.top:
-		f.top = max(f.top+n, first)
+		f.top, f.wheeled = max(f.top+n, first), true
 		return
 	}
 	to := max(min(at+n, len(shown)-1), 0)

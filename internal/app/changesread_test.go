@@ -240,10 +240,23 @@ func longLog(session, file, hour string, n int) string {
 func TestChangesHoldsALongPatchStill(t *testing.T) {
 	for _, on := range []string{"a", "main"} { // the new edits go under it, and over it
 		h := changesWindow(t)
+		// One listed under the patch from the start: what comes goes between them.
+		for i := range h.m.allTabs {
+			if h.m.allTabs[i].ID == "k" {
+				h.m.allTabs[i].ClaudeSession = "session-k"
+			}
+		}
+		logs := filepath.Join(h.m.home, ".claude", "projects", "-home-me-inout")
+		if err := os.WriteFile(filepath.Join(logs, "session-k.jsonl"), []byte(editLog("session-k", "/home/me/inout/kiln.go", 8, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		writeLog(h, "session-a", longLog("session-a", "/home/me/inout/alpha.go", "09", 90), false)
 		writeLog(h, "session-f", editLog("session-f", "/home/me/inout/beta.go", 10, 20), false)
 		f, read := freshChanges(h, on)
-		msg := readNext(h, read)
+		msg := readNext(h, readNext(h, read).next)
+		if msg.next == nil || len(f.shown(h.m)) != 2 {
+			t.Fatalf("%d edits are listed, want alpha.go's and kiln.go's", len(f.shown(h.m)))
+		}
 		h.press("enter")
 		h.plain()
 		h.press("j", "j", "j", "j", "j")
@@ -313,5 +326,60 @@ func TestShowEditScrollsToAnEditKeptFromBefore(t *testing.T) {
 	loadActivity(h, h.m.showEdit("session-a", last.Event))
 	if got := h.plain(); !strings.Contains(got, "+ new0") {
 		t.Fatalf("the edit isn't in view:\n%s", got)
+	}
+}
+
+// With the page at its top and nothing opened, what a session has done since
+// is seen there, not put out of sight above.
+func TestChangesAtTheTopShowsWhatIsNew(t *testing.T) {
+	h := changesWindow(t)
+	h.press("esc")
+	h.m.SelectTab("a")
+	writeLog(h, "session-a", editLog("session-a", "/home/me/inout/alpha.go", 9, 50), false)
+	loadActivity(h, h.press("ctrl+b", "V"))
+	h.press("g", "g")
+	h.plain()
+	writeLog(h, "session-a", editLog("session-a", "/home/me/inout/alpha.go", 9, 55), false)
+	loadActivity(h, h.press("r"))
+	h.plain()
+	if f := changesPageOf(h); f.top != 0 {
+		t.Fatalf("the page went down %d lines", f.top)
+	}
+}
+
+// Going down a long patch with the keys counts as having scrolled: an edit
+// remembered from last time doesn't take the page to it.
+func TestChangesScrolledByKeysIsNotTakenAway(t *testing.T) {
+	h := changesWindow(t)
+	remembered := changesPageOf(h).shown(h.m)[1] // beta.go's
+	writeLog(h, "session-a", longLog("session-a", "/home/me/inout/alpha.go", "09", 90), false)
+	f, read := freshChanges(h, "a")
+	msg := readNext(h, read)
+	s := f.state(h.m)
+	s.open, s.pick = f.shown(h.m)[0].key, remembered.key
+	h.plain()
+	h.press("j", "j", "j")
+	h.plain()
+	top := f.top
+	if top == 0 || s.pick != remembered.key {
+		t.Fatalf("at line %d, with %q highlighted", top, s.pick)
+	}
+	readNext(h, msg.next)
+	h.plain()
+	if f.top != top {
+		t.Fatalf("the page went from line %d to %d", top, f.top)
+	}
+}
+
+// The pointer is never taken to be on a line before the first.
+func TestChangesPointerAboveTheList(t *testing.T) {
+	h := changesWindow(t)
+	f := changesPageOf(h)
+	f.top = -5
+	for y := range 5 {
+		f.HoverAt(h.m, 5, y)
+		if y != 1 { // which is the search
+			f.Mouse(h.m, BlockMouse{Kind: MousePress, Button: tea.MouseLeft, X: 5, Y: y})
+		}
 	}
 }
