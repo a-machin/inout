@@ -365,11 +365,16 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 	if _, err := callMethod(t, srv, "tab/open", coded); err == nil || !strings.Contains(err.Error(), "a terminal code") {
 		t.Errorf("a plugin's with words in a code gave %v", err)
 	}
-	if err := argvHides([]string{"printf", "\x1b[31mred"}); err != nil {
-		t.Errorf("a colour gave %v", err)
+	for _, what := range []string{`\033[31mred`, "echo one\n\techo two"} {
+		if err := argvHides([]string{"printf", what}); err != nil {
+			t.Errorf("%q gave %v", what, err)
+		}
 	}
-	if err := argvHides([]string{"claude", "\x1b[h\x1b[e\x1b[l\x1b[l\x1b[o"}); err == nil {
-		t.Error("words spelled with codes are let through")
+	for _, what := range []string{"\x1b[h\x1b[e\x1b[l\x1b[l\x1b[o", "\x1b[104;105;100;101m", "\x1b[8mnot seen\x1b[0m",
+		"rm -r build\r# all fine", "rm\b\b", "\u009d0;not seen\u009c"} {
+		if err := argvHides([]string{"claude", what}); err == nil {
+			t.Errorf("%+q is let through", what)
+		}
 	}
 	if err := argvHides([]string{"sh", "-c", "echo one\nrm -r build\u200b"}); err == nil || !strings.Contains(err.Error(), `on line 2, after "rm -r build", in part 3`) {
 		t.Errorf("a second line gave %v", err)

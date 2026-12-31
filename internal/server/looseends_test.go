@@ -103,6 +103,15 @@ func TestLooseEndsThatAreFine(t *testing.T) {
 	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"c"}) {
 		t.Errorf("one that's fine came back with something hidden in it: %q", got)
 	}
+	setEnds(t, srv, id, "d\u200b")
+	ts.looseEndsFine(id, srv.now())
+	setEnds(t, srv, id, "d", "d\u200b\u200b")
+	if got := looseIn(srv, ts, id).Ends; len(got) != 0 {
+		t.Errorf("one that's fine came back without what was hidden in it: %q", got)
+	}
+	if _, fail := setEnds(t, srv, id, strings.Repeat("(9 hidden characters taken out) ", 8)); fail == "" {
+		t.Error("what it says itself didn't count in its length")
+	}
 }
 
 // What it says it didn't test counts, until it has something else to do.

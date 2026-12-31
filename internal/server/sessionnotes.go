@@ -65,6 +65,12 @@ func agentNotesOf(r store.TabRecord) (notes []string, at int64) {
 	return slices.Clone(n.Notes), n.At
 }
 
+// saidBefore is whether said has n in it, whatever InOut said was taken out of each.
+func saidBefore(said []string, n string) bool {
+	n = unseen.Unnoted(n)
+	return slices.ContainsFunc(said, func(s string) bool { return unseen.Unnoted(s) == n })
+}
+
 // applyAgentNotes is what setting notes on r does, and the answer to the
 // agent: each note made safe to show, blank ones, repeats and ones A cleared
 // left out, and what's left within the limits. It changes nothing in r.
@@ -91,11 +97,11 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	var length, position []int
 	left := 0
 	for i, n := range notes {
+		own := claude.OneLineWhole(unseen.Out(n)) // what InOut says of it isn't too long
 		n = claude.OneLineWhole(unseen.Said(n))
-		own := unseen.Unnoted(n) // what InOut says of it isn't a new note, nor too long
 		switch {
 		case n == "", slices.Contains(kept, n):
-		case slices.Contains(cleared, n), slices.Contains(cleared, own):
+		case saidBefore(cleared, n):
 			left++
 		default:
 			kept = append(kept, n)

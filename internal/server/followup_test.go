@@ -225,8 +225,9 @@ func TestNamesThePosterIsGivenWork(t *testing.T) {
 	one, _ := keyless(t, ts, dir, "x1", "Washing up", claude.Done)
 	two, _ := keyless(t, ts, dir, "x2", "Washing up", claude.Done)
 	keyless(t, ts, dir, "x3", "Baking", claude.Done)
+	hidden, _ := keyless(t, ts, dir, "x4", "Icing\u200b", claude.Done)
 	got := postAffecting(t, srv, from, nil, "all")
-	for _, want := range []string{long, one, two, "Baking"} {
+	for _, want := range []string{long, one, two, hidden, "Baking"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answered %q, without %s", got, want)
 		}

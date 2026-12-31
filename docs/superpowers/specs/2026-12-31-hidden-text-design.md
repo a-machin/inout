@@ -18,7 +18,7 @@ What's stored is never changed either. Text is cleaned on its way out.
 | Others' words on the screen, or given to a session: posts, cards, waits, prompts, hooks | Taken out, with a note of how many characters |
 | Text a session sends to another tab | Refused. To a plain shell, keys such as ctrl+c still go |
 | A prompt or a plugin's message that starts with `/` or `!` | Refused |
-| A command a session or a plugin opens a tab with | Refused, and so is any terminal code in one but a colour |
+| A command a session or a plugin opens a tab with | Refused, and so is any key or terminal code in one, even a colour |
 | A role, or a standing project's prompt, that an agent writes | Refused |
 | A path field in an answer from InOut's own tools | Left as it is, with a warning beside the answer |
 | The names or allowed values a plugin's tool takes | The tool is listed as turned off |

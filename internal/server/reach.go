@@ -63,9 +63,6 @@ func sentHides(tab *Tab, text string) error {
 // title, with something in it. The start alone is a key held with alt.
 var wordsInCode = regexp.MustCompile(`\x1b[\]PX^_][\x00-\x0c\x0e-\x1a\x1c-\x1f\x7f]*[^[:cntrl:]]`)
 
-// colour is a terminal code that only colours what's after it.
-var colour = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
-
 // noKeys is text without its control characters but line breaks, which a shell or a
 // program can be sent, so that what's hidden in the rest is looked for alone.
 func noKeys(text string) string {
@@ -77,16 +74,13 @@ func noKeys(text string) string {
 	}, text)
 }
 
-// argvHides is why a command can't be run for a session or a plugin: like what's sent
-// to a shell, it can't have something in it that the user can't see. Nor can it have
-// a terminal code but a colour, as it can start an agent, which would read what's in one.
+// argvHides is why a command can't be run for a session or a plugin: it can't
+// have something in it that the user can't see. Nor can it have a key or a terminal
+// code, even a colour: it isn't typed anywhere, it can start an agent, which would read
+// what's in one, and numbers for colours can spell words.
 func argvHides(argv []string) error {
 	for i, a := range argv {
-		first := unseen.First(noKeys(a))
-		if plain := colour.ReplaceAllString(a, ""); strings.Contains(plain, "\x1b") {
-			first = unseen.Where(plain, strings.ReplaceAll(plain, "\x1b", ""))
-		}
-		if first != "" {
+		if first := unseen.First(a); first != "" {
 			return fmt.Errorf("the command has characters in it that don't show, which the user couldn't see. The first is %s, in part %d of it: take them out", first, i+1)
 		}
 	}
