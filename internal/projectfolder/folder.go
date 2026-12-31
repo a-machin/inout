@@ -126,7 +126,9 @@ type Session struct {
 	Agent   string   `json:"agent,omitempty"`
 	Branch  string   `json:"branch,omitempty"`
 	Started int64    `json:"started,omitempty"`
-	Closed  int64    `json:"closed,omitempty"` // 0 when it was open
+	Closed  int64    `json:"closed,omitempty"`    // 0 when it was open
+	Moved   bool     `json:"carriedOn,omitempty"` // its conversation is another session's since
+	Unread  bool     `json:"-"`                   // what it was for is there, and can't be read
 	Summary string   `json:"summary,omitempty"`
 	Now     string   `json:"now,omitempty"`
 	Plan    []Step   `json:"plan,omitempty"`

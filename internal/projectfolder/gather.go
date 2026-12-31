@@ -195,12 +195,14 @@ func (s Source) Gather(name string) (Gathered, error) {
 	}
 	g := Gathered{ID: p.ID}
 	c := &checker{}
-	if name, _ := setupfile.WithoutSecrets(p.Name); name != p.Name {
-		g.ID = "inout" // the id is made from the name, and the folder is named after it
+	// The id is made from the first name it had, which may have had a key in it.
+	name, lines := setupfile.WithoutSecrets(p.Name)
+	if g.ID = work.Slug(name); g.ID == "" || len(lines) > 0 {
+		g.ID = "inout"
 	}
 	dir, err := filepath.EvalSymlinks(s.dir(p.ID)) // the user may keep it somewhere else
 	if err != nil {
-		return g, fmt.Errorf("%s's folder can't be opened: %w", p.ID, err)
+		return g, fmt.Errorf("%s's folder can't be opened", name)
 	}
 	g.About = About{InoutProject: Version, From: From{OS: s.OS, InOut: s.Version, Saved: s.Now.Format("2006-01-02")},
 		Name: c.text("the project's name", p.Name), Ticket: c.text("the project's ticket", p.Ticket), Created: p.Created, Archived: p.Archived}
@@ -241,7 +243,7 @@ func (s Source) Gather(name string) (Gathered, error) {
 	if repo != "" {
 		g.About.Repo = &Repo{Name: c.text("the repo's name", filepath.Base(repo)), Remote: c.text("the repo's address", plainRemote(s.Remote(repo)))}
 	}
-	s.gatherSessions(c, &g, p.ID, known, repo)
+	s.gatherSessions(c, &g, known, repo)
 	if g.Files, err = s.files(c, dir); err != nil {
 		return g, err
 	}
@@ -249,6 +251,20 @@ func (s Source) Gather(name string) (Gathered, error) {
 	g.About.LeftOut = c.left
 	c.all("what was left out", reflect.ValueOf(&g.About.LeftOut).Elem())
 	return g, nil
+}
+
+// Keeps is every folder InOut and the decisions pane keep things in, projects'
+// own among them, as any can be a link to somewhere else.
+func (s Source) Keeps() []string {
+	projects := filepath.Join(s.State, "projects")
+	out := []string{s.State, s.Decisions, filepath.Join(s.State, "notes"), projects}
+	all, _ := os.ReadDir(projects)
+	for _, d := range all {
+		if path := filepath.Join(projects, d.Name()); d.Type()&fs.ModeSymlink != 0 {
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 // MyNotes is the user's own notes about project id, which aren't in its folder.
@@ -472,6 +488,10 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 			_, env := os.Stat(filepath.Join(path, "pyvenv.cfg"))
 			if strings.HasPrefix(d.Name(), ".") || slices.Contains(notTheProjects, d.Name()) || env == nil {
 				c.skip(c.text("a folder's name", rel)+"/", "it's hidden, or has packages in it")
+				return fs.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+				c.skip(c.text("a folder's name", rel)+"/", "it's a git repo of its own")
 				return fs.SkipDir
 			}
 			return nil

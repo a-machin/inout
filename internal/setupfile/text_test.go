@@ -1,6 +1,8 @@
 package setupfile
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -50,5 +52,66 @@ func TestWithoutSecretsCountsLinesPastAKeyOfSeveralLines(t *testing.T) {
 	}
 	if !slices.Equal(lines, []int{2, 7}) {
 		t.Errorf("lines %v, want [2 7]", lines)
+	}
+}
+
+func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
+	for text, want := range map[string]string{
+		"passphrase:\ncorrect horse battery\nEnd":   "passphrase:\n[redacted]\nEnd",
+		"credentials: hunter22":                     "credentials: [redacted]",
+		"- **Credentials:** sam hunter22":           "- **Credentials:** [redacted]",
+		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": [redacted], "port": 80}`,
+		"{\"credentials\": {\n  \"user\": \"sam\",\n  \"value\": \"hunter22\"\n},\n\"port\": 80}": "{\"credentials\": [redacted]\n\n\n,\n\"port\": 80}",
+		"run --access-key '{hunter22'":   "run --access-key [redacted]",
+		`run --access-key "hunter22 and`: "run --access-key [redacted] and",
+		"private_key: {hunter22":         "private_key: [redacted]",
+	} {
+		got, lines := WithoutSecrets(text)
+		if got != want || len(lines) == 0 {
+			t.Errorf("%q\n became %q\n    not %q, lines %v", text, got, want, lines)
+		}
+		if again, _ := WithoutSecrets(got); again != got {
+			t.Errorf("%q became %q the second time", got, again)
+		}
+	}
+	for _, text := range []string{"credentials: <yours>", `{"credentials": {}, "my_credential": null, "passphrase": ""}`, "credentials:\n- none", "--key $(cat key) --auth {{auth}} --pass [name]"} {
+		if got, lines := WithoutSecrets(text); got != text || len(lines) > 0 {
+			t.Errorf("%q became %q, lines %v", text, got, lines)
+		}
+	}
+}
+
+// What inout config save wouldn't save has to go from here too.
+func TestWithoutSecretsFindsWhatSavingASetupDoes(t *testing.T) {
+	n := 0
+	for _, name := range []string{"password", "passwd", "pass", "passphrase", "token", "secret", "secrets", "credential", "credentials", "db_credential", "private_key", "privateKey", "private-key", "api_key", "access-key", "auth", "my_pat", "db_pwd"} {
+		for _, shape := range []string{"%s: %s", "%s:\n%s", "%s=%s", "%s = %s", "--%s %s", "--%s=%s", `"%s": %s`, `{"a": 1, "%s": %s, "b": 2}`, "{\n  \"%s\":\n  %s\n}"} {
+			for _, value := range []string{"hunter22", `"hunter22"`, "'hunter22'", "'{hunter22'", "{hunter22", `"hunter22`, "-hunter22", "[hunter22", `["x", "hunter22"]`, `{"x": "hunter22"}`, `"x hunter22"`} {
+				text := fmt.Sprintf(shape, name, value)
+				saved := secretLine(text) == 0 && !secretArg(text) && !tellingKey().MatchString(text)
+				var v any
+				if json.Unmarshal([]byte(text), &v) == nil {
+					saved = saved && !LooksSecret("", json.RawMessage(text))
+				}
+				if saved {
+					continue
+				}
+				n++
+				if got, _ := WithoutSecrets(text); strings.Contains(got, "hunter22") {
+					t.Errorf("%q became %q", text, got)
+				}
+			}
+		}
+	}
+	if n < 500 {
+		t.Errorf("only %d of them are secrets to it", n)
+	}
+}
+
+func TestWithoutSecretsCountsLinesPastSecretsAndKeys(t *testing.T) {
+	key := "-----BEGIN PRIVATE" + " KEY-----\nabc\ndef\n-----END PRIVATE" + " KEY-----"
+	text := "--token hunter22\n--token hunter23\n" + key + "\n--token hunter24\nplain\n" + key + "\n--token hunter25"
+	if got, lines := WithoutSecrets(text); !slices.Equal(lines, []int{1, 2, 3, 7, 9, 13}) || strings.Contains(got, "hunter") {
+		t.Errorf("lines %v in %q", lines, got)
 	}
 }

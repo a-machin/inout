@@ -231,7 +231,14 @@ func (d Decision) outcome() string {
 func (s Session) page() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n%s", line(s.Name()), made("data/sessions.json"))
-	b.WriteString(cmp.Or(strings.TrimSpace(s.Summary), "Nobody wrote down what it was for.") + "\n\n")
+	none := "Nobody wrote down what it was for."
+	switch {
+	case s.Moved:
+		none = "Its conversation was carried on in another session since, and what it was for is with that one."
+	case s.Unread:
+		none = "What it was for couldn't be read."
+	}
+	b.WriteString(cmp.Or(strings.TrimSpace(s.Summary), none) + "\n\n")
 	b.WriteString("- Started: " + day(s.Started) + "\n")
 	if s.Closed == 0 {
 		b.WriteString("- It was open when this was written\n")
@@ -367,7 +374,7 @@ func (g Gathered) contents() [][2]string {
 func (g Gathered) missing() []string {
 	out := []string{
 		"The conversations themselves, which belong to Claude Code.",
-		"Where things were on this computer: the repo's folder, worktrees and each session's folder. A path somebody wrote in a post or a note is still there.",
+		"Where things were on this computer: the repo's folder, worktrees and each session's folder. A path somebody wrote is still there, whether in a post, a note, a decision, a session's page or a file.",
 		"Cards that were deleted.",
 	}
 	out = append(out, "What InOut keeps for itself about the project: the servers its sessions started, and who has been told of which post.")

@@ -515,32 +515,102 @@ func TestAnOddFieldOfAPostIsChecked(t *testing.T) {
 func TestAPasswordInTheNameIsNotInTheFoldersName(t *testing.T) {
 	s := recipe(t, "")
 	key := "s" + "k-live-abc1234567890def"
-	put(t, filepath.Join(s.State, "work.json"), `[{"id":"`+key+`","name":"`+key+`"}]`)
 	put(t, filepath.Join(s.dir(key), "plan.md"), "x")
-	g, err := s.Gather(key)
-	if err != nil || strings.Contains(g.ID, "abc123") || strings.Contains(g.Says("x"), "abc123") {
-		t.Errorf("%q, %v, said:\n%s", g.ID, err, g.Says("x"))
+	for name, want := range map[string]string{key: "inout", "Recipe app": "recipe-app"} { // named for it still, and renamed since
+		put(t, filepath.Join(s.State, "work.json"), `[{"id":"`+key+`","name":"`+name+`"}]`)
+		g, err := s.Gather(key)
+		if err != nil || g.ID != want || strings.Contains(g.Says("x"), "abc123") {
+			t.Errorf("%q, %v, said:\n%s", g.ID, err, g.Says("x"))
+		}
 	}
 }
 
-// A tab can move to another project, so what decides is whose the session is.
-func TestAnotherProjectsDecisionStaysThere(t *testing.T) {
+// Every way a conversation or a tab can get from one project to another: it's in
+// one of the two folders, never both.
+func TestEachConversationIsInOneProject(t *testing.T) {
+	const (
+		closedHere = `{"at":1798000500000,"event":"closed","record":{"id":"t1","kind":"claude","claudeSession":"c1","projectId":"recipe-app","created":5}}` + "\n"
+		movedHere  = `{"at":1798000400000,"event":"changed","record":{"id":"t1","kind":"claude","claudeSession":"c1","projectId":"recipe-app","created":5}}` + "\n"
+	)
+	for name, c := range map[string]struct {
+		tabs, log, book string
+		decision        string // its session and tab
+		want            string // the project it's in
+	}{
+		"closed here, carried on there":       {`[{"id":"t7","kind":"claude","claudeSession":"c1","projectId":"other","created":9}]`, closedHere, "", `"session":"c1","tab":"t1"`, "other"},
+		"closed in both, there last":          {`[]`, closedHere + `{"at":1798000600000,"event":"closed","record":{"id":"t7","kind":"claude","claudeSession":"c1","projectId":"other","created":9}}` + "\n", "", `"session":"c1","tab":"t1"`, "other"},
+		"closed in both, here last":           {`[]`, `{"at":1798000300000,"event":"closed","record":{"id":"t7","kind":"claude","claudeSession":"c1","projectId":"other","created":9}}` + "\n" + closedHere, "", `"session":"c1","tab":"t7"`, "recipe-app"},
+		"its tab moved, the plugin says here": {`[{"id":"t1","kind":"claude","claudeSession":"c1","projectId":"other","created":5}]`, movedHere, "recipe-app", `"session":"c1","tab":"t1"`, "other"},
+		"its tab moved and has a new one":     {`[{"id":"t1","kind":"claude","claudeSession":"c9","projectId":"other","created":5}]`, movedHere, "", `"session":"c1","tab":"t1"`, "other"},
+		"only its tab is known, and it moved": {`[{"id":"t1","kind":"claude","claudeSession":"c9","projectId":"other","created":5}]`, movedHere, "", `"session":"c-new","tab":"t1"`, "other"},
+		"its tab was reopened there": {`[{"id":"t7","kind":"claude","claudeSession":"c9","projectId":"other","created":9}]`,
+			closedHere + `{"at":1798000600000,"event":"reopened","as":"t7","record":{"id":"t1","kind":"claude","claudeSession":"c1","projectId":"recipe-app","created":5}}` + "\n", "", `"session":"c-new","tab":"t1"`, "other"},
+		"only the plugin knows":     {`[{"id":"t1","kind":"claude","claudeSession":"c9","projectId":"recipe-app","created":5}]`, "", "other", `"session":"c1","tab":"t1"`, "other"},
+		"it moved to the top level": {`[{"id":"t1","kind":"claude","claudeSession":"c1","created":5}]`, movedHere, "", `"session":"c1","tab":"t1"`, ""},
+	} {
+		s := recipe(t, "")
+		put(t, filepath.Join(s.State, "tabs.json"), c.tabs)
+		put(t, filepath.Join(s.State, "tab-record.jsonl"), c.log)
+		put(t, filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), `{"sessions":{"c1":{"project":"`+c.book+`"}}}`)
+		if c.book == "" {
+			put(t, filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), `{}`)
+		}
+		put(t, filepath.Join(s.Decisions, "recipe-1234", "d8.json"), `{"id":"d8",`+c.decision+`,"project":"/work/recipe","title":"Where d8 goes"}`)
+		put(t, filepath.Join(s.Decisions, "recipe-1234", "session-c1.json"), `{"summary":"The account of c1"}`)
+		put(t, filepath.Join(s.dir("other"), "notes.md"), "x")
+		for _, project := range []string{"recipe-app", "other"} {
+			g, err := s.Gather(project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all, err := encoded(g.Folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(all, "Where d8 goes"); got != (project == c.want) {
+				t.Errorf("%s: %s has the decision: %v", name, project, got)
+			}
+			if strings.Contains(c.decision, `"c1"`) && !strings.Contains(name, "only the plugin") {
+				if got := strings.Contains(all, "The account of c1"); got != (project == c.want) {
+					t.Errorf("%s: %s has the account: %v", name, project, got)
+				}
+			}
+		}
+	}
+}
+
+func TestASessionCarriedOnElsewhereSaysSo(t *testing.T) {
 	s := recipe(t, "")
-	put(t, filepath.Join(s.State, "tabs.json"), `[{"id":"t1","kind":"claude","claudeSession":"c9","projectId":"other","created":5}]`)
-	put(t, filepath.Join(s.State, "tab-record.jsonl"), `{"at":1798000500000,"event":"closed","record":{"id":"t1","kind":"claude","claudeSession":"c1","projectId":"recipe-app","created":5}}`+"\n")
-	put(t, filepath.Join(s.Decisions, "recipe-1234", "d8.json"), `{"id":"d8","session":"c9","tab":"t1","project":"/work/recipe","title":"Where d8 goes"}`)
-	put(t, filepath.Join(s.Decisions, "recipe-1234", "d9.json"), `{"id":"d9","session":"c-new","tab":"t1","project":"/work/recipe","title":"Where d9 goes"}`)
-	for project, want := range map[string]bool{"recipe-app": false, "other": true} {
-		if err := os.MkdirAll(s.dir(project), 0o700); err != nil {
-			t.Fatal(err)
+	put(t, filepath.Join(s.State, "tabs.json"), `[{"id":"t7","kind":"claude","claudeSession":"c2","projectId":"other","created":9}]`)
+	g, err := s.Gather("recipe-app")
+	if err != nil || len(g.Sessions) != 1 || !strings.Contains(g.Sessions[0].page(), "carried on in another session") {
+		t.Errorf("%v, %+v", err, g.Sessions)
+	}
+}
+
+func TestNothingIsWrittenInAProjectsFolderByItsLink(t *testing.T) {
+	s := recipe(t, "")
+	dir, moved := s.dir("recipe-app"), filepath.Join(t.TempDir(), "moved")
+	if err := errors.Join(os.Rename(dir, moved), os.Symlink(moved, dir)); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{filepath.Join(moved, "out"), filepath.Join(dir, "out"), filepath.Join(moved, "briefs", "out")} {
+		if _, err := Place(to, t.TempDir(), s.Keeps()...); err == nil {
+			t.Errorf("%s was allowed", to)
 		}
-		g, err := s.Gather(project)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Contains(g.decisionsPage(), "Where d8 goes"); got != want {
-			t.Errorf("%s has it: %v", project, got)
-		}
+	}
+	if _, err := Place(filepath.Join(filepath.Dir(moved), "out"), t.TempDir(), s.Keeps()...); err != nil {
+		t.Errorf("beside it: %v", err)
+	}
+}
+
+func TestAReposFilesAreNotTheProjects(t *testing.T) {
+	s := recipe(t, "")
+	put(t, filepath.Join(s.dir("recipe-app"), "checkout", ".git"), "gitdir: /x")
+	put(t, filepath.Join(s.dir("recipe-app"), "checkout", "README.md"), "x")
+	g, err := s.Gather("recipe-app")
+	if err != nil || len(g.Files) != 2 || !strings.Contains(g.Says("x"), "checkout/: it's a git repo of its own") {
+		t.Errorf("%d files, %v, said:\n%s", len(g.Files), err, g.Says("x"))
 	}
 }
 
@@ -557,6 +627,14 @@ func TestNothingGoesMissingUnsaid(t *testing.T) {
 		"half a decision": {func(s Source) error {
 			return os.WriteFile(filepath.Join(s.Decisions, "recipe-1234", "d1.json"), []byte(`{"id":"d1","ti`), 0o600)
 		}, "1 decision in the decisions folder: can't be read"},
+		"a decisions folder that's shut": {func(s Source) error { return os.Chmod(s.Decisions, 0) }, "the decisions folder: it can't be opened"},
+		"one repo's that's shut":         {func(s Source) error { return os.Chmod(filepath.Join(s.Decisions, "recipe-1234"), 0) }, "1 folder in the decisions folder: can't be opened"},
+		"half an account": {func(s Source) error {
+			return os.WriteFile(filepath.Join(s.Decisions, "recipe-1234", "session-c1.json"), []byte(`{"su`), 0o600)
+		}, "what it was for: it's damaged"},
+		"half the pane's list": {func(s Source) error {
+			return os.WriteFile(filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), []byte(`{"se`), 0o600)
+		}, "the decisions pane's list of sessions: it's damaged"},
 		"a folder that's shut":    {func(s Source) error { return os.Chmod(filepath.Join(s.dir("recipe-app"), "briefs"), 0) }, "briefs/: it can't be opened"},
 		"a link to a folder":      {func(s Source) error { return os.Symlink("/etc", filepath.Join(s.dir("recipe-app"), "etc")) }, "etc: it's a link to somewhere else"},
 		"notes that aren't there": {func(s Source) error { return os.Remove(MyNotes(s.State, "recipe-app")) }, "you have none"},
@@ -575,6 +653,8 @@ func TestNothingGoesMissingUnsaid(t *testing.T) {
 			t.Errorf("%s: no %q in:\n%s", name, c.says, said)
 		}
 		_ = os.Chmod(filepath.Join(s.dir("recipe-app"), "briefs"), 0o700) // to be deleted
+		_ = os.Chmod(s.Decisions, 0o700)
+		_ = os.Chmod(filepath.Join(s.Decisions, "recipe-1234"), 0o700)
 	}
 }
 

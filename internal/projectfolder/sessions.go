@@ -12,70 +12,51 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// tab is a session as InOut's records have it, with every Claude conversation
-// that was in it, the newest first.
+// tab is a tab as InOut's newest record of it is, with every conversation that
+// was last in it, the newest first.
 type tab struct {
-	r      store.TabRecord
-	at     int64 // when the record is from, in milliseconds
-	closed int64 // unix seconds, 0 while it's open
-	talks  []string
+	r       store.TabRecord
+	closed  int64 // unix seconds, 0 while it's open
+	session bool
+	talks   []string
+	moved   bool // a conversation it had is in another tab since
 }
 
-// known is the sessions InOut has a record of: a project's, and which tab and
-// conversation any project has.
+// known is every tab InOut has a record of, in any project. Each tab and each
+// conversation is one project's, by the newest record of it, the open ones
+// first: so what's written out of one project is never in another's folder too.
 type known struct {
-	tabs         []*tab
-	byID, byTalk map[string]*tab // the project's
-	any          map[string]bool // every tab and conversation there's a record of
+	project string
+	byID    map[string]*tab
+	byTalk  map[string]*tab
+	now     func(id string) string // the tab one was reopened as
+	tabs    []*tab                 // the project's sessions
 }
 
 func isSession(r store.TabRecord) bool {
-	return r.InBar() && r.Role != roles.Harness && (r.Kind == "claude" || r.Kind == "agent" || r.Claude != nil || r.Conversation() != "")
+	return r.Kind == "claude" || r.Kind == "agent" || r.Claude != nil || r.Conversation() != ""
 }
 
-func talk(r store.TabRecord) string {
+func talks(r store.TabRecord) []string {
+	var out []string
 	if r.Claude != nil && r.Claude.ID != "" {
-		return r.Claude.ID
+		out = append(out, r.Claude.ID)
 	}
-	return r.Conversation()
+	if id := r.Conversation(); id != "" && !slices.Contains(out, id) {
+		out = append(out, id)
+	}
+	return out
 }
 
 func (s Source) sessions(project string) (known, error) {
-	k := known{byID: map[string]*tab{}, byTalk: map[string]*tab{}, any: map[string]bool{}}
-	add := func(r store.TabRecord, at int64, open bool) {
-		id := talk(r)
-		k.any[r.ID] = true
-		if id != "" {
-			k.any[id] = true
-		}
-		if r.ProjectID != project || !isSession(r) {
-			return
-		}
-		t := k.byID[r.ID]
-		switch {
-		case t == nil:
-			t = &tab{r: r, at: at}
-			if !open {
-				t.closed = at / 1000
-			}
-			k.byID[r.ID] = t
-			k.tabs = append(k.tabs, t)
-		case at > t.at && t.closed != 0:
-			t.r, t.at, t.closed = r, at, at/1000
-		}
-		if id != "" && !slices.Contains(t.talks, id) {
-			t.talks = append(t.talks, id)
-			if k.byTalk[id] == nil {
-				k.byTalk[id] = t
-			}
-		}
-	}
+	k := known{project: project, byID: map[string]*tab{}, byTalk: map[string]*tab{}}
 	open, err := store.LoadTabs(filepath.Join(s.State, "tabs.json"))
 	if err != nil {
 		return k, fmt.Errorf("InOut's list of tabs can't be read: %w", err)
@@ -86,19 +67,62 @@ func (s Source) sessions(project string) (known, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return k, fmt.Errorf("InOut's record of closed tabs can't be read: %w", err)
 	}
-	for _, r := range open {
-		add(r, s.Now.UnixMilli(), true)
-	}
 	log := store.OpenTabLog(closed)
-	entries := append(log.List(), log.Conversations()...)
-	slices.SortStableFunc(entries, func(a, b store.TabEntry) int { return cmp.Compare(b.At, a.At) })
-	for _, e := range entries {
-		add(e.Record, e.At, false)
+	k.now = log.Now
+	add := func(r store.TabRecord, closed int64) { // the newest first
+		id := k.now(r.ID)
+		t := k.byID[id]
+		if t == nil {
+			t = &tab{r: r, closed: closed}
+			k.byID[id] = t
+		}
+		t.session = t.session || isSession(r)
+		for _, id := range talks(r) {
+			switch has := k.byTalk[id]; has {
+			case nil:
+				k.byTalk[id] = t
+				t.talks = append(t.talks, id)
+			case t:
+			default:
+				t.moved = true
+			}
+		}
 	}
-	slices.SortStableFunc(k.tabs, func(a, b *tab) int {
+	for _, r := range open {
+		add(r, 0)
+	}
+	entries := append(log.List(), log.Conversations()...)
+	slices.SortStableFunc(entries, func(a, b store.TabEntry) int {
+		return cmp.Or(cmp.Compare(b.At, a.At), cmp.Compare(a.Record.ID, b.Record.ID))
+	})
+	for _, e := range entries {
+		add(e.Record, e.At/1000)
+	}
+	for _, t := range k.byID {
+		if t.session && t.r.ProjectID == project && t.r.InBar() && t.r.Role != roles.Harness {
+			k.tabs = append(k.tabs, t)
+		}
+	}
+	slices.SortFunc(k.tabs, func(a, b *tab) int {
 		return cmp.Or(cmp.Compare(a.r.Created, b.r.Created), cmp.Compare(a.r.ID, b.r.ID))
 	})
 	return k, nil
+}
+
+// whose is what a decision made in conversation talk and tab id belongs to: its
+// tab, when there's a record of it, and whether it's the project's. sure is
+// false when nothing says.
+func (k known) whose(talk, id string, book map[string]struct{ Project string }) (t *tab, ours, sure bool) {
+	if t = k.byTalk[talk]; t != nil {
+		return t, t.r.ProjectID == k.project, true
+	}
+	if b, ok := book[talk]; ok && talk != "" { // the plugin remembers what InOut has forgotten
+		return nil, b.Project == k.project, true
+	}
+	if t = k.byID[k.now(id)]; t != nil {
+		return t, t.r.ProjectID == k.project, true
+	}
+	return nil, false, false
 }
 
 // repo is the one most of the sessions were in.
@@ -138,13 +162,17 @@ func (a account) now() string {
 	return ""
 }
 
-// readAccount is the account at path, as much of it as can be read.
-func readAccount(path string) (a account, ok bool) {
+// readAccount is the account at path, as much of it as can be read. ok is false
+// when there's none.
+func readAccount(path string) (a account, ok bool, err error) {
 	data, err := readFile(path, maxData)
-	if err != nil || loose(data, &a) != nil {
-		return a, false
+	if errors.Is(err, fs.ErrNotExist) {
+		return a, false, nil
 	}
-	return a, true
+	if err == nil && loose(data, &a) != nil {
+		err = errors.New("it's damaged")
+	}
+	return a, err == nil, err
 }
 
 // loose is json.Unmarshal that passes over a field of another type.
@@ -158,20 +186,10 @@ func loose(data []byte, v any) error {
 }
 
 // gatherSessions gives g its sessions and decisions.
-func (s Source) gatherSessions(c *checker, g *Gathered, project string, k known, repo string) {
+func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 	var sessions []Session
 	written := map[string]string{} // a conversation's account
-	var files []string
-	if s.Decisions != "" {
-		all, _ := filepath.Glob(filepath.Join(s.Decisions, "*", "session-*.json"))
-		for _, f := range all {
-			id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "session-"), ".json")
-			if written[id] == "" {
-				written[id] = f
-			}
-		}
-		files, _ = filepath.Glob(filepath.Join(s.Decisions, "*", "d[0-9]*.json"))
-	}
+	files := s.decisionFiles(c, written)
 	ids := map[*tab]string{}
 	for _, t := range k.tabs {
 		one := Session{ID: fmt.Sprintf("s%d", len(sessions)+1)}
@@ -194,44 +212,73 @@ func (s Source) gatherSessions(c *checker, g *Gathered, project string, k known,
 		c.skip(count(n, "decision")+" in the decisions folder", "can't be read, so whether this project made them isn't known")
 	}
 	var own []Decision
-	book := s.pluginBook()
+	book, err := s.pluginBook()
+	if err != nil {
+		c.skip("the decisions pane's list of sessions", err.Error()+". A decision by a session InOut has forgotten may be missing")
+	}
 	for _, d := range read {
 		if d.ID == "" || d.State == "clarity-check" {
 			continue // being checked before the user sees it
 		}
-		t := k.byTalk[d.Session]
-		if t == nil && book[d.Session].Project == project {
-			own = append(own, d.decision(c, "")) // the plugin remembers what InOut has forgotten
-			continue
+		t, ours, sure := k.whose(d.Session, d.Tab, book)
+		if ours {
+			own = append(own, d.decision(c, ids[t]))
+		} else if !sure && d.Project != "" && d.Project == repo {
+			g.Unplaced++
 		}
-		if _, placed := book[d.Session]; t == nil && (placed || k.any[d.Session]) {
-			continue // another project's, though its tab may have been in this one
-		}
-		if t == nil {
-			t = k.byID[d.Tab]
-		}
-		if t == nil {
-			if d.Project != "" && d.Project == repo && !k.any[d.Tab] {
-				g.Unplaced++
-			}
-			continue
-		}
-		own = append(own, d.decision(c, ids[t]))
 	}
 	slices.SortStableFunc(own, func(a, b Decision) int { return when(a.Asked).Compare(when(b.Asked)) })
 	g.Sessions, g.Decisions = sessions, own
 }
 
+// decisionFiles is every file of a decision, for any project, and puts in
+// written that of each conversation's account.
+func (s Source) decisionFiles(c *checker, written map[string]string) (files []string) {
+	if s.Decisions == "" {
+		return nil
+	}
+	folders, err := os.ReadDir(s.Decisions)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.skip("the decisions folder", "it can't be opened, so there may be decisions and accounts of sessions that aren't here")
+	}
+	shut := 0
+	for _, f := range folders {
+		dir := filepath.Join(s.Decisions, f.Name())
+		all, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, fs.ErrNotExist) {
+			shut++
+		}
+		for _, one := range all {
+			name, path := one.Name(), filepath.Join(dir, one.Name())
+			if ok, _ := filepath.Match("d[0-9]*.json", name); ok {
+				files = append(files, path)
+			} else if ok, _ := filepath.Match("session-*.json", name); ok {
+				if id := strings.TrimSuffix(strings.TrimPrefix(name, "session-"), ".json"); written[id] == "" {
+					written[id] = path
+				}
+			}
+		}
+	}
+	if shut > 0 {
+		c.skip(count(shut, "folder")+" in the decisions folder", "can't be opened, so there may be decisions and accounts of sessions that aren't here")
+	}
+	return files
+}
+
 // pluginBook is which project each session was in, as the decisions plugin
 // keeps it.
-func (s Source) pluginBook() map[string]struct{ Project string } {
+func (s Source) pluginBook() (map[string]struct{ Project string }, error) {
 	var f struct {
 		Sessions map[string]struct{ Project string }
 	}
-	if data, err := readFile(filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), maxData); err == nil {
-		_ = loose(data, &f)
+	data, err := readFile(filepath.Join(s.State, "plugin-data", "decisions", "sessions.json"), maxData)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	return f.Sessions
+	if err == nil && loose(data, &f) != nil {
+		err = errors.New("it's damaged")
+	}
+	return f.Sessions, err
 }
 
 // when is an RFC 3339 time, the first of all for one that isn't.
@@ -243,14 +290,27 @@ func when(at string) time.Time {
 func (s Source) session(c *checker, one Session, t *tab, written map[string]string) Session {
 	where := "sessions/, " + strings.TrimSpace(c.text("a session's key", t.r.Key)+" "+one.ID)
 	var a account
+	read := func(path string) (account, bool) {
+		got, ok, err := readAccount(path)
+		if err != nil {
+			c.skip(where+", what it was for", err.Error())
+			one.Unread = true
+		}
+		return got, ok
+	}
 	for _, id := range t.talks {
-		if got, ok := readAccount(written[id]); ok && got.Summary != "" {
+		if written[id] == "" {
+			continue
+		}
+		if got, ok := read(written[id]); ok && got.Summary != "" {
 			a = got
 			break
 		}
 	}
-	if a.Summary == "" && t.r.NoteID != "" && t.r.Repo != "" {
-		if got, ok := readAccount(filepath.Join(t.r.Repo, ".nvim", "fterm", "notes", t.r.NoteID+".claude.json")); ok {
+	// What a conversation that's elsewhere now was for goes with it.
+	one.Moved = t.moved && len(t.talks) == 0
+	if a.Summary == "" && !one.Moved && t.r.NoteID != "" && t.r.Repo != "" {
+		if got, ok := read(filepath.Join(t.r.Repo, ".nvim", "fterm", "notes", t.r.NoteID+".claude.json")); ok {
 			a = got
 			a.Summary = cmp.Or(a.Summary, a.Answer)
 		}
