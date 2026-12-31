@@ -63,7 +63,7 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"passphrase:\ncorrect horse battery\nEnd":   "passphrase:\n[redacted]\nEnd",
 		"credentials: hunter22":                     "credentials: [redacted]",
 		"- **Credentials:** sam hunter22":           "- **Credentials:** [redacted]",
-		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": "[redacted]", "port": 80}`,
+		`{"db_credential": "hunter22", "port": 80}`: `{"db_credential": [redacted], "port": 80}`,
 		"{\"credentials\": {\n  \"user\": \"sam\",\n  \"value\": \"hunter22\"\n},\n\"port\": 80}": "{\"credentials\": [redacted]\n,\n\"port\": 80}",
 		"run --access-key '{hunter22'":   "run --access-key '[redacted]'",
 		`run --access-key "hunter22 and`: `run --access-key "[redacted]`,
@@ -81,11 +81,18 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"db_credential: hunter22, swordfish":                                            "db_credential: [redacted]",
 		"- credentials: |\n    token: [\n      swordfish\n    ]\n    maple\n  port: 80": "- credentials: [redacted]\n  port: 80",
 		`{"password": "{hunter22", "port": 80}`:                                         `{"password": "[redacted]", "port": 80}`,
+		"AUTH=\"{\n  \"user\": \"sam\",\n  \"pass\": \"swordfish\"\n}\"\nEnd":           "AUTH=\"[redacted]\n\"\nEnd",
+		"AUTH='{\n  \"note\": \"sam's\",\n  \"pass\": \"swordfish\"\n}'\nEnd":           "AUTH='[redacted]\n'\nEnd",
+		"passphrase: |-\n    /swordfish maple\n    maple\nEnd":                          "passphrase: [redacted]\nEnd",
+		"credentials: |2\n      swordfish\n  maple\nEnd":                                "credentials: [redacted]\nEnd",
+		`"credentials": hunter22, swordfish`:                                            `"credentials": [redacted]`,
+		"credentials: ```swordfish```\nNext line\nEnd":                                  "credentials: [redacted]\nNext line\nEnd",
+		"credentials: \"sam\nswordfish\"\nEnd":                                          "credentials: [redacted]\nEnd",
 		"AUTH='{swordfish' run":                                                         "AUTH='[redacted]' run",
 		"a:\n  credentials: |\n    sam\n\n    swordfish\n  port: 80":                    "a:\n  credentials: [redacted]\n  port: 80",
 		"private_key: {hunter22":                                                        "private_key: [redacted]",
 		"credentials: 4411, hunter22":                                                   "credentials: [redacted]",
-		`Credentials: "sam" "hunter22"`:                                                 `Credentials: "[redacted]"`,
+		`Credentials: "sam" "hunter22"`:                                                 "Credentials: [redacted]",
 		`credentials: null, "hunter22"`:                                                 "credentials: [redacted]",
 		"secret: [{password: {value: swordfish}}]":                                      "secret: [redacted]",
 		"secret: [password=swordfish]":                                                  "secret: [redacted]",
@@ -150,8 +157,10 @@ func TestWithoutSecretsCountsLinesPastSecretsAndKeys(t *testing.T) {
 
 func TestWithoutSecretsTakesAllLinesOfOneInQuotes(t *testing.T) {
 	key := "-----BEGIN PRIVATE" + " KEY-----\nswordfish\nmaple\n-----END PRIVATE" + " KEY-----"
-	for _, text := range []string{"private_key: \"swordfish\nmaple\"\nEnd", "private_key: \"" + key + "\"\nEnd", "private_key: new one " + key + "\nEnd"} {
-		if got, _ := WithoutSecrets(text); strings.Contains(got, "swordfish") || strings.Contains(got, "maple") || !strings.HasSuffix(got, "\nEnd") {
+	for _, text := range []string{"private_key: \"swordfish\nmaple\"\nEnd", "private_key: \"" + key + "\"\nEnd", "private_key: new one " + key + "\nEnd",
+		"credentials: |\n    " + strings.ReplaceAll(key, "\n", "\n    ") + "\n    swordfish\nEnd",
+		"-----BEGIN PRIVATE" + " KEY-----\ntoken: [\n12\n]\nEnd"} {
+		if got, _ := WithoutSecrets(text); strings.Contains(got, "swordfish") || strings.Contains(got, "maple") || strings.Contains(got, "\x00") || !strings.HasSuffix(got, "\nEnd") {
 			t.Errorf("%q became %q", text, got)
 		}
 	}

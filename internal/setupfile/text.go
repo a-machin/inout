@@ -24,8 +24,10 @@ var (
 	placeholder = regexp.MustCompile(`^["']?(?:<[^>]*|` + somewhere + `)["']?[.,;)]?$`)
 	saysNone    = onUse(`\[redacted\]|` + somewhere)
 	// noneFirst is a value that's none, or gone already, with more after it.
-	noneFirst = onUse(`(?i)^(?:\[redacted\]\s*(?:[,}\]]|$)|(?:\{\s*\}|\[\s*\]|""|''|null|true|false)(?:[\s,}\]]|$))`)
-	numberIn  = onUse(`^-?[0-9.]+\s*[,}]`)
+	noneFirst = onUse(`(?i)^(?:\[redacted\]|\{\s*\}|\[\s*\]|""|''|null|true|false)(?:[\s,}\]]|$)`)
+	// keyStart is where a private key starts. Redact knows where one ends.
+	keyStart = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY`)
+	numberIn = onUse(`^-?[0-9.]+\s*[,}]`)
 )
 
 // named is what's said to be a passphrase or credentials: the name, then where that
@@ -44,7 +46,7 @@ var yamlBlock = onUse(`^[|>][+-]?[0-9]?[+-]?[ \t]*(?:#.*)?$`)
 // looks like a password, key or token, and the lines of text that had one. It's
 // record.Redact with what else inout config save goes by, and it can miss one.
 func WithoutSecrets(text string) (safe string, lines []int) {
-	safe = withoutHeld(text)
+	safe = withoutNamed(withoutHeld(text))
 	was, before := strings.Split(text, "\n"), strings.Split(safe, "\n") // the same number of lines
 	var out []string
 	// Redact leaves one line for a private key of several, and otherwise as many as
@@ -55,7 +57,7 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 		for to < len(before) && !strings.Contains(before[to], "-----BEGIN") {
 			to++
 		}
-		now := strings.Split(withoutNamed(record.Redact(strings.Join(before[from:to], "\n"))), "\n")
+		now := strings.Split(record.Redact(strings.Join(before[from:to], "\n")), "\n")
 		fewer := max(to-from-len(now), 0)
 		for i, line := range now {
 			at := from + i
@@ -68,6 +70,9 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 			before := was[at]
 			if rest, ok := strings.CutPrefix(line, goneLine); ok {
 				line, before = rest, rest
+			}
+			if !strings.Contains(was[at], goneLine) { // Redact can join one to the line above
+				line = strings.ReplaceAll(line, goneLine, "")
 			}
 			// The last word is with what saving a setup goes by. {} is none to it.
 			if secretArg(strings.ReplaceAll(line, takenOut, "{}")) && secretArg(saysNone().ReplaceAllString(line, "{}")) {
@@ -116,7 +121,10 @@ func withoutHeld(text string) string {
 		var n int
 		closed := quote != ""
 		if closed {
-			n = quoteEnd(text[at:], quote[0])
+			var ok bool
+			if n, ok = h.closed(at); !ok || !strings.HasPrefix(text[at+n:], quote) {
+				n = quoteEnd(text[at:], quote[0])
+			}
 		} else {
 			n, closed = h.held(at)
 		}
@@ -202,6 +210,18 @@ type holder struct {
 // isn't JSON goes to the bracket that closes it, and one that never closes to the
 // next empty line.
 func (h *holder) held(at int) (n int, closed bool) {
+	if n, ok := h.closed(at); ok {
+		return n, true
+	}
+	text := h.text[at:]
+	if n := emptyLine().FindStringIndex(text); n != nil {
+		return n[0], false
+	}
+	return len(strings.TrimRight(text, "\r\n")), false
+}
+
+// closed is held for one that is, and false for one that never closes.
+func (h *holder) closed(at int) (n int, ok bool) {
 	text := h.text[at:]
 	if h.failed <= 4*len(h.text) {
 		dec := json.NewDecoder(strings.NewReader(text))
@@ -231,13 +251,8 @@ func (h *holder) held(at int) (n int, closed bool) {
 			}
 		}
 	}
-	if end, ok := h.closes[at]; ok {
-		return end + 1 - at, true
-	}
-	if n := emptyLine().FindStringIndex(text); n != nil {
-		return n[0], false
-	}
-	return len(strings.TrimRight(text, "\r\n")), false
+	end, ok := h.closes[at]
+	return end + 1 - at, ok
 }
 
 // emptyLine is one, however lines end, or one with only spaces.
@@ -251,8 +266,7 @@ func gone(text string) string {
 }
 
 // withoutNamed takes out what named finds, with goneLine for each line of it past
-// the first. text has been through record.Redact, which knows where more kinds of
-// value end.
+// the first. It's before record.Redact, which writes over what shows where one ends.
 func withoutNamed(text string) string {
 	var b strings.Builder
 	end, look := 0, 0
@@ -281,31 +295,41 @@ func withoutNamed(text string) string {
 		// Only JSON, with its name in quotes, says where a value ends. In words it's
 		// all of the line.
 		json := text[start+m[2]] == '"'
-		if !json || text[from] != '"' || to == from+1 {
+		whole := json && text[from] == '"' && to > from+1
+		if !whole {
 			if to = line; from > line {
 				to = stop
 			}
 			to -= len(text[from:to]) - len(strings.TrimSuffix(text[from:to], "\r"))
 		}
 		value := text[from:to]
-		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{") && !strings.HasPrefix(value, takenOut)) {
+		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{")) {
 			to = from + max(1, n[1]-1)
 			value = ""
 		} else if n := numberIn().FindStringIndex(value); n != nil && json {
 			value = value[:n[1]-1]
 			to = from + len(value)
-		}
-		if !json {
+		} else if key := keyStart().FindStringIndex(value); key != nil && !whole && !strings.Contains(value[key[1]:], "-----END") {
+			value = strings.TrimRight(value[:key[0]], " \t")
+			to = from + key[0]
+			if strings.Trim(value, "\"'`") == "" {
+				value = ""
+			}
+		} else if !whole {
 			n := 0
-			if strings.HasPrefix(value, "```") {
+			if strings.HasPrefix(value, "```") && !strings.Contains(value[3:], "```") {
 				n = fenced(text[to:])
 			} else if yamlBlock().MatchString(value) {
 				name := text[1+strings.LastIndexByte(text[:start+m[2]], '\n'):]
-				n = furtherIn(text[to:], len(name)-len(strings.TrimLeft(name, " \t")))
+				n = furtherIn(text[to:], len(name)-len(strings.TrimLeft(name, " \t")), strings.ContainsAny(value, "123456789"))
+			} else if value[0] == '"' || value[0] == '\'' {
+				n = quotedOn(text[from:], len(value), !json)
 			}
 			if n > 0 {
+				value = text[from : to+n]
 				to += n
-				value = text[from:to]
+			} else if yamlBlock().MatchString(value) {
+				value = ""
 			}
 		}
 		if noSecret(value) {
@@ -330,10 +354,36 @@ func fenced(text string) int {
 	return at + 1 + lineEnd(text[at+1:])
 }
 
+// quotedOn is how much further than the first n bytes of text, which starts with a
+// quote, that quote closes: 0 when it's in those, or doesn't before an empty line.
+// In words it's to the end of the line it closes on.
+func quotedOn(text string, n int, words bool) int {
+	near := text[1:min(len(text), 4000)]
+	if empty := strings.Index(near, "\n\n"); empty >= 0 {
+		near = near[:empty]
+	}
+	if near == "" {
+		return 0
+	}
+	at := quoteEnd(near, text[0])
+	if at >= len(near) || near[at] != text[0] || at+1 < n {
+		return 0
+	}
+	end := at + 2
+	if words {
+		end += lineEnd(text[end:])
+	}
+	return end - n
+}
+
 // furtherIn is how much of text, from the end of a line, is the lines of a block:
-// the first starts more than in spaces along, and the others no less than it.
-func furtherIn(text string, in int) int {
+// the first starts more than in spaces along, and the others no less than it. When
+// the block says how far in it is, any more than in will do.
+func furtherIn(text string, in int, says bool) int {
 	end, first := 0, -1
+	if says {
+		first = in + 1
+	}
 	for at := lineEnd(text); at < len(text); {
 		next := at + 1 + lineEnd(text[at+1:])
 		line := text[at+1 : next]
