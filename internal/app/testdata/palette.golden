@@ -18,11 +18,11 @@
 │         │ Try a job several ways                                                                           │         │
 │         │ Back from what needs you                                                                    ^b G │         │
 │         │ Decisions this session waits on                                                             ^b i │         │
+│         │ How much this session decides                                                                    │         │
 │         │ Animation on or off                                                                              │         │
 │         │ Toggle light and dark                                                                            │         │
 │         │ Wide or narrow projects list                                                                     │         │
 │         │ Group sessions by stage                                                                          │         │
-│         │ Switch project                                                                              ^b o │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
