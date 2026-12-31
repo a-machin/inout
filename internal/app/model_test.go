@@ -163,6 +163,7 @@ type harness struct {
 	// keep is how many history lines it holds before more drop (0: no limit).
 	dropped, keep int
 	opens         protocol.Message // what waitOpen has a plugin open
+	typing        bool             // the test types: a box's answer waits, as it does for a user
 }
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {
@@ -262,6 +263,9 @@ func (h *harness) press(names ...string) tea.Cmd {
 	for _, n := range names {
 		h.m.entered, h.m.pressed = lastEnter{}, lastPress{}
 		cmd = h.update(key(n))
+		if a := h.m.answering; a.key != "" && !h.typing { // and leaves it at that
+			cmd = h.update(answerOverMsg{a.seq})
+		}
 	}
 	return cmd
 }

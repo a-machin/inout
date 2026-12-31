@@ -391,6 +391,8 @@ type Model struct {
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
 	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
+	answering     heldAnswer          // the answer a box has been given, until it's sure it's no word (answerheld.go)
+	clicking      bool                // what's pressed is a click's, so it starts no word
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -786,9 +788,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab:
-			// A pop-up waits for a key: the paste goes nowhere.
+			m.notForBox() // a pop-up waits for a key: the paste goes nowhere
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			m.askTyped() // only an answer takes it away, and a paste isn't one
+			m.notForBox() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -995,6 +997,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case pauseOverMsg:
 		m.pauseTicking = false // drawing again is all it's for
+	case answerOverMsg:
+		return m.answerOver(msg.seq)
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:

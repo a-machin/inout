@@ -190,8 +190,8 @@ const pauseToAnswer = "pause typing to answer"
 
 // askKey is a key while a command's question shows. Nobody pressed anything
 // for it to open, so it's only an answer once Ash has left the keys alone for
-// typingPause: the y of a word he's typing isn't a yes. What's typed until then
-// is dropped, as it may have been meant for either.
+// typingPause: the y of a word he's typing isn't a yes, nor is one that starts a word
+// (answerWith). What's typed until then is dropped, as it may have been meant for either.
 func (m *Model) askKey(k string) tea.Cmd {
 	if m.askPausing() {
 		m.askTyped()
@@ -199,7 +199,10 @@ func (m *Model) askKey(k string) tea.Cmd {
 	}
 	switch c := m.confirm; {
 	case k == "y", k == "n", k == "m" && c.main != nil, k == "g" && c.goes != "":
-		return m.answerAsk(k)
+		if (k == "y" || k == "m") && m.askCut() {
+			return nil
+		}
+		return m.answerWith(k, func() tea.Cmd { return m.answerAsk(k) })
 	case k == "esc":
 		return m.answerAsk("n")
 	case k == "v":
