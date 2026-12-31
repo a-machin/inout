@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,15 @@ func TestTourIsAskedForOnLowToo(t *testing.T) {
 	if err := srv.tourWouldFail(id); err != errHeldDraft {
 		t.Errorf("with something typed there: %v", err)
 	}
+	w := splitsWindow(t, srv)
+	w.tour(protocol.Message{Type: protocol.TypeTour, ID: "can", Tab: id, Name: protocol.TourCan})
+	w.mu.Lock()
+	if !slices.ContainsFunc(w.queue, func(m protocol.Message) bool {
+		return m.ID == "can" && strings.HasPrefix(m.Text, "It can't be asked for a tour now: it ")
+	}) {
+		t.Errorf("the window isn't told why: %+v", w.queue)
+	}
+	w.mu.Unlock()
 	ts.update(id, func(r *store.TabRecord) bool { r.Draft = false; return true })
 	must(t, srv.askTour(id))
 	eventually(t, 5*time.Second, "it to be typed", func() bool { return strings.Contains(screenOf(ts, id), "The user would like a tour") })
