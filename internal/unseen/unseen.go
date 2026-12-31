@@ -72,27 +72,35 @@ func Through(s, gone string, take func(string) string) string {
 	case asIs == s:
 		return out
 	}
-	// Both found some, and not always the same. A word that was changed in s as it is,
-	// and one that was changed here into something else, goes whole.
-	left, had := map[string]bool{}, map[string]bool{}
-	for _, w := range word.FindAllString(Seen(asIs), -1) {
-		left[w] = true
+	was := Seen(asIs)
+	if was == out {
+		return out
 	}
-	for _, w := range word.FindAllString(seen, -1) {
-		had[w] = true
-	}
-	return word.ReplaceAllStringFunc(out, func(w string) string {
-		if !left[w] && (had[w] || strings.Contains(w, gone)) {
-			return gone
+	// Both found some, and not the same. take only ever joins lines, so with as many as
+	// there were each is where it was, and is settled alone. With fewer there's no
+	// telling which is which, and all go.
+	lines, left, had := strings.Split(out, "\n"), strings.Split(was, "\n"), strings.Split(seen, "\n")
+	known, raw := len(lines) == len(had) && len(left) == len(had), strings.Split(s, "\n")
+	for i, l := range lines {
+		switch {
+		case known && (left[i] == l || left[i] == had[i]): // only what's in l went
+		case known && l == had[i] && noCode(raw[i]): // a code that lost its start shows its words
+			lines[i] = left[i]
+		case strings.TrimSpace(l) != "":
+			lines[i] = strings.Replace(l, strings.TrimSpace(l), gone, 1)
 		}
-		return w
-	})
+	}
+	return strings.Join(lines, "\n")
 }
 
-var word = regexp.MustCompile(`\S+`)
+func noCode(s string) bool {
+	out, _ := Codes(s)
+	return out == s
+}
 
 // Seen is Out a line at a time, so a terminal code with no end takes only the rest of
-// its line with it, and a line's end stays as it's written.
+// its line with it, and a line's end stays as it's written. It has as many lines as s:
+// an unusual line break is a space in it.
 func Seen(s string) string {
 	if allSeen(s) {
 		return s
@@ -103,7 +111,7 @@ func Seen(s string) string {
 		if allSeen(l) {
 			continue
 		}
-		if l = Out(l); back {
+		if l = strings.ReplaceAll(Out(l), "\n", " "); back {
 			l += "\r"
 		}
 		lines[i] = l

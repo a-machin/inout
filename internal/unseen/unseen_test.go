@@ -309,17 +309,25 @@ func TestThroughTakesWhatIsHidden(t *testing.T) {
 		return regexp.MustCompile(`maple\d+|\bzebra\b|tin\x{2003}a`).ReplaceAllString(s, "[gone]")
 	}
 	for in, want := range map[string]string{
-		"a maple77 b":                      "a [gone] b",
-		"a ma\u200cple77 b":                "a [gone] b",
-		"a ma\x1b[1mple77 b":               "a [gone] b",
-		"a mapl\u200be7\u200b7 b":          "a [gone] b",
-		"no secret\u200b here":             "no secret\u200b here",
-		"\u00e9 maple77":                   "\u00e9 [gone]",
-		"x\u200bzebra=maple77":             "[gone]",
-		"Data tin\u2003a ma\u200cple7 a":   "Data [gone] a [gone] a",
-		"maple77\n\x1b]0;build\nand on":    "[gone]\n\nand on",
-		"ma\u200cple77\r\nand on":          "[gone]\r\nand on",
-		"zebra\u200bs and ma\u200cple77 b": "[gone] and [gone] b",
+		"a maple77 b":                    "a [gone] b",
+		"a ma\u200cple77 b":              "a [gone] b",
+		"a ma\x1b[1mple77 b":             "a [gone] b",
+		"a mapl\u200be7\u200b7 b":        "a [gone] b",
+		"no secret\u200b here":           "no secret\u200b here",
+		"\u00e9 maple77":                 "\u00e9 [gone]",
+		"x\u200bzebra=maple77":           "[gone]",
+		"Data tin\u2003a ma\u200cple7 a": "[gone]",
+		// Hidden only as it's written, and the same words are further on.
+		"tin\u2003a\nma\u200cple7\nis a\nthe tin\n": "[gone]\n[gone]\nis a\nthe tin\n",
+		// Both hide it, and its words are further on.
+		"\u200bnotes\ntin\u2003a maple77\nis a\n": "notes\n[gone]\nis a\n",
+		// Each hides another copy of one.
+		"x\u200bzebra\nma\u200cple7 xzebra\n":      "x[gone]\n[gone] xzebra\n",
+		"  zebra\u200bs ma\u200cple7 b\r\nthe end": "  [gone]\r\nthe end",
+		"a\u2028b ma\u200cple7\nc":                 "a b [gone]\nc",
+		"maple77\n\x1b]0;build\nand on":            "[gone]\n\nand on",
+		"ma\u200cple77\r\nand on":                  "[gone]\r\nand on",
+		"zebra\u200bs and ma\u200cple77 b":         "[gone]",
 	} {
 		if got := Through(in, "[gone]", take); got != want {
 			t.Errorf("%+q left %+q, want %+q", in, got, want)
