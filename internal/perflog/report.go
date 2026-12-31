@@ -3,6 +3,7 @@ package perflog
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -55,6 +56,10 @@ type Report struct {
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	Episodes []Episode `json:"episodes"`
+	// Nothing is the clicks and scrolls, and runs of them, that the program
+	// showed nothing new for, with nothing of InOut's slow at the time. A
+	// program ignores many of them, so they aren't waits.
+	Nothing []Moment `json:"nothing"`
 	// Kept says the log was being kept at all, by a window and by a server.
 	Window bool `json:"window"`
 	Server bool `json:"server"`
@@ -88,7 +93,7 @@ const Around = time.Minute
 // NewReport is what list, from Load, says about from to to. Give it Around
 // more at each end.
 func NewReport(list []Entry, from, to time.Time) Report {
-	r := Report{From: from, To: to, Calm: map[string]Times{}, Swapping: map[string]Times{}, Sent: map[string]map[string]Count{}}
+	r := Report{From: from, To: to, Nothing: []Moment{}, Calm: map[string]Times{}, Swapping: map[string]Times{}, Sent: map[string]map[string]Count{}}
 	// The hours' lines have every minute in them, so a minute's own line only
 	// counts until its hour's is written.
 	type process struct {
@@ -157,12 +162,39 @@ func NewReport(list []Entry, from, to time.Time) Report {
 			into[what] = sum
 		}
 	}
+	all := newAround(slow, minutes)
 	for _, e := range slow {
 		if e.At.Before(from) || e.began().After(to) {
 			continue // only to explain the rest
 		}
 		m := Moment{Entry: e}
-		m.Cause, m.Why = around{slow, minutes}.causeOf(e)
+		if e.What == Nothing.String() {
+			if all.ignored(e) {
+				m.Cause, m.Why = Program, "the program showed nothing new for "+length(e.Answer)
+				r.Nothing = append(r.Nothing, m)
+				continue
+			}
+			// Something of InOut's was slow, so it's a wait like any other.
+			m.What, m.Name = e.Name, ""
+			// Its minute may not have been swapping, though the computer was
+			// just then, or the other way about.
+			figures := []map[string]Times{r.Calm, r.Swapping}
+			if e.Mac != nil && (e.Mac.In+e.Mac.Out)*1e6 >= Swapping {
+				slices.Reverse(figures)
+			}
+			for _, f := range figures {
+				apart, waits := f[e.What], f[m.What]
+				if apart.moveTo(&waits, e.Ms) {
+					f[e.What], f[m.What] = apart, waits
+					break
+				}
+			}
+			e = m.Entry
+		}
+		m.Cause, m.Why = all.causeOf(e)
+		if e.cutShort() {
+			m.Why += ". It was cut short by the next input, so it may have taken longer"
+		}
 		if n := len(r.Episodes); n > 0 && e.began().Sub(r.Episodes[n-1].To) < apart {
 			last := &r.Episodes[n-1]
 			last.Moments, last.To = append(last.Moments, m), e.At
@@ -187,6 +219,22 @@ func (m *Mac) trouble() float64 {
 // around is what else there is to go by when a slow moment is explained.
 type around struct {
 	slow, minutes []Entry
+	// server is what was slow in InOut's server but for what a terminal held
+	// up, which held up nothing else.
+	server []Entry
+}
+
+func newAround(slow, minutes []Entry) around {
+	l := around{slow: slow, minutes: minutes}
+	for _, s := range slow {
+		if s.From != Server {
+			continue
+		}
+		if _, _, ok := l.stuck(s); !ok {
+			l.server = append(l.server, s)
+		}
+	}
+	return l
 }
 
 // causeOf is what e is put down to, and why.
@@ -198,13 +246,20 @@ func (l around) causeOf(e Entry) (Cause, string) {
 	if feltBy(e.What) {
 		part, longest = e.longest()
 	}
+	if part != "write" && !e.working() {
+		if cause, why, ok := l.stuck(e); ok {
+			return cause, why
+		}
+	}
 	switch {
+	case e.What == Write.String():
+		return e.other(Terminal, "the terminal wasn't reading what InOut drew for "+length(e.Ms))
 	case part == "answer":
 		return l.unanswered(e, longest)
 	case part == "write" && !e.working():
 		return e.other(Terminal, fmt.Sprintf("the terminal took %s to take the drawing", length(longest)))
 	case e.What == Waited.String():
-		if by, ok := overlapping(e.began(), e.At, l.slow, Window, Update, Draw, Busy); ok {
+		if by, ok := overlapping(e.began(), e.At, l.window(e.PID), Update, Draw, Busy); ok {
 			return waitedFor(by)
 		}
 	}
@@ -240,23 +295,104 @@ func (e Entry) opening() (Cause, string) {
 	return e.other(TheServer, fmt.Sprintf("it was waiting for InOut's server, and the loading screen said %q for %s", s.Name, length(s.Ms)))
 }
 
+// cutShort reports whether the next input came before e was on screen.
+func (e Entry) cutShort() bool { return e.CutShort || e.Unanswered && e.What != Opened.String() }
+
+// stuck is what e is put down to if a terminal wasn't reading for at least
+// half of it. A window can't draw or take anything more until its terminal
+// has read what it was given, and what the server has for it can't be sent.
+func (l around) stuck(e Entry) (Cause, string, bool) {
+	server := e.From == Server && (e.What == Send.String() || e.What == Screen.String())
+	if !server && !feltBy(e.What) && e.What != Waited.String() {
+		return "", "", false
+	}
+	from, to := e.began(), e.At
+	by := map[int]time.Duration{} // by window, as each has a terminal of its own
+	var most time.Duration
+	for _, s := range l.slow {
+		if s.What == Write.String() && (server || s.PID == e.PID) {
+			by[s.PID] += both(from, to, s)
+			most = max(most, by[s.PID])
+		}
+	}
+	if most == 0 || most < to.Sub(from)/2 {
+		return "", "", false
+	}
+	if server {
+		cause, why := e.other(Terminal, "a window's terminal wasn't reading for "+length(millis(most))+" of it, so the window took nothing from InOut's server")
+		return cause, why, true
+	}
+	if w, ok := overlapping(from, to, l.window(e.PID), Update, Draw, Busy); ok && both(from, to, w) > most {
+		return "", "", false
+	}
+	cause, why := e.other(Terminal, "the terminal wasn't reading what InOut drew for "+length(millis(most))+" of it")
+	return cause, why, true
+}
+
+// ignored reports whether e, that a program showed nothing new for, has
+// nothing else to be put down to: the program most likely ignored it.
+func (l around) ignored(e Entry) bool {
+	part, ms := e.longest()
+	if part != "answer" {
+		return false
+	}
+	e.What = e.Name
+	if _, _, ok := l.stuck(e); ok {
+		return false
+	}
+	_, _, held := l.held(e, ms)
+	return !held
+}
+
 // unanswered is what e, which waited ms for the tab to show anything new, is
-// put down to: the server, the window being too busy to take the answer, or
-// the program.
+// put down to. The program is only what's left when nothing of InOut's that
+// the log knows of was slow, and the program that holds the tab isn't in it.
 func (l around) unanswered(e Entry, ms float64) (Cause, string) {
+	if cause, why, ok := l.held(e, ms); ok {
+		return cause, why
+	}
+	if e.What == Switch.String() {
+		return Unknown, fmt.Sprintf("the tab's screen was %s coming, though the log has nothing slow from InOut's server", length(ms))
+	}
+	program := cmp.Or(map[string]string{"claude": "Claude", "codex": "Codex", "shell": "the shell in the tab, or what it runs,"}[e.Tab], "the program in the tab")
+	says := fmt.Sprintf("there was no answer from %s for %s", program, length(ms))
+	if e.More > 0 {
+		says = fmt.Sprintf("there was nothing new from %s for %s while %d more came, which some do on purpose", program, length(ms), e.More)
+	}
+	cause, why := e.other(Program, says+", and nothing slow in InOut's server or window")
+	if cause == Program {
+		why += ", so perhaps the program or the program that holds the tab"
+	}
+	return cause, why
+}
+
+// held is what of InOut's was slow while e waited ms for the tab to show
+// anything new, if anything was: the server, or the window being too busy to
+// take the answer.
+func (l around) held(e Entry, ms float64) (Cause, string, bool) {
 	from := e.began().Add(time.Duration(e.Handle * float64(time.Millisecond)))
 	to := from.Add(time.Duration(ms * float64(time.Millisecond)))
-	s, server := overlapping(from, to, l.slow, Server, Message, Event, Typed, Screen, List, Send, Lock)
-	w, window := overlapping(from, to, l.slow, Window, Update, Draw, Busy)
+	s, server := overlapping(from, to, slices.Values(l.server), Message, Event, Typed, Screen, List, Send, Lock)
+	w, window := overlapping(from, to, l.window(e.PID), Update, Draw, Busy)
 	switch {
 	case server && (!window || s.Ms >= w.Ms):
 		cause, why := waitedFor(s)
 		if cause == Memory || cause == MacBusy {
-			return cause, "InOut's server was slow (" + s.describe() + "), as " + why
+			return cause, "InOut's server was slow (" + s.describe() + "), as " + why, true
 		}
-		return TheServer, "InOut's server was slow: " + s.describe()
+		return TheServer, "InOut's server was slow: " + s.describe(), true
 	case window:
-		return waitedFor(w)
+		cause, why := waitedFor(w)
+		return cause, why, true
+	}
+	// One that was kept from running does nothing slowly, but its log's timer
+	// goes off late. That only runs every 2 s, so it misses many a short stop,
+	// and how late it was is the least the stop can have been.
+	for _, s := range l.server {
+		if d := both(from, to, s); s.What == Late.String() && d > 0 && d >= to.Sub(from)/4 {
+			cause, why := s.other(TheServer, "InOut's server was kept from running for at least "+length(millis(d))+" of it")
+			return cause, why, true
+		}
 	}
 	// A quiet server writes nothing until its hour is over, so nothing from it
 	// is a good sign. Only the first few of a sort are written in a minute, so its figures
@@ -266,18 +402,35 @@ func (l around) unanswered(e Entry, ms float64) (Cause, string) {
 			continue
 		}
 		for _, k := range []What{Message, Event, Typed, Screen, List, Send, Lock} {
-			if t := m.Times[k.String()]; t.Max >= ms/2 && t.Max >= millis(k.Slow()) {
-				return TheServer, fmt.Sprintf("InOut's server was slow in that minute: %s took up to %s", inServer[k], length(t.Max))
+			if t := m.Times[k.String()]; t.Max >= ms/2 && t.Max >= millis(k.Slow()) && !l.heldUp(k, m, t.Max) {
+				return TheServer, fmt.Sprintf("InOut's server was slow in that minute: %s took up to %s", inServer[k], length(t.Max)), true
 			}
 		}
 	}
-	switch {
-	case e.What == Switch.String():
-		return Unknown, fmt.Sprintf("the tab's screen was %s coming, though the log has nothing slow from InOut's server", length(ms))
-	case e.More > 0:
-		return e.other(Program, fmt.Sprintf("the program in the tab showed nothing new for %s while %d more came, which some do on purpose, and the log has nothing slow from InOut's server", length(ms), e.More))
+	return "", "", false
+}
+
+// heldUp reports whether the longest k in the server's minute m, of ms, was
+// one that a terminal that wasn't reading held up.
+func (l around) heldUp(k What, m Entry, ms float64) bool {
+	return slices.ContainsFunc(l.slow, func(s Entry) bool {
+		if s.From != Server || s.PID != m.PID || s.What != k.String() || s.Ms < ms-1 || s.At.Before(m.began()) || s.At.After(m.At) {
+			return false
+		}
+		_, _, ok := l.stuck(s)
+		return ok
+	})
+}
+
+// window is what was slow in the window that is process pid.
+func (l around) window(pid int) iter.Seq[Entry] {
+	return func(yield func(Entry) bool) {
+		for _, s := range l.slow {
+			if s.From == Window && s.PID == pid && !yield(s) {
+				return
+			}
+		}
 	}
-	return e.other(Program, fmt.Sprintf("the program in the tab took %s to answer, and the log has nothing slow from InOut's server", length(ms)))
 }
 
 // inServer is what the server does, in words.
@@ -288,26 +441,31 @@ var inServer = map[What]string{
 
 func millis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
-// overlapping is the one of slow, from who and of one of these sorts, that
-// went on for most of the time between from and to: at least half.
-func overlapping(from, to time.Time, slow []Entry, who string, sorts ...What) (best Entry, ok bool) {
+// overlapping is the one of slow, of one of these sorts, that went on for
+// most of the time between from and to: at least half.
+func overlapping(from, to time.Time, slow iter.Seq[Entry], sorts ...What) (best Entry, ok bool) {
 	most := to.Sub(from) / 2
-	for _, s := range slow {
-		if s.From != who || !slices.ContainsFunc(sorts, func(w What) bool { return w.String() == s.What }) {
+	for s := range slow {
+		if !slices.ContainsFunc(sorts, func(w What) bool { return w.String() == s.What }) {
 			continue
 		}
-		a, b := s.began(), s.At
-		if a.Before(from) {
-			a = from
-		}
-		if b.After(to) {
-			b = to
-		}
-		if both := b.Sub(a); both > 0 && both >= most {
-			best, ok, most = s, true, both
+		if d := both(from, to, s); d > 0 && d >= most {
+			best, ok, most = s, true, d
 		}
 	}
 	return best, ok
+}
+
+// both is how much of the time between from and to s went on for.
+func both(from, to time.Time, s Entry) time.Duration {
+	a, b := s.began(), s.At
+	if a.Before(from) {
+		a = from
+	}
+	if b.After(to) {
+		b = to
+	}
+	return max(b.Sub(a), 0)
 }
 
 // other is cause and why, for a wait on something outside this process,
@@ -381,7 +539,7 @@ func (e Entry) longest() (string, float64) {
 		return cmp.Compare(a.ms, b.ms)
 	})
 	// One given up on has the time since its last part in none of them.
-	if rest := e.Ms - e.Handle - e.Answer - e.Hold - e.Draw - e.Write; e.Unanswered && rest > most.ms {
+	if rest := e.Ms - e.Handle - e.Answer - e.Hold - e.Draw - e.Write; (e.CutShort || e.Unanswered) && rest > most.ms {
 		return "answer", rest
 	}
 	return most.name, most.ms
@@ -390,7 +548,7 @@ func (e Entry) longest() (string, float64) {
 // describe is what e was, for someone who knows InOut's parts.
 func (e Entry) describe() string {
 	says := map[string]string{
-		"update": "handling " + e.Name, "draw": "drawing", "busy": "one thing after another", "waited": "a " + e.Name + " message waiting for the window",
+		"update": "handling " + e.Name, "draw": "drawing", "write": "the terminal taking a drawing", "busy": "one thing after another", "waited": "a " + e.Name + " message waiting for the window",
 		"message": "a window's " + e.Name + " message", "call": "the call " + e.Name, "event": "a tab's " + e.Name + " event",
 		"typed": "a " + e.Name + " on its way to the tab", "screen": "a tab's screen", "list": "the tab list", "send": "sending a " + e.Name + " message",
 		"open": "opening, most of it " + e.Name, "lock": e.Name + " held a lock", "command": "running " + e.Name, "late": "its own timer",
@@ -418,19 +576,70 @@ var feltAs = map[string][2]string{
 	"paste": {"a paste", "pastes"}, "several": {"typing or scrolling", "typing or scrolling"}, "switch": {"a tab switch", "tab switches"},
 }
 
+// stallLeast is how long the terminal has to take nothing for it to be felt by
+// itself.
+const stallLeast = 250
+
+// stalled reports whether m is everything standing still: the terminal
+// reading nothing, or InOut's server not running. A key pressed meanwhile may
+// leave no slow key, so these are told by themselves.
+func (m Moment) stalled() bool {
+	return m.What == Write.String() && m.Ms >= stallLeast || m.What == Late.String() && m.From == Server
+}
+
+// names reports whether m's Why tells of stall, as m went on for most of it.
+func (m Moment) names(stall Moment) bool {
+	says := "the terminal "
+	if stall.What == Late.String() {
+		says = "server was kept from running for "
+	}
+	return strings.Contains(m.Why, says) && both(stall.began(), stall.At, m.Entry) >= stall.At.Sub(stall.began())/2
+}
+
 // tell works out what e is put down to and says it. What Ash felt counts
-// before anything that went on behind it.
+// before anything that went on behind it, and a stall is never left out.
 func (e *Episode) tell() {
-	told := slices.DeleteFunc(slices.Clone(e.Moments), func(m Moment) bool { return !feltBy(m.What) })
-	felt := len(told) > 0
-	if !felt {
+	var felt, stalls []Moment
+	longest := map[string]Moment{} // stall, by its sort
+	for _, m := range e.Moments {
+		switch {
+		case feltBy(m.What):
+			felt = append(felt, m)
+		case m.stalled():
+			stalls = append(stalls, m)
+			if m.Ms > longest[m.What].Ms {
+				longest[m.What] = m
+			}
+		}
+	}
+	told := felt
+	if len(felt) == 0 {
 		told = e.Moments
 	}
+	shown := e.say(told, len(felt) > 0, false)
+	for _, stall := range longest {
+		if !slices.ContainsFunc(shown, func(m Moment) bool { return m.names(stall) }) {
+			if len(felt) > 0 {
+				told = append(felt, stalls...)
+			}
+			e.say(told, len(felt) > 0, true)
+			return
+		}
+	}
+}
+
+// say puts e in words from told, and gives back those whose why is in them.
+// felt is that told has something Ash felt, and stalls that its stalls are to
+// be told by themselves.
+func (e *Episode) say(told []Moment, felt, stalls bool) (shown []Moment) {
 	by := map[Cause]float64{}
 	worst := map[string]Moment{}
 	count := map[string]int{}
 	for _, m := range told {
 		by[m.Cause] += m.Ms
+		if !feltBy(m.What) && !(stalls && m.stalled()) {
+			continue
+		}
 		count[m.What]++
 		if m.Ms > worst[m.What].Ms {
 			worst[m.What] = m
@@ -440,39 +649,78 @@ func (e *Episode) tell() {
 	e.Cause = causes[0]
 	var what []string
 	for _, k := range slices.SortedFunc(maps.Keys(worst), func(a, b string) int { return cmp.Compare(worst[b].Ms, worst[a].Ms) }) {
-		switch as, ok := feltAs[k]; {
-		case k == Opened.String():
-			what = append(what, worst[k].openingTook(count[k]))
-		case !ok:
-		case count[k] == 1:
-			what = append(what, as[0]+" took "+length(worst[k].Ms))
-		default:
-			what = append(what, as[1]+" took up to "+length(worst[k].Ms))
-		}
+		what = append(what, worst[k].took(count[k]))
 	}
 	says := strings.Join(what, ", ")
-	if !felt {
+	switch {
+	case felt:
+	case says != "":
+		says = "no slow key or click was noted, but " + says
+	case e.Cause == Terminal:
+		says = "no slow key or click was noted, but InOut was kept from drawing"
+	default:
 		says = "no slow key or click was noted, but InOut was slow behind the scenes"
 	}
-	says += ". " + upper(whyOf(told, e.Cause)) + "."
+	worstOf := longestOf(told, e.Cause)
+	shown = append(shown, worstOf)
+	says += ". " + upper(worstOf.Why) + "."
 	for _, c := range causes[1:] {
 		if by[c] >= by[e.Cause]/3 {
-			says += " Also " + whyOf(told, c) + "."
+			also := longestOf(told, c)
+			shown = append(shown, also)
+			says += " Also " + also.Why + "."
 			break
 		}
 	}
 	e.Says = upper(says)
+	return shown
 }
 
-// whyOf is why, of the longest of list that is put down to c.
-func whyOf(list []Moment, c Cause) string {
-	var worst Moment
+// took is how long m, the longest of n of its sort, took, in words.
+func (m Moment) took(n int) string {
+	upTo := ""
+	if n > 1 {
+		upTo = "up to "
+	}
+	switch m.What {
+	case Opened.String():
+		return m.openingTook(n)
+	case Write.String():
+		return "InOut couldn't draw for " + upTo + length(m.Ms)
+	case Late.String():
+		return "InOut's server stood still for at least " + length(m.Ms)
+	}
+	as := feltAs[m.What][min(n, 2)-1]
+	if of := m.run(); of != "" {
+		as = of
+	}
+	return as + " took " + upTo + length(m.Ms)
+}
+
+// run is what m, several of something, was a run of, "" when it's not known
+// or was more than one sort.
+func (m Moment) run() string {
+	all := m.More + 1
+	switch {
+	case m.What != Several.String():
+	case m.Keys == all:
+		return fmt.Sprintf("a run of %d keys", all)
+	case m.Wheels == all:
+		return fmt.Sprintf("a run of %d scrolls", all)
+	case m.Clicks == all:
+		return fmt.Sprintf("a run of %d clicks", all)
+	}
+	return ""
+}
+
+// longestOf is the longest of list that is put down to c.
+func longestOf(list []Moment, c Cause) (worst Moment) {
 	for _, m := range list {
 		if m.Cause == c && m.Ms > worst.Ms {
 			worst = m
 		}
 	}
-	return worst.Why
+	return worst
 }
 
 // openingTook is how long e, the slowest of n slow starts, took, and how much

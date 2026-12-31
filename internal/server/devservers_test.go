@@ -62,6 +62,11 @@ type devWorld struct {
 // not on its list yet.
 func devWorldWith(t *testing.T) *devWorld {
 	t.Helper()
+	again, wait := rowAgain, devDialWait
+	t.Cleanup(func() { rowAgain, devDialWait = again, wait }) // once the server, which reads them, has closed
+	if devDialWait > time.Millisecond {                       // else slowPorts has set it
+		devDialWait = busy
+	}
 	srv, ts, _, dir := callServer(t)
 	p, err := srv.work.Create("Recipe app", "", time.Now())
 	if err != nil {
@@ -163,6 +168,9 @@ func (w *devWorld) isUp(from string) string {
 	})
 	return r.Text
 }
+
+// devAnswers is whether something accepts connections on port.
+func devAnswers(port int) bool { return tryPort(port) == portAnswers }
 
 func (w *devWorld) started() int {
 	data, _ := os.ReadFile(w.starts)

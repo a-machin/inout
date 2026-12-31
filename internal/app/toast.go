@@ -368,19 +368,40 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 }
 
 // awayFromHere runs goes, keeping where A was for going back when it moved
-// them and no run of hops has kept it already.
+// them and no run of hops that's still going has kept it already.
 func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
 	onGo, _ := m.backToGoes()
+	ended := m.wayBackEnded()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := goes()
-	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
-		m.reviewFrom = from
+	if after := m.here(); after != before {
+		if (m.reviewFrom == "" || ended) && after != from {
+			m.reviewFrom = from
+		}
+		m.reviewOn, m.reviewMoves, m.reviewAt = m.Selection().Tab, 0, m.now()
 	}
 	if p, _ := m.backToGoes(); p != nil && onGo == nil {
 		m.goesBack = nil // back is to where this started, not to a card from before
 	}
 	return cmd
+}
+
+// The bottom bar says the way back for wayBackFor, or until the user has gone
+// somewhere else wayBackMoves times. The key works on after that.
+const (
+	wayBackFor   = 2 * time.Minute
+	wayBackMoves = 2
+)
+
+// saysWayBack reports whether the bottom bar says the way back from what needed
+// the user.
+func (m *Model) saysWayBack() bool {
+	return m.reviewFrom != "" && m.reviewFrom != m.here() && !m.wayBackEnded()
+}
+
+func (m *Model) wayBackEnded() bool {
+	return m.reviewMoves >= wayBackMoves || m.now().Sub(m.reviewAt) >= wayBackFor
 }
 
 // here is the tab A is on: the one the open float shows, else the terminal's,

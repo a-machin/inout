@@ -175,6 +175,9 @@ func (m *Model) toProgram(id string, msg protocol.Message) {
 		}
 		return
 	}
+	if (msg.Type == protocol.TypeKey || msg.Type == protocol.TypePaste) && m.unreadCommand(cmp.Or(id, m.termID()), msg.Key) {
+		return
+	}
 	switch {
 	case msg.Type != protocol.TypeKey && msg.Type != protocol.TypePaste:
 		msg.Tab = id

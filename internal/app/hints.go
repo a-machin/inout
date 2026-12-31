@@ -48,7 +48,7 @@ func (m *Model) barHints() []Hint {
 	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {
 		return append([]Hint{{Key: m.rowKey(keys.Return), Label: "back to comparing", Action: keys.Return, Spare: true}}, hs...)
 	}
-	if moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+	if moded || m.shell.float != nil || !m.saysWayBack() {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)
@@ -232,7 +232,7 @@ func (m *Model) modeHints() ([]Hint, bool) {
 	case modeArrange:
 		return m.arrangeHints(), true
 	case modeGrab:
-		return grabHints(), true
+		return m.grabHints(), true
 	case modeAgentPicker:
 		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:
@@ -549,6 +549,8 @@ func (m *Model) programHintsChanged(was []Hint) {
 // field only ends its insert mode: a click on "esc esc cancel" presses it
 // again, so it does what it says. Copy mode's yy and pp are two presses too.
 func (m *Model) pressHint(name string) tea.Cmd {
+	m.clicking = true
+	defer func() { m.clicking = false }()
 	if m.mode == modeCopy && (name == "yy" || name == "pp") {
 		cmd := m.key(keyPress(name[:1]))
 		if m.mode == modeCopy { // else the second would go to the program

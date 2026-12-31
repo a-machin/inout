@@ -461,7 +461,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.sayFailed(rec, false)
 		}
 		if stuck {
-			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in the tab history")
+			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in Closed tabs")
 		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
@@ -1045,6 +1045,12 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 	return next, ok
 }
 
+// runsPlugins reports whether r's program is a plugin's own: its panel, its
+// space, or a command it opened a tab with.
+func runsPlugins(r store.TabRecord) bool {
+	return r.PanelOf != "" || r.Space != "" || r.Kind == "command" && r.OpenedBy != nil && r.OpenedBy.Plugin != ""
+}
+
 func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {
 	if rec.Server != "" && !isRealFolder(rec.Cwd) {
 		return nil, errServerFolder(rec.Cwd)
@@ -1059,6 +1065,9 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 	env = append(slices.Clip(env), shellEnv(rec)...)
 	if rec.Server != "" {
 		env = append(env, holder.RealCwdEnv+"=1") // looked at again as it starts
+	}
+	if runsPlugins(rec) {
+		env = append(env, holder.SizeAgainEnv+"=1")
 	}
 	cwd := rec.Cwd
 	if rec.Asleep {

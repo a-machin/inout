@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -40,9 +41,7 @@ func (w *devWorld) press(win *testClient, op, key, choice string) (asked, told s
 
 func (w *devWorld) window() *testClient {
 	w.t.Helper()
-	was := rowAgain
-	rowAgain = 0
-	w.t.Cleanup(func() { rowAgain = was })
+	rowAgain = 0 // devWorldWith puts it back
 	win := pipeClient(w.t, w.srv)
 	win.greetAsking()
 	return win
@@ -240,6 +239,50 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 	}
 	w.srv.dev.change(func(d *devSaved) { d.Runs[w.project]["web"] = &good })
 	w.press(win, "dev-stop", "web", "y")
+}
+
+// A program the system can't say anything of isn't taken as ended: its server
+// would show as stopped while it runs, and a second be started.
+func TestAProgramThatCantBeLookedUpHasntEnded(t *testing.T) {
+	dir := t.TempDir()
+	told, ready := filepath.Join(dir, "told"), filepath.Join(dir, "ready") // there once the program was told to end, and could be
+	was, wait := aliveNow, lostKillAfter
+	t.Cleanup(func() { aliveNow, lostKillAfter = was, wait })
+	var says atomic.Bool
+	aliveNow = func(pid int) bool {
+		_, err := os.Stat(told)
+		return (says.Load() || err != nil) && was(pid)
+	}
+	lostKillAfter = 3 * time.Second // for a busy computer to run its trap in
+	w := devWorldWith(t)
+	e := devservers.Entry{Name: "web", Command: []string{"sh", "-c", `trap 'echo > "$0"' HUP; echo > "$1"; while :; do sleep 1; done`, told, ready}}
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	eventually(t, busy, "its trap to be set", func() bool { _, err := os.Stat(ready); return err == nil })
+	r := w.lose()
+	defer func() {
+		if proc.Alive(r.PID) { // only when this fails: nothing else ends it
+			syscall.Kill(r.PID, syscall.SIGKILL)
+		}
+	}()
+	_, _, err := w.do("dev-stop", w.a, askYes, devArgs{Name: "web"})
+	if !proc.Alive(r.PID) {
+		t.Fatal("the program ended, so this shows nothing")
+	}
+	if err == nil || !strings.Contains(err.Error(), "couldn't tell") {
+		t.Errorf("said %v", err)
+	}
+	if !w.srv.devLive(w.shared()) || !w.ts.isHeldAside(r.Tab) {
+		t.Error("it counts as stopped while its program runs")
+	}
+	// Asked again while the system still doesn't say.
+	if _, _, err := w.do("dev-stop", w.a, askYes, devArgs{Name: "web"}); err == nil || !strings.Contains(err.Error(), "Try again in a moment") || strings.Contains(err.Error(), "restarts") {
+		t.Errorf("asked again, said %v", err)
+	}
+	says.Store(true)
+	if got := w.must("dev-stop", w.a, devArgs{Name: "web"}); got.State != devOff || proc.Alive(r.PID) {
+		t.Errorf("once the system says: %+v", got)
+	}
 }
 
 // A server out of reach is only stopped once its folder is known, so that's asked of

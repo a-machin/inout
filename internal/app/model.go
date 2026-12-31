@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/improve/run"
@@ -369,8 +370,22 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
-	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
-	goesDraft *goesForm        // the form for a new one, kept while it is closed
+	goSets      []protocol.GoSet                   // the sets of goes at a job, the newest last (goespage.go)
+	saved       map[string][]protocol.SavedCommand // each project's saved commands, as last heard
+	commandsSeq int                                // of asks about them
+	savedForm   *commandForm                       // the form that asked for it, kept for if it isn't
+	toRead      map[string]*typedForThem           // the commands typed for the user, by tab, until they enter them
+	enters      int                                // how many enters have come
+	enterAt     time.Time                          // when the last did
+	readAsked   int                                // how many questions the terminal has been asked
+	readAsks    []readAsk                          // the questions the terminal hasn't answered (typedforthem.go)
+	termAnswers bool                               // it has answered one
+	termSilent  bool                               // it's taken not to
+	lates       int                                // how many it was late with since
+	heldEnter   bool                               // the key being taken may be the last enter, held
+	savedAsk    string                             // the ask for a shell one is about to be typed in
+
+	goesDraft *goesForm // the form for a new one, kept while it is closed
 
 	// moment is that it's a good moment to get up, nil for no line (goodmoment.go).
 	moment        *protocol.Moment
@@ -391,6 +406,8 @@ type Model struct {
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
 	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
+	answering     heldAnswer          // the answer a box has been given, until it's sure it's no word (answerheld.go)
+	clicking      bool                // what's pressed is a click's, so it starts no word
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -441,6 +458,12 @@ type Model struct {
 
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
+	// reviewOn is the tab that took the user to, or one they've gone on to since,
+	// reviewMoves how often they have, and reviewAt when it took them: the bottom
+	// bar doesn't say the way back for ever (saysWayBack).
+	reviewOn    string
+	reviewMoves int
+	reviewAt    time.Time
 
 	spun int // frames the working mark has turned
 
@@ -564,6 +587,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
 		}
+		if on := m.Selection().Tab; m.reviewFrom != "" && on != m.reviewOn { // a float over it is no move
+			m.reviewOn = on
+			m.reviewMoves++
+		}
 		m.noteVisit()
 		m.noteProject()
 		m.notesOnFloat()
@@ -582,6 +609,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.behind = false // a terminal may not say the window is back
 		m.noJump()       // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && isEnter(k.Code, k.Mod) {
+		m.enters, m.enterAt = m.enters+1, m.now()
 	}
 	if m.past = m.forPast(msg); m.past == pastOver {
 		return m, m.stopTick() // what it says goes once Ash pauses
@@ -615,6 +645,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		follow() // the work may have been done, and have an answer
 	}
 	m.paletteListAgain(msg)
+	m.commandsDue()
 	if m.copyCmd != nil {
 		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
@@ -718,6 +749,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideDone(msg)
 	case sideTimeUp:
 		m.sideLate(msg)
+	case readTick:
+		return m.askTerminal(msg)
+	case readLate:
+		m.terminalLate(msg)
+	case uv.PrimaryDeviceAttributesEvent:
+		m.terminalAnswered()
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.FocusMsg:
@@ -786,9 +823,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab:
-			// A pop-up waits for a key: the paste goes nowhere.
+			m.notForBox() // a pop-up waits for a key: the paste goes nowhere
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			m.askTyped() // only an answer takes it away, and a paste isn't one
+			m.notForBox() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -897,6 +934,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointsReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
+		m.commandsReconnected()
 		m.historyReconnected()
 		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
@@ -995,6 +1033,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case pauseOverMsg:
 		m.pauseTicking = false // drawing again is all it's for
+	case answerOverMsg:
+		return m.answerOver(msg.seq)
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:

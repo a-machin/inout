@@ -239,7 +239,7 @@ func TestAKeyChangedInTheEditorShowsEverywhere(t *testing.T) {
 		}
 	}
 	for _, w := range [][2]string{
-		{"help", "a new shell opened with ctrl+n, for example"}, {"help", "ctrl+b u reopens the"}, {"help", "ctrl+b 9 (or \"Session overview\""},
+		{"help", "a new shell opened with ctrl+n, for example"}, {"help", "ctrl+b u reopens the"}, {"help", "ctrl+b 9 (or \"Overview\""},
 		{"the window", "^n " + newShellClick}, {"the window", "Overview ^b 9"}, {"the palette", "^n"},
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(screens[w[0]]), " "), w[1]) {

@@ -722,14 +722,15 @@ func shellReady(t *Tab) bool {
 	return len(args) > 0 && hasShell(append([]string{strings.TrimPrefix(args[0], "-")}, args[1:]...))
 }
 
-// typeAtPrompt types command in tab, a shell the user has just had opened in
-// dir, and never enters it: that's theirs to do. It waits for the prompt, so
+// typeAtPrompt types what came with m, an ask for a shell, in tab, which the
+// user has just had opened in dir, and never enters it: that's theirs to do. It waits for the prompt, so
 // that nothing the shell starts with takes the letters as an answer, and types
 // nothing in another folder or after something of theirs. Then it says so, with
-// ask, the message that asked for the shell.
-func (c *client) typeAtPrompt(ask, tab, dir, command string) {
-	s := c.srv
-	if !goes.Typable(command) {
+// the ask's id. can says whether a command can be
+// typed at all, and typed is called once it has been.
+func (c *client) typeAtPrompt(m protocol.Message, tab, dir string, can func(string) bool, typed func()) {
+	s, ask, command := c.srv, m.ID, m.Text
+	if !can(command) {
 		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as a shell could run something else than it reads as"})
 		return
 	}
@@ -755,11 +756,16 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 					return // it has closed
 				} else if theirs(t) || !shellReady(t) {
 					not("the shell was in use by then")
-				} else if _, err := in.typeText(s, command, false); err != nil {
+					return
+				}
+				// Before what shows it, so the window knows that for what it is.
+				c.send(protocol.Message{Type: protocol.TypeTyped, ID: ask, Tab: tab, Text: command})
+				if _, err := in.typeText(s, command, false); err != nil {
 					not("it " + err.Error())
 				} else {
 					in.saidQuiet = false
 					in.waitFrom(time.Now())
+					typed()
 				}
 			}) {
 				not(notTakingInput)

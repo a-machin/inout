@@ -63,6 +63,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.heldEnter = m.mayBeHeld(k)
+	defer func() { m.heldEnter = false }()
 	unread := m.answersUnread(k)
 	m.pressed.keyed = true
 	if unread {
@@ -80,6 +82,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.scrolledBack() && m.mode == modeTab && !m.inSide() && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
 		m.jumpPrompt(k == "[")
+		return nil
+	}
+	if m.wordGoesOn(k) {
 		return nil
 	}
 	switch m.mode {
@@ -473,6 +478,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
 		return m.finishUp()
+	case keys.SaveCommand:
+		return m.saveCommandForm("")
 	case keys.StartGoes:
 		return m.startGoes()
 	case keys.CompareGoes:

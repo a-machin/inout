@@ -680,7 +680,8 @@ func TestTopLevelRows(t *testing.T) {
 	if len(rows) != 3 || rows[0].Kind != lrNotes || rows[1].Num != 1 || rows[2].Num != 2 || rows[1].Tab != "l1" {
 		t.Fatalf("rows %q %+v", colLefts(rows), rows)
 	}
-	// A floating space over the top harness; a working one lights ◌.
+	// A floating space over the top harness; a working one lights ◌ on its own
+	// row. Top level doesn't count it, as the top bar doesn't.
 	floats := []protocol.TabInfo{
 		{ID: "fs", FloatOf: "th", State: "working", Running: true},
 		{ID: "ps", FloatShell: true, ProjectID: "p", State: "needs_you", Running: true},
@@ -693,8 +694,8 @@ func TestTopLevelRows(t *testing.T) {
 	if len(rows) != 4 || last.Left != globalFloatRow || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
 		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
 	}
-	if c := h.m.topLevelCounts(); c != (col1Counts{Working: 1}) {
-		t.Errorf("Top level counts %+v, want only the global float's shells", c)
+	if c := h.m.topLevelCounts(); c != (col1Counts{}) {
+		t.Errorf("Top level counts %+v, want none", c)
 	}
 	for _, r := range h.m.col1Rows() {
 		if r.ID == "p" && r.Counts != (col1Counts{NeedsYou: 1}) {

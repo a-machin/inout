@@ -41,7 +41,11 @@ type Options struct {
 	Cwd  string
 	// RealCwd has the program started only when Cwd is still a folder with no
 	// link in its path (see enterReal).
-	RealCwd      bool
+	RealCwd bool
+	// SizeAgain has the program told its size once more, a moment after it's
+	// changed. Many a program reads its size as it starts and only listens for
+	// changes a little later, so it misses one made in between.
+	SizeAgain    bool
 	Env          []string // base environment; programEnv's rules are applied on top
 	Cols, Rows   int
 	Socket       string // where this holder listens
@@ -56,8 +60,14 @@ type Options struct {
 	Inout string
 }
 
-// RealCwdEnv, when set, is Options.RealCwd.
-const RealCwdEnv = "INOUT_HOLDER_REAL_CWD"
+// sizeAgainAfter is how long after the last change that is. Swapped by tests.
+var sizeAgainAfter = 500 * time.Millisecond
+
+// RealCwdEnv, when set, is Options.RealCwd, and SizeAgainEnv Options.SizeAgain.
+const (
+	RealCwdEnv   = "INOUT_HOLDER_REAL_CWD"
+	SizeAgainEnv = "INOUT_HOLDER_SIZE_AGAIN"
+)
 
 // enterReal makes dir this process's folder, and fails unless it's then in the
 // folder that path names with no link followed: another can have been put
@@ -101,6 +111,8 @@ type holder struct {
 
 	done     chan struct{} // closed once the program has exited and been reaped
 	killOnce sync.Once     // one SIGKILL timer, however many Close frames arrive
+
+	sizeAgain *time.Timer // tells the program its size again; nil when it isn't to be. Under mu.
 
 	cwds cwdCache
 }
@@ -196,6 +208,10 @@ func Run(o Options) error {
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
 		ln: ln.(*net.UnixListener), input: newInputQueue(), inout: o.Inout, first: make(chan struct{})}
+	if o.SizeAgain {
+		h.sizeAgain = time.AfterFunc(sizeAgainAfter, h.tellSize)
+		h.sizeAgain.Stop() // there's been no change yet
+	}
 	h.noteWidth(o.Cols)
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
@@ -541,6 +557,17 @@ func (h *holder) resize(cols, rows int) {
 	defer h.mu.Unlock()
 	if !h.exited && pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}) == nil {
 		h.noteWidth(cols)
+		if h.sizeAgain != nil {
+			h.sizeAgain.Reset(sizeAgainAfter)
+		}
+	}
+}
+
+// tellSize signals a change of size to what the pty shows, as setting the size
+// it has already would not.
+func (h *holder) tellSize() {
+	if fg := h.foreground(); fg > 0 {
+		syscall.Kill(-fg, syscall.SIGWINCH)
 	}
 }
 

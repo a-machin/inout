@@ -70,6 +70,7 @@ var callWants = map[string]string{
 	"plugin-tool":        "use a plugin's tool",
 	"improve-run":        "look for improvements to your instructions",
 	"goes":               "start sessions that each try the same job",
+	"commands":           "read or add to this project's saved commands",
 	"wait":               "wait for something, for the session",
 	"carry-on":           "have stopped sessions carry on",
 	"closing-questions":  "ask a session its closing questions",

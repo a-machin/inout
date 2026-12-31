@@ -5,7 +5,7 @@
 │         │ RECENT                                                                                           │         │
 │⏺ Read(do│ zsh · Top level                                                                                  │         │
 │  ⎿ Read │ THIS SESSION                                                                                     │         │
-│         │ Session timeline                                                                            ^b Y │         │
+│         │ Timeline                                                                                    ^b Y │         │
 │         │ Split with another tab                                                                      ^b s │         │
 │         │ Rename tab                                                                                  ^b r │         │
 │         │ Close tab                                                                                   ^b x │         │
@@ -21,8 +21,8 @@
 │         │ Go to what needs you                                                                         ^⇧g │         │
 │         │ Carry on stopped sessions later                                                                  │         │
 │         │ Try a job several ways                                                                           │         │
+│         │ Save a command to use again                                                                      │         │
 │         │ Back from what needs you                                                                    ^b G │         │
-│         │ Decisions this session waits on                                                             ^b i │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

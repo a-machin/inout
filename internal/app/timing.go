@@ -5,8 +5,10 @@ package app
 // answers it, and what the time went on.
 
 import (
+	"cmp"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +31,9 @@ const (
 	// noAnswer is how long after a key what a program draws isn't its answer:
 	// the program ignored the key, and has now drawn something of its own.
 	noAnswer = 30 * time.Second
+	// ignored is how long after a click or a scroll with nothing new the program
+	// has most likely ignored it, and they're counted apart.
+	ignored = time.Second
 )
 
 // timing is what is being timed in a Paced. The terminal is written to in a
@@ -70,6 +75,8 @@ type felt struct {
 	last    time.Time // when Ash last gave that program something
 	at      time.Time // when the last part ended
 	drawn   bool
+
+	keys, wheels, clicks, pastes int // how many of each it is
 }
 
 func millis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
@@ -79,6 +86,32 @@ func (f *felt) next(now time.Time) float64 {
 	d := now.Sub(f.at)
 	f.at = now
 	return millis(d)
+}
+
+// add counts one more thing Ash did, a what.
+func (f *felt) add(what perflog.What) {
+	switch what {
+	case perflog.Key:
+		f.keys++
+	case perflog.Wheel:
+		f.wheels++
+	case perflog.Click:
+		f.clicks++
+	case perflog.Paste:
+		f.pastes++
+	}
+}
+
+// log gives f to the log, now that it's over.
+func (f *felt) log() {
+	what := f.what
+	if what == perflog.Several {
+		f.parts.Keys, f.parts.Wheels, f.parts.Clicks, f.parts.Pastes = f.keys, f.wheels, f.clicks, f.pastes
+	}
+	if f.program && f.keys+f.pastes == 0 && f.parts.Answer >= millis(ignored) {
+		f.parts.Name, what = what.String(), perflog.Nothing
+	}
+	perflog.Felt(what, f.began, f.parts)
 }
 
 // same reports whether what Ash did was drawn and looked no different, so the terminal
@@ -146,11 +179,13 @@ func (t *timing) updated(m *Model, msg tea.Msg, from perflog.Mark, was string, h
 		// this one.
 		f.what, f.last = perflog.Several, now
 		f.parts.More++
+		f.add(what)
 		return
 	}
 	t.leave()
 	f := &felt{what: what, began: from, at: from.At, last: now}
 	f.parts.Handle = f.next(now)
+	f.add(what)
 	switch {
 	case open != was && open != "":
 		f.what = perflog.Switch
@@ -159,8 +194,39 @@ func (t *timing) updated(m *Model, msg tea.Msg, from perflog.Mark, was string, h
 		}
 	case passed:
 		f.tab, f.program = m.inputTab, true
+		f.parts.Tab = m.sortOf(f.tab)
 	}
 	t.felt = f
+}
+
+// sortOfTab is what sort of tab t is, for the log: one of InOut's own words,
+// and never a name the tab or its agent has.
+func sortOfTab(t *protocol.TabInfo) string {
+	agent := t.OtherAgent
+	if startedAgent(*t) {
+		agent = cmp.Or(t.Agent, agent)
+	}
+	switch {
+	case strings.EqualFold(agent, "codex"):
+		return "codex"
+	case agent != "" && !hasClaude(*t) || startedAgent(*t):
+		return "other"
+	case hasClaude(*t):
+		return "claude"
+	case t.Kind == "shell":
+		return "shell"
+	}
+	return "other"
+}
+
+// sortOf is sortOfTab for the tab, float or panel id.
+func (m *Model) sortOf(id string) string {
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {
+		if i := tabIndex(list, id); i >= 0 {
+			return sortOfTab(&list[i])
+		}
+	}
+	return "other"
 }
 
 // stillThere reports whether tab was on screen already, at the size it has
@@ -186,8 +252,8 @@ func (t *timing) leave() {
 	if f.drawn {
 		f.parts.Write = f.next(now) // so far
 	}
-	f.parts.Unanswered = true
-	perflog.Felt(f.what, f.began, f.parts)
+	f.parts.CutShort = true
+	f.log()
 }
 
 // step is what InOut waits for next while it opens.
@@ -248,6 +314,7 @@ func (t *timing) write() time.Time {
 // wrote notes that the terminal has taken n bytes, given to it at from.
 func (t *timing) wrote(n int, from time.Time) {
 	perflog.Sent("terminal", n)
+	perflog.Since(perflog.Write, "", from)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.writing = false
@@ -262,7 +329,7 @@ func (t *timing) wrote(n int, from time.Time) {
 	t.going = showsNothing
 	if f := t.felt; f != nil && f.drawn && !from.Before(f.at) { // else it's an earlier drawing
 		f.parts.Write = f.next(perflog.Now())
-		perflog.Felt(f.what, f.began, f.parts)
+		f.log()
 		t.felt = nil
 	}
 }

@@ -7,13 +7,13 @@
 │▎⌂ Top level                  ││ 4 make test                       ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│ Tell the harness what you're ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ working on ("I want to do    ││                                   ││              │ HELP · every key                                                                                 │               │
-│ AB-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
-│ Or name one yourself with n  ││                                   ││              │ MOVING BETWEEN AREAS                                                                             │               │
-│ here.                        ││                                   ││              │ ctrl+shift+h j k l / arrows   the area in that direction                                         │               │
-│                              ││                                   ││              │ h j k l / arrows (in a list)  the same, from inside a list                                       │               │
-│                              ││                                   ││              │ esc / q (in a list)           back to the session                                                │               │
+│ A project keeps the sessions ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+│ for one piece of work        ││                                   ││              │ HELP · every key                                                                                 │               │
+│ together. Say what you're    ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ working on to the main       ││                                   ││              │ MOVING BETWEEN AREAS                                                                             │               │
+│ harness (^⇧space) and it     ││                                   ││              │ ctrl+shift+h j k l / arrows   the area in that direction                                         │               │
+│ makes one. Or name one       ││                                   ││              │ h j k l / arrows (in a list)  the same, from inside a list                                       │               │
+│ yourself with n here.        ││                                   ││              │ esc / q (in a list)           back to the session                                                │               │
 │                              ││                                   ││              │ ctrl+shift+b                  the sessions list, or the projects when they're hidden             │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ HARNESSES (THE CLAUDES THAT LOOK AFTER PROJECTS)                                                 │               │
