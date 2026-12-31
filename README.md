@@ -1656,9 +1656,9 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`), such as `tabs.json`
 
 - **It takes out what looks like a password, key or token**, with the check `inout config save` uses, and says where each was. It can miss one, so read the folder through before you give it to anyone. It can also take an ordinary word for one, mostly in writing about tokens. The project itself isn't changed.
 - **Not in it:** the conversations, files that aren't markdown, links to other files, and where things were on this computer. The output and the folder's `README.md` list what was left out. Your own notes about the project are only in it with `--my-notes`.
-- **It's written to a new or empty folder**, and not inside a git repo, where it could be pushed with everything else. InOut never sends it anywhere.
+- **It's written to a new or empty folder**, and not inside a git repo, where it could be pushed with everything else (your home folder can be one). Nor is it written in a folder InOut or the decisions pane keeps things in. InOut never sends it anywhere.
 
-InOut can't make a project from one yet.
+InOut can't make a project from one.
 
 ### A project's own settings
 
@@ -1695,7 +1695,7 @@ The ones you'd run yourself. `inout help <command>` has each one's flags. What C
 | `inout version` | Prints the version |
 | `inout keys` | Shows what key names the terminal sends for each key you press, which is useful for `keys` in settings |
 | `inout config save`, `load`, `undo` | Move your setup to another computer (see Moving a setup to another computer) |
-| `inout project export`, `import` | Write a project to a plain folder, or make a new project from one (see Carrying a project out) |
+| `inout project export` | Write a project to a plain folder (see Carrying a project out) |
 | `inout setup` | Sets up Claude Code, or says which other agents it found, and on Linux emoji and copying. `--uninstall` takes Claude Code's part out and `--undo-emoji-font` the emoji one. `inout install-claude` is another name for it |
 | `inout update` | Installs a new release. `--check` only looks, and `--undo` goes back to the build before |
 | `inout plugin install`, `list`, `remove`, `off`, `on`, `doctor` | Manage plugins (see Plugins) |

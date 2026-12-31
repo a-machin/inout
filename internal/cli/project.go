@@ -7,9 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -132,14 +134,16 @@ func (c projectCmd) export(project, to string) int {
 	if to, err = filepath.Abs(setups.Path(to, c.home)); err != nil {
 		return fail(err.Error() + ". Nothing was written")
 	}
-	place, err := projectfolder.Place(to, c.home, paths.StateDir(), paths.ConfigDir())
+	place, err := projectfolder.Place(to, c.home, paths.StateDir(), paths.ConfigDir(), c.source.Decisions)
 	switch {
 	case errors.Is(err, projectfolder.ErrThere):
 		return fail(tilde(to, c.home) + " has something in it already. Give a new folder. Nothing was written")
 	case err != nil:
 		return fail(tilde(to, c.home) + " won't do: " + err.Error() + ". Nothing was written")
 	}
-	if err := g.Write(place); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	if err := g.Write(ctx, place); err != nil {
 		return fail(err.Error() + ". Nothing was written")
 	}
 	fmt.Fprint(c.out, g.Says(tilde(to, c.home)))

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/roles"
@@ -43,7 +46,7 @@ func talk(r store.TabRecord) string {
 	return r.Conversation()
 }
 
-func (s Source) sessions(project string) known {
+func (s Source) sessions(project string) (known, error) {
 	k := known{byID: map[string]*tab{}, byTalk: map[string]*tab{}, any: map[string]bool{}}
 	add := func(r store.TabRecord, at int64, open bool) {
 		id := talk(r)
@@ -73,11 +76,20 @@ func (s Source) sessions(project string) known {
 			}
 		}
 	}
-	open, _ := store.LoadTabs(filepath.Join(s.State, "tabs.json"))
+	open, err := store.LoadTabs(filepath.Join(s.State, "tabs.json"))
+	if err != nil {
+		return k, fmt.Errorf("InOut's list of tabs can't be read: %w", err)
+	}
+	closed := filepath.Join(s.State, "tab-record.jsonl")
+	if f, err := os.Open(closed); err == nil { // it says only in its log when it can't be read
+		f.Close()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return k, fmt.Errorf("InOut's record of closed tabs can't be read: %w", err)
+	}
 	for _, r := range open {
 		add(r, s.Now.UnixMilli(), true)
 	}
-	log := store.OpenTabLog(filepath.Join(s.State, "tab-record.jsonl"))
+	log := store.OpenTabLog(closed)
 	entries := append(log.List(), log.Conversations()...)
 	slices.SortStableFunc(entries, func(a, b store.TabEntry) int { return cmp.Compare(b.At, a.At) })
 	for _, e := range entries {
@@ -86,7 +98,7 @@ func (s Source) sessions(project string) known {
 	slices.SortStableFunc(k.tabs, func(a, b *tab) int {
 		return cmp.Or(cmp.Compare(a.r.Created, b.r.Created), cmp.Compare(a.r.ID, b.r.ID))
 	})
-	return k
+	return k, nil
 }
 
 // repo is the one most of the sessions were in.
@@ -146,7 +158,7 @@ func loose(data []byte, v any) error {
 }
 
 // gatherSessions gives g its sessions and decisions.
-func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
+func (s Source) gatherSessions(c *checker, g *Gathered, project string, k known, repo string) {
 	var sessions []Session
 	written := map[string]string{} // a conversation's account
 	var files []string
@@ -159,7 +171,6 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 			}
 		}
 		files, _ = filepath.Glob(filepath.Join(s.Decisions, "*", "d[0-9]*.json"))
-		files = slices.DeleteFunc(files, func(f string) bool { return strings.Contains(filepath.Base(filepath.Dir(f)), "replay") })
 	}
 	ids := map[*tab]string{}
 	for _, t := range k.tabs {
@@ -168,11 +179,20 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 		sessions = append(sessions, s.session(c, one, t, written))
 	}
 	read := make([]pluginDecision, len(files))
+	var lost atomic.Int64
 	atOnce(len(files), func(i int) {
-		if data, err := readFile(files[i], maxData); err == nil {
-			_ = loose(data, &read[i])
+		data, err := readFile(files[i], maxData)
+		if errors.Is(err, fs.ErrNotExist) {
+			return // gone since it was listed
+		}
+		if err != nil || loose(data, &read[i]) != nil || read[i].ID == "" {
+			read[i] = pluginDecision{}
+			lost.Add(1)
 		}
 	})
+	if n := int(lost.Load()); n > 0 {
+		c.skip(count(n, "decision")+" in the decisions folder", "can't be read, so whether this project made them isn't known")
+	}
 	var own []Decision
 	book := s.pluginBook()
 	for _, d := range read {
@@ -180,18 +200,18 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 			continue // being checked before the user sees it
 		}
 		t := k.byTalk[d.Session]
-		if t == nil {
-			t = k.byID[d.Tab]
-		}
-		if t == nil && book[d.Session].Project == g.ID {
+		if t == nil && book[d.Session].Project == project {
 			own = append(own, d.decision(c, "")) // the plugin remembers what InOut has forgotten
 			continue
 		}
+		if _, placed := book[d.Session]; t == nil && (placed || k.any[d.Session]) {
+			continue // another project's, though its tab may have been in this one
+		}
 		if t == nil {
-			if _, placed := book[d.Session]; placed {
-				continue // another project's
-			}
-			if d.Project != "" && d.Project == repo && !k.any[d.Session] && !k.any[d.Tab] {
+			t = k.byID[d.Tab]
+		}
+		if t == nil {
+			if d.Project != "" && d.Project == repo && !k.any[d.Tab] {
 				g.Unplaced++
 			}
 			continue

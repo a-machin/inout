@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -47,6 +48,8 @@ type Gathered struct {
 	ID string
 	// HasMine is that the user has notes of their own that weren't asked for.
 	HasMine bool
+	// NoMine is that they were asked for, and there are none.
+	NoMine bool
 	// Unplaced is how many decisions were made in the project's repo by
 	// sessions InOut no longer knows, so they may be this project's.
 	Unplaced int
@@ -95,7 +98,8 @@ func (s Source) find(name string) (work.Project, error) {
 // checker takes passwords out of what's gathered, and keeps where they were.
 type checker struct {
 	left []Left
-	seen sync.Map // what was found in each text that's been looked at
+	said map[Left]bool // what's in left, as there can be very many
+	seen sync.Map      // what was found in each text that's been looked at
 }
 
 type found struct {
@@ -129,9 +133,7 @@ func (c *checker) text(where, s string) string {
 		if strings.Contains(s, "\n") {
 			at = fmt.Sprintf("%s, line %d", where, n)
 		}
-		if l := (Left{Where: at, Why: looksSecret, Secret: true}); !slices.Contains(c.left, l) {
-			c.left = append(c.left, l)
-		}
+		c.add(Left{Where: at, Why: looksSecret, Secret: true})
 	}
 	return f.safe
 }
@@ -144,7 +146,45 @@ func (c *checker) texts(where string, all []string) []string {
 	return out
 }
 
-func (c *checker) skip(where, why string) { c.left = append(c.left, Left{Where: where, Why: why}) }
+func (c *checker) skip(where, why string) { c.add(Left{Where: where, Why: why}) }
+
+func (c *checker) add(l Left) {
+	if c.said[l] {
+		return
+	}
+	if c.said == nil {
+		c.said = map[Left]bool{}
+	}
+	c.said[l] = true
+	c.left = append(c.left, l)
+}
+
+// all is the last look before anything's written: it goes through every string
+// there is in v, a pointer, so that no field can be missed. What's been checked
+// already comes out the same.
+func (c *checker) all(where string, v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			c.all(where, v.Elem())
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			c.all(where+", "+strings.ToLower(v.Type().Field(i).Name), v.Field(i))
+		}
+	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return // a setting, which is checked with its name
+		}
+		for i := range v.Len() {
+			c.all(fmt.Sprintf("%s %d", where, i+1), v.Index(i))
+		}
+	case reflect.String:
+		if safe := c.text(where, v.String()); safe != v.String() {
+			v.SetString(safe)
+		}
+	}
+}
 
 // Gather is the project called name, all of it checked for passwords before
 // any of it is given.
@@ -155,9 +195,12 @@ func (s Source) Gather(name string) (Gathered, error) {
 	}
 	g := Gathered{ID: p.ID}
 	c := &checker{}
-	dir := s.dir(p.ID)
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return g, fmt.Errorf("%s's folder isn't there: %s", p.ID, dir)
+	if name, _ := setupfile.WithoutSecrets(p.Name); name != p.Name {
+		g.ID = "inout" // the id is made from the name, and the folder is named after it
+	}
+	dir, err := filepath.EvalSymlinks(s.dir(p.ID)) // the user may keep it somewhere else
+	if err != nil {
+		return g, fmt.Errorf("%s's folder can't be opened: %w", p.ID, err)
 	}
 	g.About = About{InoutProject: Version, From: From{OS: s.OS, InOut: s.Version, Saved: s.Now.Format("2006-01-02")},
 		Name: c.text("the project's name", p.Name), Ticket: c.text("the project's ticket", p.Ticket), Created: p.Created, Archived: p.Archived}
@@ -188,17 +231,23 @@ func (s Source) Gather(name string) (Gathered, error) {
 		if err := readable(g.Mine); err != nil {
 			return g, fmt.Errorf("your own notes: %w", err)
 		}
+		g.NoMine = strings.TrimSpace(mine) == ""
 	}
-	known := s.sessions(p.ID)
+	known, err := s.sessions(p.ID)
+	if err != nil {
+		return g, err
+	}
 	repo := cmp.Or(p.Repo, p.Home, p.LastRepo, known.repo())
 	if repo != "" {
 		g.About.Repo = &Repo{Name: c.text("the repo's name", filepath.Base(repo)), Remote: c.text("the repo's address", plainRemote(s.Remote(repo)))}
 	}
-	s.gatherSessions(c, &g, known, repo)
+	s.gatherSessions(c, &g, p.ID, known, repo)
 	if g.Files, err = s.files(c, dir); err != nil {
 		return g, err
 	}
+	c.all("data/", reflect.ValueOf(&g.Folder).Elem())
 	g.About.LeftOut = c.left
+	c.all("what was left out", reflect.ValueOf(&g.About.LeftOut).Elem())
 	return g, nil
 }
 
@@ -225,7 +274,7 @@ func readText(path string) (string, error) {
 func readFile(path string, most int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
-		return nil, errors.New("it's a link to another file")
+		return nil, errors.New("it's a link to somewhere else")
 	}
 	var data []byte
 	if err == nil {
@@ -248,7 +297,12 @@ func readFile(path string, most int64) ([]byte, error) {
 }
 
 func (s Source) settings(c *checker, dir string) map[string]json.RawMessage {
-	own, err := settings.ReadProject("", filepath.Join(dir, "settings.json"))
+	path := filepath.Join(dir, "settings.json")
+	if _, err := readFile(path, maxFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.skip("the project's own settings", err.Error())
+		return nil
+	}
+	own, err := settings.ReadProject("", path)
 	if err != nil {
 		c.skip("the project's own settings", "its settings.json can't be read")
 		return nil
@@ -263,9 +317,7 @@ func (s Source) settings(c *checker, dir string) map[string]json.RawMessage {
 			continue
 		}
 		if setupfile.LooksSecret(v.Name, raw) || c.text("the setting "+v.Name, plain(v.Project)) != plain(v.Project) {
-			if l := (Left{Where: "the setting " + v.Name, Why: looksSecret, Secret: true}); !slices.ContainsFunc(c.left, func(have Left) bool { return strings.HasPrefix(have.Where, l.Where) }) {
-				c.left = append(c.left, l)
-			}
+			c.add(Left{Where: "the setting " + v.Name, Why: looksSecret, Secret: true})
 			continue
 		}
 		out[v.Name] = raw
@@ -333,7 +385,7 @@ func (s Source) posts(c *checker, dir string) ([]work.Post, error) {
 			// that post as it's written out, not when that was left out either.
 			if _, err := p.Correcting(safe[p.Corrects], p.Wrong); err != nil {
 				p.Wrong = "[redacted]"
-				c.left = append(c.left, Left{Where: where + ", the words it corrects", Why: "it could be a password, as they aren't in the post it corrects", Secret: true})
+				c.add(Left{Where: where + ", the words it corrects", Why: "it could be a password, as they aren't in the post it corrects", Secret: true})
 			}
 		}
 		safe[p.ID] = p
@@ -341,7 +393,7 @@ func (s Source) posts(c *checker, dir string) ([]work.Post, error) {
 		out = append(out, p)
 	}
 	if bad > 0 {
-		c.skip(count(bad, "forum post"), "InOut can't read them")
+		c.skip(count(bad, "forum post"), "not as InOut writes one, or a second with the same id")
 	}
 	return out, nil
 }
@@ -374,7 +426,7 @@ func (s Source) cards(c *checker, dir string) ([]board.Card, error) {
 		out = append(out, card)
 	}
 	if bad > 0 {
-		c.skip(count(bad, "card"), "InOut can't read them")
+		c.skip(count(bad, "card"), "not as InOut writes one, or a second with the same id")
 	}
 	return out, nil
 }
@@ -399,10 +451,16 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil // gone since its folder was listed
 			}
-			return err
+			if path == dir {
+				return err
+			}
 		}
 		rel, _ := filepath.Rel(dir, path)
 		rel = filepath.ToSlash(rel)
+		if err != nil {
+			c.skip(c.text("a folder's name", rel)+"/", "it can't be opened")
+			return fs.SkipDir
+		}
 		if rel == "." {
 			return nil
 		}
@@ -418,7 +476,11 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 			}
 			return nil
 		}
-		if inOutsFile(rel) {
+		if s.inOuts(dir, rel, d) {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			c.skip(c.text("a file's name", rel), "it's a link to somewhere else")
 			return nil
 		}
 		if !strings.EqualFold(filepath.Ext(rel), ".md") || strings.HasPrefix(d.Name(), ".") {
@@ -426,7 +488,7 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 			return nil
 		}
 		if name, lines := setupfile.WithoutSecrets(rel); name != rel || len(lines) > 0 {
-			c.left = append(c.left, Left{Where: "a file's name", Why: looksSecret, Secret: true})
+			c.add(Left{Where: "a file's name", Why: looksSecret, Secret: true})
 			return nil
 		}
 		text, err := readText(path)
@@ -471,18 +533,25 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 	return out, nil
 }
 
-// inOutsFile is whether rel, in a project's folder, is a file InOut keeps
-// itself, or is in a folder in the place of one.
-func inOutsFile(rel string) bool {
-	top, _, _ := strings.Cut(rel, "/")
-	return slices.ContainsFunc([]string{"forum.jsonl", "delivered.json", "board.json", "settings.json", "servers.json", "notes.md"},
-		func(name string) bool { return sameName(top, name) || sameName(top, name+".tmp") })
-}
+// inOutsOwn are the files InOut keeps in a project's folder. What's in the first
+// four goes in the folder in other ways.
+var inOutsOwn = []string{"forum.jsonl", "board.json", "settings.json", "notes.md", "delivered.json", "servers.json"}
 
-// sameName is whether a disk that takes capitals and small letters for the same
-// would take a for b. It does the same with letters such as a long s, which
-// making both small doesn't.
-func sameName(a, b string) bool { return strings.EqualFold(a, b) }
+// inOuts is whether d, at rel in dir, is one of those. A disk may take capitals
+// and small letters for the same, so it's the file that's compared.
+func (s Source) inOuts(dir, rel string, d fs.DirEntry) bool {
+	return slices.ContainsFunc(inOutsOwn, func(name string) bool {
+		if rel == name || rel == name+".tmp" {
+			return true
+		}
+		if !strings.EqualFold(rel, name) {
+			return false
+		}
+		a, err := os.Lstat(filepath.Join(dir, name))
+		b, berr := d.Info()
+		return err == nil && berr == nil && os.SameFile(a, b)
+	})
+}
 
 // plainRemote is a repo's address without who signs in to it, "" for one that's
 // a folder on this computer.

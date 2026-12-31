@@ -2,6 +2,7 @@ package projectfolder
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,11 +108,18 @@ func Place(to, home string, own ...string) (string, error) {
 		}
 	}
 	for _, dir := range own {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = real
+		mine, err := os.Stat(dir)
+		if err != nil {
+			continue // it isn't there to be in
 		}
-		if to == dir || strings.HasPrefix(to, dir+string(filepath.Separator)) {
-			return "", errors.New("it's in one of InOut's own folders")
+		// The folders themselves, as a disk may take STATE for state.
+		for in := to; ; in = filepath.Dir(in) {
+			if fi, err := os.Stat(in); err == nil && os.SameFile(fi, mine) {
+				return "", errors.New("it's in a folder InOut keeps things in")
+			}
+			if in == filepath.Dir(in) {
+				break
+			}
 		}
 	}
 	if real, err := filepath.EvalSymlinks(home); err == nil {
@@ -128,8 +136,8 @@ func Place(to, home string, own ...string) (string, error) {
 }
 
 // Write writes g to the folder to, from Place. It's written beside it and then
-// renamed, so there's never part of one.
-func (g Gathered) Write(to string) error {
+// renamed, so there's never part of one there. It clears up when ctx ends.
+func (g Gathered) Write(ctx context.Context, to string) error {
 	pages, err := g.pages()
 	if err != nil {
 		return err
@@ -139,7 +147,7 @@ func (g Gathered) Write(to string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp) // gone already once it's renamed
-	if err := writePages(tmp, pages); err != nil {
+	if err := writePages(ctx, tmp, pages); err != nil {
 		return err
 	}
 	if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -150,13 +158,16 @@ func (g Gathered) Write(to string) error {
 
 // writePages writes each page in dir, which only the user can read. None can be
 // outside it, or in the place of one that's there.
-func writePages(dir string, pages []page) error {
+func writePages(ctx context.Context, dir string, pages []page) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	for _, p := range pages {
+		if ctx.Err() != nil {
+			return errors.New("it was stopped")
+		}
 		path := filepath.FromSlash(p.path)
 		if in := filepath.Dir(path); in != "." {
 			if err := root.MkdirAll(in, 0o700); err != nil {

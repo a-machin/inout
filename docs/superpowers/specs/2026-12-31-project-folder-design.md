@@ -10,7 +10,7 @@ The pages (`brief.md`, `forum.md`, `board.md`, `decisions.md`, `sessions/`) are 
 
 ## Passwords
 
-Every text goes through `setupfile.WithoutSecrets` before anything is written. It's `record.Redact` and what `inout config save` looks for in options and variables. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
+Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then every string in the whole project does once more, whatever field it's in, so a new field can't be missed. It's `record.Redact` and what `inout config save` looks for in options and variables. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
 
 A post that corrects another can quote only the password, without the words that gave it away. So the quote is kept only when it's in the other post as that's written out.
 
@@ -18,11 +18,11 @@ It takes ordinary words out too: 97 different lines in 42,422 over four real pro
 
 ## What it reads
 
-Only ordinary files. A link isn't followed, as what it goes to may not be the project's, and a pipe isn't waited for. A link a session made is kept when it's a web address. Why something was left out never has a path in it.
+Only ordinary files. A link in the project's folder isn't followed, as what it goes to may not be the project's, and a pipe isn't waited for. The project's folder itself can be a link. A link a session made is kept when it's a web address. Why something was left out never has a path in it.
 
 ## Decisions and sessions
 
-The decisions pane keeps decisions by repo and session, not by InOut project. A decision is a project's when its session is, by InOut's own records or the plugin's list of sessions. Any other from the same repo is counted, and the output says how many.
+The decisions pane keeps decisions by repo and session, not by InOut project. A decision is a project's when its session is, by InOut's own records or the plugin's list of sessions. It goes by its tab only when nothing knows its session, as a tab can move to another project. Any other from the same repo is counted, and the output says how many.
 
 A session's page is made from what InOut has: its account, plan, notes, closing answers and branch. No conversation is copied. Claude Code's docs say the format is internal and changes between versions.
 

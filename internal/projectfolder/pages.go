@@ -314,7 +314,7 @@ func (g Gathered) readme() string {
 	for _, r := range g.contents() {
 		b.WriteString("- `" + r[0] + "`: " + r[1] + "\n")
 	}
-	b.WriteString("\nInOut can't make a project from it yet.\n\n")
+	b.WriteString("\nInOut can't make a project from it.\n\n")
 	b.WriteString("## What isn't here\n\n")
 	for _, text := range g.missing() {
 		b.WriteString("- " + text + "\n")
@@ -368,7 +368,11 @@ func (g Gathered) missing() []string {
 	out := []string{
 		"The conversations themselves, which belong to Claude Code.",
 		"Where things were on this computer: the repo's folder, worktrees and each session's folder. A path somebody wrote in a post or a note is still there.",
-		"Cards that were deleted, and who has read which post.",
+		"Cards that were deleted.",
+	}
+	out = append(out, "What InOut keeps for itself about the project: the servers its sessions started, and who has been told of which post.")
+	if g.NoMine {
+		out = append(out, "Your own notes about the project: you have none.")
 	}
 	if g.HasMine {
 		out = append(out, "Your own notes about the project. inout project export with --my-notes takes them too.")
