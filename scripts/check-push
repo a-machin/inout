@@ -1,0 +1,32 @@
+#!/bin/sh
+# Looks through every commit github doesn't have yet for what shouldn't be made
+# public: anything like a credential, an email address, a work host or an
+# address inside a network. github is public, and what goes up can't be taken
+# back. scripts/release runs it first.
+#   scripts/check-push           lists what it finds and ends with 1
+#   scripts/check-push --read    says you've read those and they're made up
+set -eu
+cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+	"" | --read) ;;
+	*) echo "Usage: scripts/check-push [--read]" >&2; exit 2 ;;
+esac
+
+new=HEAD
+if git rev-parse --verify --quiet refs/remotes/github/main >/dev/null; then
+	new=refs/remotes/github/main..HEAD
+fi
+# The letters in brackets keep this file from being what it finds.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+git log -p --format='%h %s%n%b' "$new" >"$log" # by itself, so git failing stops this
+found=$(grep -E '^(\+|[0-9a-f]{7,} )|^[^-@ ]' "$log" |
+	grep -nEi 'gh[po]_|github_pa[t]_|glpa[t]-|xox[abp]-|AKIA[0-9A-Z]{16}|PRIVATE[ ]KEY|sk-an[t]-|sk_liv[e]|eyJ[A-Za-z0-9_-]{20,}\.|[a-z0-9._-]+@[a-z0-9.-]+\.(com|nz|net|org|io)|\.(ghe\.com|atlassian\.net|amazonaws\.com|cloudfront\.net)|(^|[^0-9.])(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+' |
+	grep -vE 'noreply@anthropic\.com|@example\.com|EXAMPLE|git@github\.com' || true)
+[ -n "$found" ] || exit 0
+printf '%s\n' "$found" # whole lines: a cut one could hide a real one
+if [ "${1:-}" != --read ]; then
+	echo "Read these. If they're all made up, run it again with --read (READ=1 for scripts/release)." >&2
+	exit 1
+fi

@@ -1,9 +1,14 @@
 #!/bin/sh
 # Tags the next version of main and pushes main and the tag to origin and
-# github. A runs this on their Mac.
+# github. github is public, so it first looks through what would go up
+# (scripts/check-push).
 #   scripts/release [--dry-run]
 #   BUMP=patch|minor|major  which part of the version to raise (default patch)
-#   SKIP_TESTS=1            skip the tests, for checking this script only
+#   READ=1                  you've read what scripts/check-push found
+#   SKIP_LINUX=1            leave out the Linux tests, which need Docker: the
+#                           release notes should then say Linux isn't tested
+#   SKIP_TESTS=1            leave out all the tests: for a commit that has just
+#                           had its full run, or for checking this script
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,12 +24,29 @@ esac
 die() { echo "$*" >&2; exit 1; }
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "Not on main - switch to main first."
-[ -z "$(git status --porcelain)" ] || die "There are uncommitted changes - commit or stash them first."
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "There are uncommitted changes - commit or stash them first."
+# A file git doesn't know of isn't in the release. In among the source it could
+# still be why the tests pass here, so that one stops it.
+extra=$(git ls-files --others --exclude-standard)
+if [ -n "$extra" ]; then
+	among=$(printf '%s\n' "$extra" | grep -E '\.go$|^(cmd|internal|plugins|scripts|third_party|docs)/|^go\.' || true)
+	[ -z "$among" ] || die "These aren't in git but are among the source, so the tests could be passing because of them. Commit or move them first:
+$among"
+	echo "Not in git, so left where they are and not in the release:"
+	printf '%s\n' "$extra" | sed 's/^/  /'
+fi
 git remote get-url github >/dev/null 2>&1 ||
 	die "No remote called github - add it with: git remote add github git@github.com:a-machin/inout.git"
 git fetch --quiet --tags origin || die "Could not fetch origin."
+git fetch --quiet github || die "Could not fetch github."
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
 	die "main is not the same as origin/main - push or pull first."
+
+if [ "${READ:-}" = 1 ]; then
+	scripts/check-push --read
+else
+	scripts/check-push || die "Nothing tagged."
+fi
 
 tagged=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1 || true)
 if [ -n "$tagged" ]; then
@@ -32,8 +54,12 @@ if [ -n "$tagged" ]; then
 fi
 
 if [ "${SKIP_TESTS:-}" != 1 ]; then
-	go test -race ./...
-	scripts/test-linux.sh
+	scripts/test # waits its turn with other runs
+	if [ "${SKIP_LINUX:-}" = 1 ]; then
+		echo "The Linux tests were left out."
+	else
+		scripts/test-linux.sh
+	fi
 fi
 
 latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
