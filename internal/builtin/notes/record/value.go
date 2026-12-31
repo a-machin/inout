@@ -332,8 +332,9 @@ func gone(value string) string {
 // isTemplate is what's in the outer brackets of {{name}}.
 var isTemplate = onUse(`^\{[^{}"']*\}$`)
 
-// standsFor is what's written where a password would go: [name], <your token>.
-var standsFor = onUse(`(?i)^(?:[a-z]+[ _-])*(?:names?|tokens?|pass(?:word|phrase)?|secrets?|keys?|values?|yours?|here|hidden|optional|required|string|id|x+)(?:[ _-][a-z]+)*$`)
+// standsFor is what's written where a password would go: [name], <token>. It's
+// one word, as of several any can be a passphrase's: <lantern-key-maple>.
+var standsFor = onUse(`(?i)^(?:names?|tokens?|pass(?:word|phrase)?|secrets?|keys?|values?|yours?|here|hidden|optional|required|string|id|x+)$`)
 
 // typedList is a list as Go writes it: []string{"x"}.
 var typedList = onUse(`^\[\][A-Za-z.\[\]]+\{`)

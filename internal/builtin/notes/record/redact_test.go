@@ -166,7 +166,9 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 			t.Errorf("%q leaves %q", text, got)
 		}
 	}
-	for _, text := range []string{"key " + strings.Repeat("0a1b", 10), "The password is swordfish.", "the token is *swordfish*", "password=[swordfish]", "password: {swordfish}", "--password [swordfish] x", "token={abcdef}", "password=<swordfish>"} {
+	for _, text := range []string{"key " + strings.Repeat("0a1b", 10), "The password is swordfish.", "the token is *swordfish*", "password=[swordfish]", "password: {swordfish}", "--password [swordfish] x", "token={abcdef}", "password=<swordfish>",
+		"passphrase: [swordfish horse battery key]", "WIFI_PASSWORD=<swordfish-key-maple>", "password={swordfish_key}", "mysql -p<swordfish-key> db", "--token [swordfish-secret-key]",
+		"Secret=;Password : swordfish-key-maple", "password=;token: swordfish-key-maple", "password: <lantern swordfish maple>", "Password:\nthe swordfish horse battery staple lantern maple velvet river stone"} {
 		if got := Redact(text); !strings.Contains(got, "[redacted]") {
 			t.Errorf("%q leaves %q", text, got)
 		}
@@ -246,7 +248,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		"| Token | Value |\n| --- | --- |\n| --space-2 | 8px |\n| color_bg | white |", "| Token | expires in 24h |", "token (optional): string", "first_pass: true", "--first-pass x", "Keys start sk-" + "ant-api03-.", "pypi-publish-to-the-test-index",
 		"inout ack --plugin <name> [--token <token>] (--went | --back) <id>", `{"usage": {"input_tokens": 9}}`, "tokens: 128000", "for _, l := range rows[r.Y+1 : r.Y+r.H-1] {", "float64(d) / float64(time.Millisecond)",
 		`pin := pinOf("p1", "a1")`, `box{name: "over", pass: map[string]bool{"ctrl+shift+g": true}}`, "DB_PASS= && run", "login: fixed in build42", "auth: see internal/server/auth.go:42", "pass: 12 of 14", "credentials: <yours>",
-		"BYPASS=1", "All tests pass: 42 of 42.", "Set the password to the one from the vault.", "Use the vault for the password.", "secretNames = []string{}", "## Password\n\nIt's kept in the vault.",
+		"BYPASS=1", "All tests pass: 42 of 42.", "Set the password to the one from the vault.", "Use the vault for the password.", "## Password\n\nIt's kept in the vault.",
 		"token: number", "Password: required", "password: <yours>", "password: {{password}}", `{"token": null, "secret": true}`, "auth: none", "PASS=$(cat key)", "--token-file x.txt", "sort --key=2", "key=value",
 		`{"msg":"reset password now","id":"Ab12cd","b":1}`, `{"msg":"set the password to use","id":"Ab12cd","b":1}`, `{"msg":"the password is wrong","id":"Ab12cd","b":1}`,
 		"Users are identified by their email.", "Sign in with password or key", "with password reset turned on",
@@ -254,8 +256,9 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		`[{"name":"API_TOKEN","value":""},{"name":"PORT","value":"80"}]`, `<input type="password" name="password" value="">`,
 		"use sha256 for the token", "use build42 as the token source", "PR1234 is the password reset change", "token bucket4j limits",
 		"if token == \"\":\n    stop()\nx = \"\"", `<input name="password" value=""/>`,
-		"Password:\nYou set this one yourself before the first run, as it isn't kept anywhere we can read.",
+
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
+		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
 		if got := Redact(text); got != text {

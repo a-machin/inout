@@ -205,16 +205,27 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 	signs := parts("·&·$·[·]·{·}·(·)·<·>·\"·'·`·\\·\\n·\\\"·,·;·:·=·==·|·#·--·/·.· ·!·${·$(·{{·}}·],·\"}·''·\"\"·\\\\·@·-·\t·\r\n·\x01·é·'\\''·, b=·;c=")
 	ends := parts("·\"·'·`·\\\"· next·\" next·' next·\n·\nnext line·\"}·\"]}·\",\"b\":2}·, b· && make test·|·@db/soup·</password>")
 	starts := parts("·ok ·# ·- ·  ·export ·{·say \"·it's '·https://x.example/a?b=1 ·user: sam\n")
+	joins := parts("-key-· key · secret ·-secret-·-here-·_name_· your ·-value-·-· ·_· the ·-token ·: · = ·${Hunter name ")
+	joining, opening := parts("-key-· key · secret ·-here-·_name_·-value-·-· ·_"), parts("·[·<·{·(·\"·'·`")
 	random := rand.New(rand.NewPCG(7, 7))
 	any := func(of []string) string { return of[random.IntN(len(of))] }
 	hid := 0
 	for range 20000 {
-		text := any(starts) + any(names) + any(links) + any(signs) + "QWa1" + any(signs) + "QWb2" + any(ends)
+		// Half of them are plain words, with one between them that by itself says
+		// there's no password. Some are all such words: <hidden-key-optional>.
+		before, one, two, between := any(signs), "QWa1", "QWb2", any(signs)
+		if random.IntN(2) == 0 {
+			one, two, between = "lantern", "maple", any(joins)
+			if random.IntN(3) == 0 {
+				before, one, two, between = any(opening), "hidden", "optional", any(joining)
+			}
+		}
+		text := any(starts) + any(names) + any(links) + before + one + between + two + any(ends)
 		if random.IntN(3) == 0 {
 			text += any(signs) + any(names) + any(links) + "QWc3" + any(ends)
 		}
 		first, now := firstRedact(text).text, Redact(text)
-		for _, half := range []string{"QWa1", "QWb2", "QWc3"} {
+		for _, half := range []string{"QWa1", "QWb2", "QWc3", "lantern", "maple", "hidden", "optional"} {
 			if !strings.Contains(text, half) || strings.Contains(first, half) {
 				continue
 			}
@@ -233,8 +244,8 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 	for text, want := range map[string]string{
 		"password=soup":       "password=[redacted]",
 		"password=null":       "password=null",
-		"token: <your token>": "token: <your token>",
-		"Password:\nSet it yourself in the shop's own settings, as nobody else can.": "Password:\nSet it yourself in the shop's own settings, as nobody else can.",
+		"token: <token>":      "token: <token>",
+		"token: <your token>": "token: <[redacted]>",
 	} {
 		if got := Redact(text); got != want {
 			t.Errorf("%q becomes %q, not %q", text, got, want)

@@ -242,14 +242,3 @@ func redactTables(text string) (cuts []span) {
 	}
 	return cuts
 }
-
-// ordinary are words of a sentence that the first check takes for a password,
-// as in "Password:" and a line that says to set it yourself.
-var ordinary = sync.OnceValue(func() map[string]bool {
-	words := map[string]bool{}
-	for _, w := range strings.Fields(`a an the it its this that you your we our i if is are was be and or not no as at by to of for from in on with
-		set use see ask put get add make when then there here what which who can must should will never always only one`) {
-		words[w] = true
-	}
-	return words
-})

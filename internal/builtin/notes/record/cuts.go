@@ -82,12 +82,29 @@ func afterFirst(m []int) (from, to int, ok bool) { return m[3], m[1], true }
 // of what one check took and the other didn't: "x" and x, or a comma after it.
 const harmless = " \t\r\n\"'`()[]{}<>,;:.\\=|*"
 
-// saysNothing says whether what the first check alone took is a word of a
-// sentence, or what's written where a password would go: null, <yours>.
-func saysNothing(left string) bool {
-	low := strings.ToLower(left)
-	return ordinary()[low] || plainWords()[low] || low == "redacted" || isPlaceholder(left) || standsFor().MatchString(left)
+// saysNothing says whether what the first check alone took, from start to end, is
+// what's written where a password would go, as null or <token>. It has to be all
+// that's given: a passphrase can have any word in it.
+func saysNothing(text string, start, end int, first, now []bool) bool {
+	left := text[start:end]
+	if !strings.EqualFold(left, "redacted") && !isPlaceholder(left) && !standsFor().MatchString(left) {
+		return false
+	}
+	for at := start - 1; at >= 0; at-- {
+		if strings.IndexByte(harmless, text[at]) < 0 {
+			if first[at] || now[at] {
+				return false // the rest of it is before
+			}
+			break
+		}
+	}
+	return endsValue().MatchString(text[end:min(end+100, len(text))])
 }
+
+// endsValue is what's after a value: the end of the line or of what it's in, or
+// the next name.
+var endsValue = onUse("^[\"'`\\\\]*[)}\\]>](?:[^A-Za-z0-9_-]|$)|" +
+	"^[ \t\"'`)}\\]>*\\\\]*(?:$|\\.(?:[ \t\r\n]|$)|[\r\n|;&]|,[ \t]*(?:$|[\r\n\"'{\\[]|[A-Za-z_][A-Za-z0-9_.-]*[\"']?[ \t]*[:=]))")
 
 // lineBreak says whether the letter at at is the n of \n, as JSON writes a line
 // break. Without it the JSON can't be read.
@@ -95,8 +112,8 @@ func lineBreak(text string, at int) bool {
 	return at > 0 && text[at-1] == '\\' && strings.IndexByte("nrt", text[at]) >= 0
 }
 
-// takeBoth is text without what either check took. The first one can take a
-// word of a sentence, so signs and words that are harmless stay.
+// takeBoth is text without what either check took, but for harmless signs and
+// words that say nothing.
 func takeBoth(text string, first, now []bool) string {
 	for from := 0; from < len(text); from++ {
 		if !first[from] || now[from] {
@@ -106,10 +123,13 @@ func takeBoth(text string, first, now []bool) string {
 		for to < len(text) && first[to] && !now[to] {
 			to++
 		}
-		if left := strings.Trim(text[from:to], harmless); left != "" && !saysNothing(left) && !(len(left) == 1 && lineBreak(text, from)) {
+		if left := strings.Trim(text[from:to], harmless); left != "" {
 			start := from + strings.Index(text[from:to], left)
-			for i := start; i < start+len(left); i++ {
-				now[i] = true
+			end := start + len(left)
+			if !(len(left) == 1 && lineBreak(text, from)) && !saysNothing(text, start, end, first, now) {
+				for i := start; i < end; i++ {
+					now[i] = true
+				}
 			}
 		}
 		from = to

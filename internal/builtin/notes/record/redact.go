@@ -66,12 +66,19 @@ var (
 	givenName = onUse(`(?i)^(?:auth|authorization|key|pat)$`)
 	pinName   = onUse(`^(?i:pin|pin[ _-]?code|otp|2fa)$`)
 	numberIn  = onUse(`^-?[0-9.]+(?:[;)}\]]|,?\s*$|,\S)`)
-	pinValue  = onUse(`^[0-9]{4,8}\b`)
+	// A way to sign in or a kind of key, and not one: auth: oauth2.
+	aWay = onUse(`(?i)^(?:oauth[12]?|saml2?|sha[0-9]{1,3}|[hre]s(?:256|384|512)|ed25519|value[0-9]*)[;)}\]"',]*$`)
+	// What's said of one: --token-file x.
+	aboutOne = onUse(`(?i)[_-](?:file|path|dir|url|name|id|type)$`)
+	pinValue = onUse(`^[0-9]{4,8}\b`)
 )
 
 // inBrackets is that value is what's in [] or {}, so it's no sentence.
 func weakGives(name, value string, given, inBrackets bool) bool {
 	value = strings.TrimLeft(value, "[{ \t\r\n")
+	if aWay().MatchString(value) || !inBrackets && aboutOne().MatchString(name) {
+		return false
+	}
 	if inBrackets && (weakName().MatchString(name) || pinName().MatchString(name)) {
 		return slices.ContainsFunc(strings.Fields(value[:min(len(value), weakLine)]), loosely)
 	}
@@ -155,7 +162,7 @@ var (
 	afterEmpty   = " \t\r\n,;)}]&|>:/"
 	// The next setting, after one that's given nothing: Secret=;Server=db, or
 	// DB_PASS= and a line that sets another.
-	nextOnLine = onUse(`^[;&][ \t]*[A-Za-z_]+(?: [A-Za-z]+)?=[^=]`)
+	nextOnLine = onUse(`^[;&][ \t]*[A-Za-z_]+(?: [A-Za-z]+)?[ \t]*(?:=[^=]|:[ \t])`)
 	nextBelow  = onUse(`^(?:export[ \t]+)?(?:[A-Za-z_][A-Za-z0-9_.-]*[ \t]+=[ \t]|[A-Z][A-Z0-9_]*=[^=]|[a-z][a-z_.-]*=[^=])`)
 	// "password": {"type": "string"} says what kind it is.
 	aSchema     = onUse(`^\{\s*["']?(?:type|\$ref)["']?\s*:\s*["']?(?:string|object|number|integer|boolean|array|password|text|#)`)
@@ -246,8 +253,11 @@ func valueOf(text string, at int, name, separator string, named, in *quotes) (st
 	if nothing := givenNothing().FindString(text[at:min(at+8, len(text))]); nothing != "" && strings.TrimRight(separator, " \t\n") != separator {
 		return at, at // DB_PASS= && run
 	}
-	if m := inAngles().FindStringSubmatch(text[at:min(at+60, len(text))]); m != nil && standsFor().MatchString(m[1]) {
-		return at, at // <your token>
+	if m := inAngles().FindStringSubmatch(text[at:min(at+100, len(text))]); m != nil {
+		if standsFor().MatchString(m[1]) {
+			return at, at // <token>
+		}
+		return at + 1, at + 1 + len(m[1])
 	}
 	under := strings.Contains(separator, "\n")
 	if line := text[at:min(at+100, len(text))]; under && nextBelow().MatchString(line) || !under && separator == strings.TrimRight(separator, " \t") && nextOnLine().MatchString(line) {

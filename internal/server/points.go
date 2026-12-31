@@ -26,7 +26,7 @@ const (
 
 	// A longer message isn't split. The hook waits a second for the answer, and
 	// taking the secrets out of a very long one could take more than that.
-	pointsRead = 32 << 10
+	pointsRead = 16 << 10
 )
 
 // points takes a hook event from tab's Claude. For a message with several
