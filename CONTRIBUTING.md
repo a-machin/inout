@@ -1,6 +1,6 @@
 # Contributing to InOut
 
-This document gets you from a fresh clone to a change you can see running, and says what a pull request needs. If a coding agent is doing the work, it reads [CLAUDE.md](CLAUDE.md), which has the rules that cost a redo when they're missed. They apply to people too.
+This document gets you from a fresh clone to a change you can see running, and says what a pull request needs. If a coding agent is doing the work, it reads [CLAUDE.md](CLAUDE.md), which has the rules that are easy to miss. They apply to people too.
 
 ## From a clone to a change you can see
 
@@ -19,7 +19,7 @@ dir=$(scripts/throwaway new)
 scripts/throwaway run "$dir" inout
 ```
 
-Now change something. A good first one is the line "…then the guide" in `internal/app/help.go`, which help (`ctrl+shift+?`) shows under its list of keys. Close the window with `ctrl+b` then `d`, then clear the old throwaway away and start one with your change in it:
+Now change something. A good first one: in `internal/app/help.go`, find `then the guide` and make it `then the docs`. Help shows that line under its list of keys. Close the window with `ctrl+b` then `d`, remove the old throwaway and start one with your change in it:
 
 ```
 scripts/throwaway remove "$dir"
@@ -27,7 +27,9 @@ dir=$(scripts/throwaway new)
 scripts/throwaway run "$dir" inout
 ```
 
-`scripts/throwaway new` builds your checkout each time. `list` shows what runs from a throwaway, `stop` stops that and nothing else, and `remove` stops it and deletes the folder. Never use `pkill` or `killall` for this: what they match can be your own sessions.
+Press `ctrl+b` then `?` for help, and search it with `/`, `then the`, enter. There's your change.
+
+`scripts/throwaway new` builds your checkout each time. A Claude started in a throwaway isn't signed in, as its home is empty. `scripts/throwaway run --real-home "$dir" inout` gives it yours. `list` shows what runs from a throwaway, `stop` stops that and nothing else, and `remove` stops it and deletes the folder. Never use `pkill` or `killall` for this: what they match can be your own sessions.
 
 ## Tests
 
@@ -44,7 +46,7 @@ The first runs one package. The second runs the tests with either word in their 
 - `scripts/test -base ./internal/app -run '^TestName$'` runs one test without your change, to see whether it failed before it.
 - `make lint` runs `go vet`.
 - `make test-linux` runs the tests in a Linux container, and needs Docker.
-- Many tests in `internal/app` compare a whole screen with a file in `testdata`. When you change how something looks, read the difference before you write the file again.
+- Many tests in `internal/app` compare a whole screen with a file in `testdata`. When you change how something looks, read the difference first, then write the file again with `scripts/test ./internal/app -run '^TestName$' -update`.
 
 ## Running your own build every day
 
@@ -71,14 +73,14 @@ The first runs one package. The second runs the tests with either word in their 
 - **A test** that fails without it.
 - **Its docs.** Tests check that every key, setting and command in the docs is a real one, and that every key and setting is there. A setting's row is in [settings.md](docs/settings.md) and a key's in [keys.md](docs/keys.md).
 - **The [design guidelines](docs/design-guidelines.md)**, when it shows on screen. There's a list to go through at the end.
-- **A check on what it spends.** Anything that calls a model, starts a turn in a session or adds text to one goes through `internal/spend`, so that turning `tokenUse` down stops it.
+- **A check on what it spends.** Anything that calls a model, starts a turn in a session or adds text to one goes through `internal/spend`, so that turning `tokenUse` down stops it, or makes it shorter or wait.
 - **Nothing slow in the window.** `internal/app` reads no files while it draws or takes a key.
 - **Made-up names only** in code, tests, pictures and commits. This repo is public.
 - **Plain words**, in UK English, on screen and in the docs.
 
 ## Proposing something
 
-For a small fix, open a pull request. For a new feature, or anything that changes how InOut behaves, open an issue first and say what you want to do and what happens today, with an example. That way you don't build something that doesn't fit.
+For a small fix, fork the repo and open a pull request. For a new feature, or anything that changes how InOut behaves, open an issue first and say what you want to do and what happens today, with an example. That way you don't build something that doesn't fit.
 
 A pull request says what was wrong or missing, what changes for somebody using InOut, and what you ran to check it.
 

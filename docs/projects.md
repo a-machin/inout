@@ -44,8 +44,8 @@ It works in the `harness/` folder in the state folder. When you open it after it
 
 ```json
 "standingProjects": [
-  {"name": "InOut", "cwd": "~/inout",
-   "prompt": "This is the InOut project, for anything about InOut itself (the app in ~/inout). Read notes.md in this folder if it's there, then wait for me."},
+  {"name": "Recipe app", "cwd": "~/code/recipe-app",
+   "prompt": "This is the Recipe app project, for anything about the app in ~/code/recipe-app. Read notes.md in this folder if it's there, then wait for me."},
   {"name": "General",
    "prompt": "This is General, for things that don't belong to any piece of work. Read notes.md in this folder if it's there, then wait for me."}
 ]

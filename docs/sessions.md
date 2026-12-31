@@ -4,7 +4,7 @@ What a Claude session shows, and what you can do with one.
 
 ## Claude in a tab
 
-A Claude tab is one opened with the prefix then `c`, or a tab where you start `claude` from its shell. Claude Code's hooks tell InOut what Claude is doing (`inout setup` sets them up), and its row in the sessions list shows it at the right:
+A Claude tab is one opened with the prefix (`ctrl+b`) then `c`, or a tab where you start `claude` from its shell. Claude Code's hooks tell InOut what Claude is doing (`inout setup` sets them up), and its row in the sessions list shows it at the right:
 
 | At the right | Means |
 | --- | --- |
@@ -230,7 +230,7 @@ Real work is ten minutes or more, with a file changed or a commit made. Main age
 
 Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
 
-**What it costs.** It's asked while the conversation is still cached, which lasts an hour, and never later: not after the Mac has slept through it, and not when Claude Code is using its five-minute cache or InOut can't tell. These are from the token counts of 205 sessions over 21 days on one Mac, in input-token equivalents, by Claude's published prices.
+**What it costs.** It's asked while the conversation is still cached, which lasts an hour, and never later: not after the Mac has slept through it, and not when Claude Code is using its five-minute cache or InOut can't tell. These are estimates, in input-token equivalents, by Claude's published prices.
 
 | | Typical session |
 |---|---|
@@ -239,7 +239,7 @@ Closing a session that's answering, or archiving its project, waits for the answ
 | Asked once the cache has gone | about 480,000 |
 | Asking all the sessions that did real work, once each | 0.3% to 0.5% of what all main sessions used. Twice each at most, so about 1% at worst |
 
-It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. The cheap case hasn't been seen for real yet: the one real run cost about 60,000 after an exit and resume, and a conversation that size is reckoned at about 4,000 when it's all cached. So InOut keeps what each one used. The Session block says it under the answers ("asked at 15:40 · about 4,000 tokens"), the record has the counts, and neither says anything when they can't be read. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](settings.md#settings-and-state) on `low` nobody is asked by itself, and with the setting on the block says so.
+InOut keeps what each one used. The Session block says it under the answers ("asked at 15:40 · about 4,000 tokens"), the record has the counts, and neither says anything when they can't be read. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](settings.md#settings-and-state) on `low` nobody is asked by itself, and with the setting on the block says so.
 
 ## Several goes at one job
 
@@ -380,7 +380,7 @@ Type a rough prompt to a Claude, don't press enter, and press `ctrl+b` then `W` 
 
 The brief is written by Claude (Sonnet) from your draft, the session's project, repo, branch, summary and last few messages, and your own `~/.claude/CLAUDE.md` for how you like things written. If it names a file, link, ticket or number that's in none of those, the float says which. A command such as `/loop` at the start stays as it is, and so do images and files you name. In a long draft, a pasted log or code is put back from your draft line for line rather than written out again. Check the crossed-out words for anything you want kept.
 
-InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it only works in Claude tabs started with this version. An older one has to be closed and reopened (`ctrl+b` then `x`, then `ctrl+b` then `u`), which carries on its conversation but not what's in its box. Updating the tab isn't enough, as that leaves Claude running. Your own `ctrl+g` opens your usual editor as before. A Claude you started by typing `claude` in a shell isn't covered.
+InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it works only in Claude tabs InOut opened, and not in a Claude you started by typing `claude` in a shell. Your own `ctrl+g` opens your usual editor as before.
 
 ## Timeline and project changes
 
@@ -425,7 +425,7 @@ When a save fails, or a Claude writes to the same file:
 
 ### A tab's note
 
-A tab's note is the floatterm's file (`<repo>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use it while you have both. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
+A tab's note is a file in `.nvim/fterm/notes/` in the repo. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the sessions list shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
 
 | Key | Does |
 | --- | --- |

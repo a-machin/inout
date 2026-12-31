@@ -8,27 +8,43 @@ This page lists every file InOut writes outside its own folders, what it uses of
 
 | What | Where | Does it ask? |
 | --- | --- | --- |
+| InOut itself | `~/.local/bin/inout`, and `inout.old` beside it after an update | No |
 | Hooks for Claude Code | `~/.claude/settings.json`. Only InOut's own hooks are added, changed or taken out | No |
-| An MCP server called `inout` | Wherever `claude mcp add --scope user` puts it | No |
+| An MCP server called `inout` | Claude Code's own list for your user: setup runs `claude mcp add --scope user` | No |
 | `~/.local/bin` on your `PATH` | `.zshrc`, `.bashrc` or `.profile`, when it isn't there already | Yes |
 | On Linux, a font setting so emoji draw | `~/.config/fontconfig/conf.d/60-inout-color-emoji.conf` | Yes |
 
-When InOut starts, it also puts its Claude Code hooks and MCP server right if they point at an InOut that has gone, and says so.
+When InOut starts, it also puts its Claude Code hooks and MCP server right if they point at an InOut that has gone, and says so. It adds any hook a newer InOut needs without saying.
+
+These are written later:
+
+| What | Where | Does it ask? |
+| --- | --- | --- |
+| Decisions your sessions put to you, and your answers | `~/.claude/decisions`, in a folder for each repo | No |
+| Weekly suggestions you accept | The instruction files they change, such as `CLAUDE.md`, skills and settings | Yes, you accept each one |
+| A copy of your setup | `~/inout-setup.json`, or a file you name | Only when you run `inout config save` |
 
 ### Its own folders
 
 - `~/.config/inout` has your settings, themes, roles and agents, and the list of plugins.
-- `~/.local/share/inout` has everything else: tabs, projects, notes, the forum and board, logs, and what was said in your sessions so that you can search it, with passwords and keys taken out where InOut spots them.
-- `~/.local/share/inout/instructions.git` is a history of your instruction files, kept on your computer: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, your skills and Claude's memory files, and InOut's roles and settings. InOut looks for changes every five minutes, so the weekly suggestions can be undone. Files that look like secrets are left out by their names.
+- `~/.local/share/inout` has everything else: tabs, projects, notes, the forum and board, logs, and a copy of what was said in your sessions, for search. That copy has passwords and keys taken out where InOut spots them. Notes, forum posts and decisions are kept as they were written.
+- `~/.local/share/inout/instructions.git` is a history of your instruction files, kept on your computer: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, your skills and Claude's memory files, and InOut's roles and settings. InOut looks for changes every five minutes, so the weekly suggestions can be undone. It does this with weekly suggestions off, too. Files that look like secrets are left out by their names, and values in settings files that could be secrets are blanked. The other files are kept as they are, so a password in your `CLAUDE.md` stays in the history.
 
 `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` move the two folders.
 
 ### In your repos
 
-- A tab's note, and the summary InOut keeps of a Claude session, go in `.nvim/fterm/notes` in the repo's main checkout. That folder shows in `git status`. Add `.nvim/fterm/` to your ignore file if you don't want to see it.
-- When a session is started in a worktree of its own, InOut makes the worktree beside the repo, with a new branch.
+- A tab's note, and the summary InOut keeps of a Claude session, go in `.nvim/fterm/notes` in the repo's main checkout. That's only a folder's name: you don't need Neovim. That folder shows in `git status`. Add `.nvim/fterm/` to your ignore file, or `git add -A` picks it up. Outside a repo it goes in the folder the tab is in.
+- When a session is started in a worktree of its own, InOut makes the worktree beside the repo, with a new branch. Trying a job several ways makes two to four. They stay until you delete them.
 
 InOut never pushes, pulls or commits in your repos by itself. Your agents may.
+
+### How Claude behaves in it
+
+- Claude's own question box is turned down, and the session is told to put the question in the Decisions tab. `inout plugin off decisions` stops that.
+- A session can't run `pkill` or `killall`, as what they match can be your other sessions, or start a second copy of a dev server that's running. `stopPkill` and `stopServerCopies` in [Settings](settings.md) turn those off.
+- Claude Code's own permission questions are as you have them. InOut starts Claude with no permission flags.
+- Each Claude in a tab loads a small add-on of InOut's, and zsh starts with a few lines of InOut's before your own files. None of your files are changed for either.
 
 ## What it uses of your Claude plan
 
@@ -39,17 +55,19 @@ These happen by themselves:
 | What | Set to low |
 | --- | --- |
 | A small Claude writes a session's summary after each of its turns (Haiku, unless you choose Sonnet) | Stops. `r` in a session's record writes one |
-| A Claude checks each decision a session puts to you: whether it's clear and new (Sonnet), and as easy to undo as it says (Haiku) | Stops. Each says it wasn't checked, and `v` checks it |
+| Sonnet checks each decision a session puts to you, for whether it's clear and new. Haiku checks how easy it is to undo, when the session would settle it itself | Stops. Each says it wasn't checked, and `v` checks it |
 | A small Claude writes up the answer to a quick question | Stops. The answer is still in the question's tab |
 | On Mondays at 09:00, a session suggests changes to your instruction files | Stops. You can start one |
 | The main harness gets a first message when it starts | Stops. It waits for you |
 | A main agent is asked, once, what its project is about | Stops |
-| A forum post wakes the sessions it names | Held. A post waits for the session's next turn |
-| Short notes to sessions: another session is changing the same place, your message has several points, names of dev servers, loose ends to record | Stops |
-| A session that asked you something in chat is sent back to put it in the decisions pane | Stops. InOut tells you about the question instead |
-| Notes that a command was stopped, a wait has ended, a post was corrected or text was taken out | Kept, some of them shorter |
+| A forum post wakes the sessions it names | Partly. A post marked as able to wait comes with the session's next turn, and one to everybody wakes nobody. Others still wake the sessions they name |
+| Short notes to sessions: another session is changing the same place, your message has several points, names of dev servers, [loose ends](sessions.md#loose-ends) to record | Stops |
+| A session that asked you something in chat is sent back to put it in the [Decisions tab](sessions.md#notifications) | Stops. InOut tells you about the question instead |
+| A main agent is told when a session under it stopped part way | Kept |
+| Notes that a command was stopped, a wait has ended, a post was corrected, who a post woke, or text was taken out | Kept, some of them shorter |
+| Each Claude session is given InOut's instructions and tools as it starts | Kept |
 
-These happen only when you ask for them, so low doesn't stop them: improving a prompt, trying a job several ways, a tour of a change, sending a session back to finish its loose ends, finishing up and carrying on. Closing questions are off until you turn them on.
+These happen only when you ask for them, or say yes to an agent that does, so low doesn't stop them: improving a prompt, trying a job several ways, a tour of a change, sending a session back to finish its loose ends, finishing up and carrying on. Closing questions are off until you turn them on.
 
 A usage limit for one project is separate: see [A usage budget](sessions.md#a-usage-budget).
 
@@ -65,8 +83,11 @@ There's no telemetry, no account and no server of ours. These are all the connec
 | `claude` | For the calls in the list above | To Anthropic: see below |
 | `gh` | When a session asks to be woken by a pull request, a run, an issue or a release | Requests to GitHub that only read |
 
-To write a summary, InOut sends Claude the last turn of the session, its branch and the summary so far. To check a decision, it sends the decision. Passwords and keys InOut recognises are taken out of a turn first. To improve a prompt, it sends your draft and your `~/.claude/CLAUDE.md` as they are, with the session's recent messages.
+What goes to Anthropic in each:
 
-The weekly suggestions read a digest made on your computer. What you typed isn't quoted in it unless you turn that on.
+- **A summary:** the session's last turn, with the tools it ran and some of what they gave back, its branch and the summary so far. Passwords and keys InOut recognises are taken out first.
+- **A check on a decision:** the decision as the session wrote it, with the titles and answers of recent ones. Nothing is taken out.
+- **Improving a prompt** (Sonnet): your draft and your `~/.claude/CLAUDE.md` as they are, and the session's recent messages, summary, project, repo and branch with passwords and keys taken out.
+- **The weekly suggestions:** this is a Claude session. It reads a digest of your week made on your computer, with project names and the names of commands, and a copy of your instruction files. What you typed isn't quoted unless you turn that on.
 
 Agents and plugins are programs of their own. What they send is up to them and their settings.

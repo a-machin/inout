@@ -9,7 +9,7 @@ Start with the [README](../README.md) if you haven't used InOut before. These pa
 | [Installing and updating](install.md) | Installing, what `inout setup` does, updates, Linux, and removing it |
 | [What it changes, spends and sends](what-it-touches.md) | Every file InOut writes outside its own folders, what it uses of your Claude plan, and what leaves your computer |
 | [Keys](keys.md) | Every key |
-| [The window](window.md) | The lists, the palette, search, the overview, the floats, the board and the mouse |
+| [The window](window.md) | The lists, search, the overview, the pop-up panels (floats), the board and the mouse |
 | [Splits](splits.md) | Tabs side by side |
 | [Sessions](sessions.md) | What a Claude session shows and what you can do with one: notes, summaries, questions, waiting, dev servers |
 | [Projects](projects.md) | Projects, their main agents, roles and the forum |
