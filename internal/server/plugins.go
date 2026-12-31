@@ -86,6 +86,9 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
 		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID),
 		Placed: r.Placed, Reopened: r.Reopened}
+	// A tab that had one and now has none, in the same project, is to the Decisions
+	// plugin a new session nobody is known to have started, which it holds down. So
+	// an open tab's becomes unknown only for that (Hook) or a move (MoveToProject).
 	if r.Placed != nil && r.Placed.How == store.PlacedUnknown {
 		t.Placed = nil
 	}
