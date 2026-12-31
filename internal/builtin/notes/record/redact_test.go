@@ -169,6 +169,9 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"credentials:\n```\nsk" + "-ant-abcdefghijklmnop\nzebra7 maple\n" + strings.Repeat("and so on\n", 600) + "```\n", "auth:\n```\n\nuser sam zebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\nRun:\n```sh\nmake test\n```\n",
+		"password: >\n  ```\n  zebra7\n  ```\nnext: 1", "password:\n>\n  ```\n\n  a\n  zebra7\n", "--login ```zebra7\nx y z\n> password:\n> ```\n> abc1\n",
+		"1. ```sh\n   make\n   ```\n2. password:\n   ```\n   abc1\n   zebra7\n   ```\n3. ```sh\n   ls\n   ```\n", "password:\n- ```\n  abc1\n  zebra7\n  ```\n",
+		"````md\npassword:\n```\n\nuser sam\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n````\n", "> password:\n> ```js\n> abc1\n> zebra7\n> ```\n", ">password:\n>\n>````SH title\n>abc1\n>zebra7\n>````\n",
 		// In a list, in a quote and in both, with a password that isn't on the first line.
 		"- password:\n  ```\n  abc1\n  zebra7\n  ```\n", "* **Password:**\n\n\t```\n\n\tzebra7\n\t```\n", "> password:\n> ```zebra7\n> ```\n", ">> token:\n>> ```json\n>> {}\n>> zebra7\n>> ```\n",
 		"- password:\n  ```\n  abc1\n  zebra7\n```\n", "- password:\n  ```\n  a\n      ```\n  zebra7\n  ```\n", "- first:\n  ```\n  ls\n  ```\n- password:\n  ```\n  abc1\n  zebra7\n  ```\n",
@@ -256,6 +259,7 @@ func TestRedactKeepsWhatComesAfter(t *testing.T) {
 		"curl https://x.example && docker run -u 1000:1000 soup":                                               "curl https://x.example && docker run -u 1000:1000 soup",
 		`{"password": {"type": "string", "default": "abc1"}}`:                                                  `{"password": {[redacted]}}`,
 		"login:\n```\nbuild42 --token abcdef\n```\n":                                                           "login:\n```\nbuild42 --token [redacted]\n```\n",
+		"login:\n```\nbuild42 --password='a b'\n```\n":                                                         "login:\n```\nbuild42 --password='[redacted]'\n```\n",
 		"password:\r\nswordfish\r\nx":                                                                          "password:\r\n[redacted]\r\nx",
 	} {
 		if got := Redact(text); got != want {
@@ -298,7 +302,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
 		"Copy this:\n```\nDB_USER=sam\nDB_PASSWORD=\n```\n\nThen start it.\n", "Copy this:\n```\nDB_PASSWORD=\n```\n\n" + strings.Repeat("Then start it.\n", 400) + "```\nmake test\n```\n",
-		"- Steps:\n\n  ```sh\n  make test\n  ```\n\n  Then start it.\n", "> Copy this:\n> ```\n> DB_PASSWORD=\n> ```\n>\n> Then start it.\n", "- Copy this:\n  ```\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n",
+		"- ```sh\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n", "- Steps:\n\n  ```sh\n  make test\n  ```\n\n  Then start it.\n", "- Copy this:\n  ```\n  DB_PASSWORD=\n  ```\n\n  Then start it.\n",
 		"Steps:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "Login:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "DB_PASS:\n```\n$HOME\n```\n",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
