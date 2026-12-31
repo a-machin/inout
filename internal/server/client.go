@@ -440,7 +440,7 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
-			if c.unread(id, m) {
+			if c.unread(id, m, tm) {
 				return
 			}
 			c.srv.tabs.keyed(id)
@@ -455,7 +455,7 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypePaste:
 		c.inputIn(m, "a paste", func(id string, tm *term.Term) {
-			if c.unread(id, m) {
+			if c.unread(id, m, tm) {
 				return
 			}
 			if m.Text != "" {
@@ -1208,7 +1208,8 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		if !in.untilStarted(c.srv, typed) {
 			return
 		}
-		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
+		clears := m.Key != nil && m.Key.Interrupts() // it runs nothing, so it never waits
+		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) && !clears {
 			// Pressed before they can have read what was typed for them. The wait
 			// starts again, or a held enter, or a line still being typed, would
 			// outlast it.

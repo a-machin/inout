@@ -759,7 +759,7 @@ func (c *client) typeAtPrompt(m protocol.Message, tab, dir string, can func(stri
 					return
 				}
 				// Before what shows it, so the window knows that for what it is.
-				c.send(protocol.Message{Type: protocol.TypeTyped, ID: ask, Tab: tab, Text: command})
+				c.send(protocol.Message{Type: protocol.TypeTyped, Read: true, ID: ask, Tab: tab, Text: command})
 				s.setToRead(tab, true, command)
 				if _, err := in.typeText(s, command, false); err != nil {
 					s.setToRead(tab, false, "")

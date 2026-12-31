@@ -56,6 +56,7 @@ type typedForThem struct {
 	text   string // its end, with no spaces
 	before int    // how often that was on the screen already
 	shows  bool   // it's on the screen now
+	told   bool   // the server says when it's been entered
 	read   bool   // the terminal has answered once, so it has been read
 
 	// Where asking the terminal has got to. enters is how many enters had come
@@ -125,7 +126,13 @@ func (m *Model) question(tab string, tick int) tea.Cmd {
 
 // commandTyped is the server typing it, or, with no ask, saying that one it
 // typed before is still to be read: any window that goes to the tab is told.
-func (m *Model) commandTyped(ask, tab, text string) {
+func (m *Model) commandTyped(msg protocol.Message) {
+	ask, tab, text := msg.ID, msg.Tab, msg.Text
+	defer func() {
+		if c := m.toRead[tab]; c != nil {
+			c.told = msg.Read
+		}
+	}()
 	c := m.toRead[tab]
 	if ask == "" && c != nil && c.typed {
 		return // known, and it may have been read by now
@@ -170,6 +177,19 @@ func (m *Model) inView(tab string) bool {
 		(m.shell.float == nil || m.openTabFloat() != nil)
 }
 
+// fits reports whether this window draws all of tab's screen. It can be the size
+// of another window that was typed in last, with the command below or beside
+// what this one draws.
+func (m *Model) fits(tab string) bool {
+	s := m.screens[tab]
+	i := slices.IndexFunc(m.sentShown, func(t protocol.ShownTab) bool { return t.Tab == tab })
+	if s == nil || i < 0 {
+		return true
+	}
+	size := m.sentShown[i]
+	return len(s.lines) <= size.Rows && !slices.ContainsFunc(s.lines, func(l string) bool { return ansi.StringWidth(l) > size.Cols })
+}
+
 // commandsDue has the terminal asked about the command in view, unless it has
 // been since the last enter.
 func (m *Model) commandsDue() {
@@ -178,7 +198,7 @@ func (m *Model) commandsDue() {
 	}
 	tab := m.termID()
 	c := m.toRead[tab]
-	if c == nil || !c.typed || !m.inView(tab) || (c.waiting || c.asked || c.ready) && c.enters == m.enters {
+	if c == nil || !c.typed || !m.inView(tab) || !m.fits(tab) || (c.waiting || c.asked || c.ready) && c.enters == m.enters {
 		return
 	}
 	c.shows = c.shows || m.timesShown(tab, c.text) > c.before || m.now().Sub(c.since) >= showsWithin
@@ -200,7 +220,7 @@ func (m *Model) askTerminal(t readTick) tea.Cmd {
 		return nil
 	}
 	c.waiting = false
-	if !m.inView(t.tab) || m.now().Sub(m.enterAt) < repeatWithin {
+	if !m.inView(t.tab) || !m.fits(t.tab) || m.now().Sub(m.enterAt) < repeatWithin {
 		return nil
 	}
 	if m.termSilent {
@@ -260,6 +280,10 @@ func (m *Model) unreadCommand(tab string, msg *protocol.Message) bool {
 	if c == nil {
 		return false
 	}
+	if key != nil && key.Interrupts() {
+		msg.Read = c.read
+		return false // it runs nothing, and keeps one that's still to come from being typed
+	}
 	if !c.typed && m.now().Sub(c.since) < typedWithin {
 		m.notice = commandToCome
 		return true
@@ -268,17 +292,17 @@ func (m *Model) unreadCommand(tab string, msg *protocol.Message) bool {
 	if key != nil && key.Enters() {
 		if c.ready && m.enters == c.enters+1 {
 			msg.Read = true
-			if key.RunsLine() {
+			if !c.told {
 				delete(m.toRead, tab)
 			}
 			return false
 		}
 		m.notice = enterMayBeHeld
-		return true
+		return !c.told || m.fits(tab) // as below
 	}
 	msg.Read = c.read
-	if c.read || key != nil && key.Interrupts() {
-		return false
+	if c.read || c.told && !m.fits(tab) {
+		return false // unmarked, all it does is have the server give the tab this window's size
 	}
 	m.notice = notYetRead
 	return true

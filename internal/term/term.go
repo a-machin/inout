@@ -338,6 +338,19 @@ func (t *Term) SendKey(k uv.Key) {
 	t.sendKey(k)
 }
 
+// EntersLine reports whether k is what a shell enters its line with, by what the
+// program would be sent for it as its modes are now.
+func (t *Term) EntersLine(k uv.Key) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k.Mod &^= uv.ModCapsLock | uv.ModNumLock
+	seq, ok := kitty.Encode(k, t.modes.kitty.Current())
+	if !ok {
+		seq = t.emu.KeySequence(uv.KeyPressEvent(k))
+	}
+	return seq == "\r" || seq == "\n"
+}
+
 func (t *Term) sendKey(k uv.Key) {
 	// Kitty terminals add caps lock and num lock to the modifiers of any key
 	// they send as an escape code, and the disambiguate flag the window always

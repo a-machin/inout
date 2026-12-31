@@ -15,7 +15,13 @@ import (
 // the server's own wait. other is another window, on another tab.
 func commandToRead(t *testing.T) (srv *Server, ts *Tabs, c, other *testClient, id, made string) {
 	t.Helper()
-	srv, ts, c, dir, open := goShell(t, "PROMPT='ready> '\n")
+	return commandToReadWith(t, "")
+}
+
+// commandToReadWith has rc in the shell's .zshrc too.
+func commandToReadWith(t *testing.T, rc string) (srv *Server, ts *Tabs, c, other *testClient, id, made string) {
+	t.Helper()
+	srv, ts, c, dir, open := goShell(t, "PROMPT='ready> '\n"+rc)
 	on := srv.windows()[0]
 	on.mu.Lock()
 	first := on.focused
@@ -59,7 +65,7 @@ var (
 
 func isTyped(tab, text string) func(protocol.Message) bool {
 	return func(m protocol.Message) bool {
-		return m.Type == protocol.TypeTyped && m.Tab == tab && m.Text == text && m.ID == ""
+		return m.Type == protocol.TypeTyped && m.Tab == tab && m.Text == text && m.ID == "" && m.Read
 	}
 }
 
@@ -118,28 +124,69 @@ func TestAShellIsOrdinaryOnceItsCommandIsEntered(t *testing.T) {
 	}
 }
 
-// None of these runs the command, and it can still be at the prompt after: ctrl+c
-// in a history search, an enter that only adds a line, and two that a shell is
-// sent nothing for.
+// kittyKeys has a shell take shift+enter as a key of its own, to add a line.
+const kittyKeys = "print -n '\\e[>1u'\nadd-line() { LBUFFER+=$'\\n' }\nzle -N add-line\nbindkey '^[[13;2u' add-line\n"
+
+// None of these runs the command, and it can still be at the prompt after.
 func TestWhatLeavesACommandAtThePromptLeavesItUnread(t *testing.T) {
-	for name, keys := range map[string][]protocol.Key{
-		"ctrl+c in a search": {{Code: 'r', Mod: int(uv.ModCtrl)}, ctrlC},
-		"alt+enter":          {{Code: uv.KeyEnter, Mod: int(uv.ModAlt)}},
-		"cmd+enter":          {{Code: uv.KeyEnter, Mod: int(uv.ModSuper)}},
-		"ctrl+keypad enter":  {{Code: uv.KeyKpEnter, Mod: int(uv.ModCtrl)}},
+	typed := func(text string) (out []protocol.Key) {
+		for _, r := range text {
+			out = append(out, protocol.Key{Code: r, Text: string(r)})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		rc   string
+		keys []protocol.Key
+	}{
+		"ctrl+c in a search":           {"", []protocol.Key{{Code: 'r', Mod: int(uv.ModCtrl)}, ctrlC}},
+		"alt+enter":                    {"", []protocol.Key{{Code: uv.KeyEnter, Mod: int(uv.ModAlt)}}},
+		"cmd+enter":                    {"", []protocol.Key{{Code: uv.KeyEnter, Mod: int(uv.ModSuper)}}},
+		"ctrl+keypad enter":            {"", []protocol.Key{{Code: uv.KeyKpEnter, Mod: int(uv.ModCtrl)}}},
+		"a backslash":                  {"", append(typed(" \\"), enterKey)},
+		"a search in vi mode":          {"bindkey -v\n", append(append([]protocol.Key{{Code: uv.KeyEscape}}, typed("/qq")...), enterKey)},
+		"shift+enter for a line":       {kittyKeys, []protocol.Key{{Code: uv.KeyEnter, Mod: int(uv.ModShift)}}},
+		"the same, no marks":           {kittyKeys + "precmd_functions=()\n", []protocol.Key{{Code: uv.KeyEnter, Mod: int(uv.ModShift)}}},
+		"enter at a line's own prompt": {"", append(append([]protocol.Key{{Code: 'x', Mod: int(uv.ModAlt)}}, typed("redisplay")...), enterKey)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, ts, _, other, id, made := commandToRead(t)
-			pressedRead(other, id, keys...)
-			time.Sleep(300 * time.Millisecond)
+			_, ts, _, other, id, made := commandToReadWith(t, c.rc)
+			pressedRead(other, id, c.keys...)
+			time.Sleep(500 * time.Millisecond)
+			if !ts.Get(id).Record.ToRead {
+				t.Fatal("the wait is over")
+			}
 			pressed(other, id, enterKey)
 			other.next("that it's still to be read", isTyped(id, "touch made"))
 			time.Sleep(300 * time.Millisecond)
-			if there(made) || !ts.Get(id).Record.ToRead {
+			if there(made) {
 				t.Error("an enter nobody had read it for ran it")
 			}
 		})
 	}
+}
+
+// A shell that doesn't mark its commands can't say that one ran, so the enter
+// that a shell takes for one does.
+func TestAShellWithoutMarksEndsTheWaitToo(t *testing.T) {
+	for name, k := range map[string]protocol.Key{"enter": enterKey, "keypad enter": {Code: uv.KeyKpEnter}, "ctrl+j": {Code: 'j', Mod: int(uv.ModCtrl)}} {
+		t.Run(name, func(t *testing.T) {
+			_, _, _, other, id, made := commandToReadWith(t, "precmd_functions=()\n")
+			pressedRead(other, id, k)
+			other.next("that it's over", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
+			eventually(t, busy, "it to run", func() bool { return there(made) })
+		})
+	}
+}
+
+// Just after the typing, when any other key does nothing.
+func TestCtrlCClearsACommandAtOnce(t *testing.T) {
+	_, ts, c, _, open := goShell(t, "PROMPT='ready> '\n")
+	id := open("touch made").Record.ID
+	c.next("that it's typed", func(m protocol.Message) bool { return m.Type == protocol.TypeTyped })
+	eventually(t, busy, "it to show", func() bool { return strings.Contains(lastLines(ts.Get(id).Term, 24), "ready> touch made") })
+	pressed(c, id, ctrlC)
+	eventually(t, readWait-100*time.Millisecond, "a new prompt", func() bool { return strings.Count(lastLines(ts.Get(id).Term, 24), "ready>") == 2 })
 }
 
 // The shell may have been started again, or the window away, since it was told.

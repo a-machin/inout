@@ -629,7 +629,8 @@ type Message struct {
 	MarksRead bool `json:"marksRead,omitempty"`
 	// Read, on a key or a paste, says the window let it through after a command
 	// typed for the user in Tab was read there. Without it, it does nothing
-	// while the command waits.
+	// while the command waits. On a typed message, that a TypeTypedOver will say
+	// when it has been entered: an older server doesn't.
 	Read bool `json:"read,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
@@ -1929,13 +1930,6 @@ type Key struct {
 func (k Key) Enters() bool {
 	mod := uv.KeyMod(k.Mod) &^ (uv.ModCapsLock | uv.ModNumLock | uv.ModShift) // a program is sent the same with shift
 	return k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter || mod == uv.ModCtrl && (k.Code == 'j' || k.Code == 'm')
-}
-
-// RunsLine reports whether k is sure to enter a shell's line. With alt, enter only
-// adds a line in zsh, and for one with cmd, or from the keypad, a shell may be
-// sent nothing.
-func (k Key) RunsLine() bool {
-	return k.Enters() && k.Code != uv.KeyKpEnter && uv.KeyMod(k.Mod)&(uv.ModAlt|uv.ModSuper|uv.ModMeta|uv.ModHyper) == 0
 }
 
 // Interrupts reports whether k is ctrl+c. In a shell's history search it leaves

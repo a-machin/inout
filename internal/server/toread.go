@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 // This file keeps every window from running a command that was typed for the user
@@ -62,7 +63,7 @@ func (c *client) tellToRead(id string) {
 	c.srv.toRead.Lock()
 	defer c.srv.toRead.Unlock()
 	if command, ok := c.srv.tabs.commandToRead(id); ok {
-		c.send(protocol.Message{Type: protocol.TypeTyped, Tab: id, Text: command})
+		c.send(protocol.Message{Type: protocol.TypeTyped, Read: true, Tab: id, Text: command})
 	} else {
 		c.send(protocol.Message{Type: protocol.TypeTypedOver, Tab: id})
 	}
@@ -77,7 +78,7 @@ func (c *client) marks() bool {
 
 // unread reports whether m, a key or a paste of the window's in tab id, does
 // nothing, and says so. ctrl+c always goes, as it runs nothing.
-func (c *client) unread(id string, m protocol.Message) bool {
+func (c *client) unread(id string, m protocol.Message, tm *term.Term) bool {
 	if _, ok := c.srv.tabs.commandToRead(id); !ok {
 		return false
 	}
@@ -86,7 +87,9 @@ func (c *client) unread(id string, m protocol.Message) bool {
 		c.tellToRead(id)
 		return true
 	}
-	if m.Key != nil && m.Key.RunsLine() {
+	// An enter can add a line, or pick from a menu, so a shell that says what it
+	// runs is left to (commandRan).
+	if m.Key != nil && !tm.MarksCommands() && tm.EntersLine(m.Key.UV()) {
 		c.srv.setToRead(id, false, "")
 	}
 	return false

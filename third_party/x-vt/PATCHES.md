@@ -219,3 +219,12 @@ where it was, which can be past the new edge. Setting a tab stop there (`ESC
 H`) or clearing one (`CSI g`) after `CSI ? 1047 l` stopped the whole program with an index out of range.
 
 Covered by `TestTabStopPastTheEdge` in `hidden_test.go`.
+
+## What a key would send can be asked
+
+File: `key.go`, `KeySequence` (new).
+
+Why: InOut has to know whether a key enters a shell's line, which depends on
+the modes the shell has set, before it sends it.
+
+Covered by `TestWhichKeysEnterALine` in `internal/term`.
