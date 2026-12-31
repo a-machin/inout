@@ -3051,6 +3051,107 @@ func TestTabSendAsksFirst(t *testing.T) {
 	}
 }
 
+// Enter would run what is half typed in the tab, which the popup doesn't show.
+// So nothing that ends in Enter is asked about while something is, and a yes
+// types nothing when it has been typed since.
+func TestTabSendNeverRunsAHalfTypedLine(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	shell, err := ts.New("command", dir, "", []string{"sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := shell.Record.ID
+	w := windowOn(t, srv, id)
+	send := func(text string, enter bool) (string, error) {
+		out, err := callGranted(t, srv, "fake", []string{"tabs.type"}, "tab/send", map[string]any{"tab": id, "text": text, "enter": enter})
+		var p struct {
+			Popup string `json:"popup"`
+		}
+		json.Unmarshal(out, &p)
+		return p.Popup, err
+	}
+	answered := func(n int) string {
+		t.Helper()
+		eventually(t, 5*time.Second, "popup/answered", func() bool { return len(heard(msgs, "popup/answered")) == n })
+		return heard(msgs, "popup/answered")[n-1]["choice"].(string)
+	}
+	typed := func(line string) {
+		t.Helper()
+		w.typeText(id, line)
+		eventually(t, 10*time.Second, "the line on its screen", func() bool { return strings.Contains(lastLines(shell.Term, 10), line) })
+	}
+	ran := func() bool {
+		time.Sleep(200 * time.Millisecond)
+		return strings.Contains(lastLines(shell.Term, 10), "ran-42")
+	}
+
+	// Asked with nothing typed there, and typed before the yes.
+	pop, err := send("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the popup", isPopup(pop, true))
+	typed("echo ran-$((6*7))")
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(1); got != "" || ran() {
+		t.Fatalf("answered %q, and the shell has\n%s", got, lastLines(shell.Term, 10))
+	}
+	w.next("why nothing was typed", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "something typed and not sent")
+	})
+
+	// Asked with it there already.
+	for _, c := range []struct {
+		text  string
+		enter bool
+	}{{"", true}, {"; true", true}, {"; true\n", false}} {
+		_, err := send(c.text, c.enter)
+		wantCode(t, err, plugin.CodeRefused, "tab 1 has something typed and not sent, and enter would run it")
+	}
+	// Text alone runs nothing, so it's still asked about.
+	pop, err = send("; true", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the second popup", isPopup(pop, true))
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(2); got != "y" || ran() {
+		t.Fatalf("answered %q, and the shell has\n%s", got, lastLines(shell.Term, 10))
+	}
+
+	// Once the user has sent it, it's asked about as usual.
+	w.typeText(id, "\r")
+	eventually(t, 10*time.Second, "what the line printed", func() bool { return strings.Contains(lastLines(shell.Term, 10), "ran-42") })
+	pop, err = send("echo then-$((6*7))", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the third popup", isPopup(pop, true))
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(3); got != "y" {
+		t.Fatalf("answered %q", got)
+	}
+	eventually(t, 10*time.Second, "what the plugin's line printed", func() bool { return strings.Contains(lastLines(shell.Term, 10), "then-42") })
+}
+
+// A question up in the tab is the user's to answer, and Enter would.
+func TestTabSendNeverAnswersAQuestion(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	a, _, _ := threeTabs(t, ts, dir)
+	windowOn(t, srv, a)
+	ts.update(a, func(r *store.TabRecord) bool { r.Claude = &claude.Session{State: claude.NeedsYou}; return true })
+	for _, enter := range []bool{true, false} {
+		_, err := callGranted(t, srv, "fake", []string{"tabs.type"}, "tab/send", map[string]any{"tab": a, "text": "1", "enter": enter})
+		wantCode(t, err, plugin.CodeRefused, "tab 1 is waiting on an answer from the user")
+	}
+}
+
 func TestTabSendAskRefusals(t *testing.T) {
 	dir := setup(t)
 	installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
