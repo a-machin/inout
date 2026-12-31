@@ -236,6 +236,64 @@ func TestAStuckTerminalIsSaidWithNoKeyPressed(t *testing.T) {
 	}
 }
 
+// A stall of the terminal's is what was felt most, though the letters typed in
+// it leave no slow key: they're taken when it's over.
+func TestAStuckTerminalIsSaidBesideSlowKeys(t *testing.T) {
+	stuck := Entry{At: three.Add(30 * time.Second), From: Window, PID: 7, Kind: KindSlow, What: "write", Ms: 20000, Mac: calmMac()}
+	blip := stuck
+	blip.Ms = 200
+	key := slowKey(3000, func(e *Entry) { e.PID, e.Answer = 7, 2990 })
+	held := slowKey(20100, func(e *Entry) { e.At, e.PID, e.Write = three.Add(30*time.Second), 7, 20000 })
+	start := Entry{At: three.Add(-20 * time.Second), From: Window, PID: 7, Kind: KindSlow, What: "open", Ms: 6400, Blank: 200, Steps: []Step{{Name: "Starting InOut", Ms: 6300}}, Mac: calmMac()}
+	frozen := func(after time.Duration, ms float64) Entry {
+		return Entry{At: three.Add(after), From: Server, PID: 1, Kind: KindSlow, What: "late", Ms: ms, Mac: calmMac()}
+	}
+	quick := slowKey(1500, func(e *Entry) { e.PID, e.Answer = 7, 1490 })
+	other := Entry{At: three.Add(-30 * time.Second), From: Server, PID: 1, Kind: KindSlow, What: "lock", Name: "server.x", Ms: 90000, Mac: calmMac()}
+	for _, c := range []struct {
+		name   string
+		list   []Entry
+		starts string
+		cause  Cause
+	}{
+		{"beside a slow start", []Entry{start, stuck}, "InOut couldn't draw for 20.0 s, opening InOut took 6.4 s. The terminal wasn't reading what InOut drew for 20.0 s.", Terminal},
+		{"by itself", []Entry{stuck}, "No slow key or click was noted, but InOut was kept from drawing. The terminal wasn't reading what InOut drew for 20.0 s.", Terminal},
+		{"beside a longer wait behind the scenes", []Entry{other, stuck}, "No slow key or click was noted, but InOut couldn't draw for 20.0 s.", TheServer},
+		{"a frozen server a key tells of", []Entry{frozen(-10*time.Millisecond, 1100), quick}, "A key took 1.5 s. InOut's server was kept from running for at least 1.1 s of it.", TheServer},
+		{"a frozen server longer than the one a key tells of", []Entry{frozen(-10*time.Millisecond, 1100), quick, frozen(20*time.Second, 2500)}, "InOut's server stood still for at least 2.5 s, a key took 1.5 s.", Unknown},
+		{"a frozen server by itself", []Entry{frozen(0, 2500)}, "No slow key or click was noted, but InOut's server stood still for at least 2.5 s.", Unknown},
+		{"a frozen server and a stall beside a slow key", []Entry{key, frozen(10*time.Second, 2500), stuck}, "InOut couldn't draw for 20.0 s, a key took 3.0 s, InOut's server stood still for at least 2.5 s.", Terminal},
+		{"beside a shorter wait", []Entry{key, stuck}, "InOut couldn't draw for 20.0 s, a key took 3.0 s. The terminal wasn't reading what InOut drew for 20.0 s.", Terminal},
+		{"with a slow key that tells of it", []Entry{stuck, held}, "A key took 20.1 s. The terminal took 20.0 s to take the drawing.", Terminal},
+		{"too short to feel", []Entry{key, blip}, "A key took 3.0 s. There was no answer", Program},
+		{"twice", []Entry{key, stuck, func() Entry { e := stuck; e.At, e.Ms = three.Add(50*time.Second), 9000; return e }()}, "InOut couldn't draw for up to 20.0 s, a key took 3.0 s.", Terminal},
+	} {
+		r := NewReport(c.list, three.Add(-time.Hour), three.Add(time.Hour))
+		if len(r.Episodes) != 1 || r.Episodes[0].Cause != c.cause || !strings.HasPrefix(r.Episodes[0].Says, c.starts) {
+			t.Errorf("%s: %+v", c.name, r.Episodes)
+		}
+	}
+}
+
+func TestARunSaysWhatItWasOf(t *testing.T) {
+	for want, set := range map[string]func(*Entry){
+		"A run of 48 keys took 3.0 s.":     func(e *Entry) { e.Keys = 48 },
+		"A run of 48 scrolls took 3.0 s.":  func(e *Entry) { e.Wheels = 48 },
+		"A run of 3 clicks took 3.0 s.":    func(e *Entry) { e.Clicks = 3 },
+		"Typing or scrolling took 3.0 s. ": func(e *Entry) { e.Keys, e.Wheels = 3, 2 },
+		"Typing or scrolling took 3.0 s.":  func(e *Entry) {}, // a log from before it was counted
+	} {
+		r := NewReport([]Entry{slowKey(3000, func(e *Entry) {
+			e.What, e.Answer = "several", 2990
+			set(e)
+			e.More = max(e.Keys+e.Wheels+e.Clicks-1, 1)
+		})}, three.Add(-time.Hour), three.Add(time.Hour))
+		if !strings.HasPrefix(r.Episodes[0].Says, want) {
+			t.Errorf("want %q: %s", want, r.Episodes[0].Says)
+		}
+	}
+}
+
 func TestASlowProgramSaysWhatSortOfTab(t *testing.T) {
 	for tab, want := range map[string]string{
 		"claude": "there was no answer from Claude for 890 ms", "codex": "there was no answer from Codex for 890 ms", "shell": "there was no answer from the shell in the tab, or what it runs, for 890 ms",

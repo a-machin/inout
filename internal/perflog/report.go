@@ -576,19 +576,70 @@ var feltAs = map[string][2]string{
 	"paste": {"a paste", "pastes"}, "several": {"typing or scrolling", "typing or scrolling"}, "switch": {"a tab switch", "tab switches"},
 }
 
+// stallLeast is how long the terminal has to take nothing for it to be felt by
+// itself.
+const stallLeast = 250
+
+// stalled reports whether m is everything standing still: the terminal
+// reading nothing, or InOut's server not running. A key pressed meanwhile may
+// leave no slow key, so these are told by themselves.
+func (m Moment) stalled() bool {
+	return m.What == Write.String() && m.Ms >= stallLeast || m.What == Late.String() && m.From == Server
+}
+
+// names reports whether m's Why tells of stall, as m went on for most of it.
+func (m Moment) names(stall Moment) bool {
+	says := "the terminal "
+	if stall.What == Late.String() {
+		says = "server was kept from running for "
+	}
+	return strings.Contains(m.Why, says) && both(stall.began(), stall.At, m.Entry) >= stall.At.Sub(stall.began())/2
+}
+
 // tell works out what e is put down to and says it. What Ash felt counts
-// before anything that went on behind it.
+// before anything that went on behind it, and a stall is never left out.
 func (e *Episode) tell() {
-	told := slices.DeleteFunc(slices.Clone(e.Moments), func(m Moment) bool { return !feltBy(m.What) })
-	felt := len(told) > 0
-	if !felt {
+	var felt, stalls []Moment
+	longest := map[string]Moment{} // stall, by its sort
+	for _, m := range e.Moments {
+		switch {
+		case feltBy(m.What):
+			felt = append(felt, m)
+		case m.stalled():
+			stalls = append(stalls, m)
+			if m.Ms > longest[m.What].Ms {
+				longest[m.What] = m
+			}
+		}
+	}
+	told := felt
+	if len(felt) == 0 {
 		told = e.Moments
 	}
+	shown := e.say(told, len(felt) > 0, false)
+	for _, stall := range longest {
+		if !slices.ContainsFunc(shown, func(m Moment) bool { return m.names(stall) }) {
+			if len(felt) > 0 {
+				told = append(felt, stalls...)
+			}
+			e.say(told, len(felt) > 0, true)
+			return
+		}
+	}
+}
+
+// say puts e in words from told, and gives back those whose why is in them.
+// felt is that told has something Ash felt, and stalls that its stalls are to
+// be told by themselves.
+func (e *Episode) say(told []Moment, felt, stalls bool) (shown []Moment) {
 	by := map[Cause]float64{}
 	worst := map[string]Moment{}
 	count := map[string]int{}
 	for _, m := range told {
 		by[m.Cause] += m.Ms
+		if !feltBy(m.What) && !(stalls && m.stalled()) {
+			continue
+		}
 		count[m.What]++
 		if m.Ms > worst[m.What].Ms {
 			worst[m.What] = m
@@ -598,42 +649,78 @@ func (e *Episode) tell() {
 	e.Cause = causes[0]
 	var what []string
 	for _, k := range slices.SortedFunc(maps.Keys(worst), func(a, b string) int { return cmp.Compare(worst[b].Ms, worst[a].Ms) }) {
-		switch as, ok := feltAs[k]; {
-		case k == Opened.String():
-			what = append(what, worst[k].openingTook(count[k]))
-		case !ok:
-		case count[k] == 1:
-			what = append(what, as[0]+" took "+length(worst[k].Ms))
-		default:
-			what = append(what, as[1]+" took up to "+length(worst[k].Ms))
-		}
+		what = append(what, worst[k].took(count[k]))
 	}
 	says := strings.Join(what, ", ")
-	if !felt {
+	switch {
+	case felt:
+	case says != "":
+		says = "no slow key or click was noted, but " + says
+	case e.Cause == Terminal:
+		says = "no slow key or click was noted, but InOut was kept from drawing"
+	default:
 		says = "no slow key or click was noted, but InOut was slow behind the scenes"
-		if e.Cause == Terminal {
-			says = "no slow key or click was noted, but InOut was kept from drawing"
-		}
 	}
-	says += ". " + upper(whyOf(told, e.Cause)) + "."
+	worstOf := longestOf(told, e.Cause)
+	shown = append(shown, worstOf)
+	says += ". " + upper(worstOf.Why) + "."
 	for _, c := range causes[1:] {
 		if by[c] >= by[e.Cause]/3 {
-			says += " Also " + whyOf(told, c) + "."
+			also := longestOf(told, c)
+			shown = append(shown, also)
+			says += " Also " + also.Why + "."
 			break
 		}
 	}
 	e.Says = upper(says)
+	return shown
 }
 
-// whyOf is why, of the longest of list that is put down to c.
-func whyOf(list []Moment, c Cause) string {
-	var worst Moment
+// took is how long m, the longest of n of its sort, took, in words.
+func (m Moment) took(n int) string {
+	upTo := ""
+	if n > 1 {
+		upTo = "up to "
+	}
+	switch m.What {
+	case Opened.String():
+		return m.openingTook(n)
+	case Write.String():
+		return "InOut couldn't draw for " + upTo + length(m.Ms)
+	case Late.String():
+		return "InOut's server stood still for at least " + length(m.Ms)
+	}
+	as := feltAs[m.What][min(n, 2)-1]
+	if of := m.run(); of != "" {
+		as = of
+	}
+	return as + " took " + upTo + length(m.Ms)
+}
+
+// run is what m, several of something, was a run of, "" when it's not known
+// or was more than one sort.
+func (m Moment) run() string {
+	all := m.More + 1
+	switch {
+	case m.What != Several.String():
+	case m.Keys == all:
+		return fmt.Sprintf("a run of %d keys", all)
+	case m.Wheels == all:
+		return fmt.Sprintf("a run of %d scrolls", all)
+	case m.Clicks == all:
+		return fmt.Sprintf("a run of %d clicks", all)
+	}
+	return ""
+}
+
+// longestOf is the longest of list that is put down to c.
+func longestOf(list []Moment, c Cause) (worst Moment) {
 	for _, m := range list {
 		if m.Cause == c && m.Ms > worst.Ms {
 			worst = m
 		}
 	}
-	return worst.Why
+	return worst
 }
 
 // openingTook is how long e, the slowest of n slow starts, took, and how much

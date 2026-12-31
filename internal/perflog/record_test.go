@@ -501,3 +501,22 @@ func TestATerminalSlowAgainAndAgainHasALineForEach(t *testing.T) {
 		t.Errorf("%d lines", n)
 	}
 }
+
+// A server frozen again and again in a minute has a line for each time too.
+func TestAFrozenServerHasALineForEachTime(t *testing.T) {
+	b := newBench(t, Server)
+	for _, late := range []time.Duration{1500, 1500, 1500, 2500} {
+		b.at = b.l.due.Add(late * time.Millisecond)
+		b.l.tick()
+	}
+	b.pass(every)
+	var got []float64
+	for _, e := range b.entries() {
+		if e.What == "late" {
+			got = append(got, e.Ms)
+		}
+	}
+	if len(got) != 4 || got[3] != 2500 {
+		t.Errorf("%v", got)
+	}
+}

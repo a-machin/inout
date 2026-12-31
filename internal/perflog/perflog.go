@@ -99,9 +99,9 @@ const (
 	// a key slow to draw and one slow to be answered being two.
 	// After that only one over twice the worst so far is.
 	aMinute = 3
-	// aMinuteWrites is aMinute for the terminal's writes: what waited is only
-	// put down to those with a line.
-	aMinuteWrites = 12
+	// aMinuteStalls is aMinute for the terminal's writes and a late timer: what
+	// waited is only put down to those with a line.
+	aMinuteStalls = 12
 	// Swapping is how many bytes a second in or out of swap count as the
 	// computer swapping, and troubled how many are worth a line by themselves.
 	Swapping = 4e6
@@ -367,8 +367,8 @@ func (l *Log) slow(w What, d time.Duration, e Entry) {
 		key += e.Name // as each would have been written, had it been answered
 	}
 	limit := aMinute
-	if w == Write {
-		limit = aMinuteWrites
+	if w == Write || w == Late {
+		limit = aMinuteStalls
 	}
 	seen := l.written[key]
 	if seen == nil {
