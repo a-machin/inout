@@ -238,7 +238,7 @@ var list = []Setting{
 		About: "No desktop notifications between these times, such as 22:00-07:00, even when a session needs you. They aren't sent later, but InOut's own notifications list has them. Type off for no quiet hours.",
 		Find:  "quiet time do not disturb night mute sleep ping alert",
 		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
-	{Name: "whenStuck", Project: true, Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "only a notification", StuckCard, "a card that stays", StuckBox, "a popup box"), Applies: Now,
+	{Name: "whenStuck", Project: true, Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "notification", StuckCard, "card", StuckBox, "popup box"), Applies: Now,
 		About: "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. The box comes once you stop typing, and is a card until then. A session you prompted in the last 5 minutes has none yet. A finished reply or a permission question never brings one.",
 		Find:  "card stuck blocked decision question interrupt popup box top left autonomous alert",
 		Own:   "How you hear that one of this project's sessions can't go on without you. A session can have its own, which is used instead.",

@@ -438,7 +438,7 @@
     },
     "whenStuck": {
       "default": "card",
-      "description": "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. The box asks you to go there once you stop typing, and shows as a card until then. A session you prompted in the last 5 minutes has none yet, as you're talking to it. A finished reply or a permission question never brings one. On the settings page, notification is \"only a notification\", card is \"a card that stays\", box is \"a popup box\".",
+      "description": "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. The box comes once you stop typing, and is a card until then. A session you prompted in the last 5 minutes has none yet. A finished reply or a permission question never brings one. On the settings page, box is \"popup box\".",
       "enum": [
         "notification",
         "card",
