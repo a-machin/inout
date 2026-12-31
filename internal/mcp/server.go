@@ -154,7 +154,7 @@ type (
 		ID    string   `json:"id" jsonschema:"from list_tabs"`
 		Text  string   `json:"text,omitempty"`
 		Enter bool     `json:"enter,omitempty" jsonschema:"then Enter; without it the text waits there unsent"`
-		Keys  []string `json:"keys,omitempty" jsonschema:"or keys, as escape, ctrl+c, :"`
+		Keys  []string `json:"keys,omitempty" jsonschema:"or keys: escape, ctrl+c, :"`
 	}
 	startArgs struct {
 		Role     string `json:"role" jsonschema:"from roles_list"`
