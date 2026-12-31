@@ -519,3 +519,92 @@ func TestTheCardGoesAsThePaletteStartsToOpen(t *testing.T) {
 		t.Errorf("it's at %+v", r)
 	}
 }
+
+// Catch me up and the overview start with who needs the user, so the card isn't
+// over them, and they say what it would have.
+func TestThePagesThatListWhoNeedsYouSayItInPlaceOfTheCard(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].Attention = []protocol.Attention{{Source: "decisions", Text: "blocked on a decision", Mark: "◆"}}
+	tabs[1].Attention, tabs[1].Look = []protocol.Attention{{Source: "agent", Text: "Sign in to the shop", Mark: "✦"}}, "Sign in to the shop"
+	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+		for _, page := range []string{"y", "w"} {
+			h := cardHarness(t, size[0], size[1], tabs)
+			h.press("ctrl+b", page)
+			if said := cardText(h); said != "" {
+				t.Errorf("ctrl+b %s at %v has the card:\n%s", page, size, said)
+			}
+			says := []string{"Kiln timer", "Which colour", "Glaze list", "Sign in to the shop"}
+			if page == "w" && size[0] == 80 {
+				says = says[:2] // the overview has the other on its next page
+			}
+			for _, want := range says {
+				if !strings.Contains(h.plain(), want) {
+					t.Errorf("ctrl+b %s at %v doesn't say %q:\n%s", page, size, want, h.plain())
+				}
+			}
+			h.press("ctrl+b", "j")
+			if h.m.mode == modeCard || h.m.notice != cardsOnPage {
+				t.Errorf("its key says %q", h.m.notice)
+			}
+			// One the page lists as finished has its card there.
+			seen := slices.Clone(tabs)
+			seen[1].Attention, seen[1].Look = nil, ""
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: seen, Projects: stuckProjects()})
+			if said := cardText(h); !strings.Contains(said, "Glaze list") || strings.Contains(said, "more ›") {
+				t.Errorf("ctrl+b %s at %v: one it doesn't list has\n%s", page, size, said)
+			}
+		}
+	}
+}
+
+func TestWhatASessionWaitsForHasAllItIsStuckOn(t *testing.T) {
+	stuck := func(s protocol.Stuck, change func(*protocol.TabInfo)) string {
+		tab := protocol.TabInfo{State: "done", Stuck: &s, Attention: []protocol.Attention{{Source: "decisions", Text: "blocked on a decision"}}}
+		if change != nil {
+			change(&tab)
+		}
+		return waitingFor(tab)
+	}
+	for _, c := range []struct{ got, want string }{
+		{stuck(protocol.Stuck{Decision: "Which colour"}, nil), "Which colour"},
+		{stuck(protocol.Stuck{Decision: "Which colour", More: 2, Flag: "Sign in"}, nil), "Which colour, and 2 more decisions · Sign in"},
+		{stuck(protocol.Stuck{Waits: "blocked on a decision"}, nil), "blocked on a decision"},
+		{stuck(protocol.Stuck{Flag: "Sign in", At: 200}, func(t *protocol.TabInfo) {
+			t.State, t.NeedsYou, t.InChat, t.AskedAt = "needs_you", "Could you sign in?", true, 203_000
+		}), "Sign in"},
+		{stuck(protocol.Stuck{Flag: "Sign in", At: 200}, func(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "Run the tests?" }), "Run the tests? · Sign in"},
+		{stuck(protocol.Stuck{Flag: "Sign in"}, func(t *protocol.TabInfo) {
+			t.Attention = []protocol.Attention{{Source: "asks", Text: "InOut asks: close it?"}}
+		}), "InOut asks: close it? · Sign in"},
+		{waitingFor(protocol.TabInfo{State: "done", Look: "Sign in"}), "Sign in"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%q, want %q", c.got, c.want)
+		}
+	}
+}
+
+// With no card over the page, the corner still says when one gets stuck there, as
+// its row can be out of sight. A float over the page brings the card back.
+func TestAPageWithNoCardStillHearsOfOneThatGetsStuck(t *testing.T) {
+	for _, page := range []string{"y", "w"} {
+		tabs := stuckTabs()
+		stuck := tabs[1].Stuck
+		tabs[1].Stuck = nil
+		h := cardHarness(t, 160, 45, slices.Clone(tabs[1:]))
+		h.press("ctrl+b", page)
+		tabs[1].Stuck = stuck
+		tabs[1].Attention, tabs[1].Look = []protocol.Attention{{Source: "agent", Text: "Sign in to the shop", Mark: "✦"}}, "Sign in to the shop"
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs[1:], Projects: stuckProjects()})
+		if said := cardText(h); said != "" {
+			t.Errorf("ctrl+b %s has the card:\n%s", page, said)
+		}
+		if !strings.Contains(h.plain(), "Glaze list · flagged") {
+			t.Errorf("ctrl+b %s: the corner says nothing of it", page)
+		}
+		h.press("ctrl+b", "?")
+		if said := cardText(h); !strings.Contains(said, "Glaze list") {
+			t.Errorf("ctrl+b %s with the help over it has no card:\n%s", page, h.plain())
+		}
+	}
+}

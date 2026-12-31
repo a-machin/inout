@@ -659,14 +659,34 @@ func waitingSince(t protocol.TabInfo) int64 {
 }
 
 // waitingFor is what tab t waits on A for, in one line: what its Claude asks,
-// why it stopped,
-// what it flagged, or what a plugin says ("blocked on a decision"). "" when
-// it waits for nothing.
+// why it stopped, what it flagged, or what a plugin says ("blocked on a
+// decision"). "" when it waits for nothing. One that's stuck has all that its
+// card would say, as the pages that list it have no card.
 func waitingFor(t protocol.TabInfo) string {
 	_, called := pluginCall(t)
 	stopped := ""
 	if t.State == "error" {
 		stopped = stoppedText(t)
+	}
+	if s := t.Stuck; s != nil {
+		asks := cleanWhole(t.NeedsYou)
+		if t.InChat && asksItsFlag(s, t.AskedAt) {
+			asks = ""
+		}
+		blocked := cmp.Or(cleanWhole(s.Decision), cleanWhole(s.Waits))
+		if s.More > 0 {
+			blocked += ", and " + plural(s.More, "more decision")
+		}
+		other := "" // what a plugin wants that isn't what the session is stuck on
+		if i := slices.IndexFunc(t.Attention, func(a protocol.Attention) bool {
+			return a.Source != "agent" && a.Source != decisionsPlugin && a.Text != "" && a.Text != s.Waits
+		}); i >= 0 {
+			other = cleanWhole(t.Attention[i].Text)
+		}
+		says := []string{cmp.Or(asks, stopped), other, blocked, cmp.Or(cleanWhole(s.Flag), cleanWhole(t.Look))}
+		if all := strings.Join(slices.DeleteFunc(says, func(s string) bool { return s == "" }), " · "); all != "" {
+			return all
+		}
 	}
 	return cmp.Or(cleanWhole(t.NeedsYou), stopped, cleanWhole(t.Look), cleanWhole(called))
 }

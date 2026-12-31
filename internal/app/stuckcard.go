@@ -34,6 +34,8 @@ const (
 	sameReply = time.Minute
 
 	noCard = "No session is stuck on you"
+	// cardsOnPage is said for the card's key where the page has them (cardsOffPage).
+	cardsOnPage = "This page lists the sessions stuck on you"
 )
 
 // stuckCards is the tabs with a card to show, the one stuck longest first. One
@@ -79,7 +81,7 @@ func (m *Model) shownCard() (t *protocol.TabInfo, others int) {
 		m.mode == modePrefix && m.popupShown, m.notesShowing():
 		return nil, 0
 	}
-	cards := m.stuckCards()
+	cards := m.cardsOffPage()
 	if len(cards) == 0 {
 		return nil, 0
 	}
@@ -88,6 +90,30 @@ func (m *Model) shownCard() (t *protocol.TabInfo, others int) {
 		at = max(m.cardAfter(cards, m.here()), 0)
 	}
 	return cards[at], len(cards) - 1
+}
+
+// cardsOffPage is stuckCards less those the page on screen lists as needing the
+// user. Catch me up and the overview start with them, right where the card goes.
+func (m *Model) cardsOffPage() []*protocol.TabInfo {
+	cards := m.stuckCards()
+	if len(cards) == 0 || m.openScope() != nil { // its float is over the page
+		return cards
+	}
+	// With another float over the page its rows can't be read.
+	var lists func(id string) bool
+	switch p := m.shell.float.(type) {
+	case *catchupPage:
+		waiting := m.waitingSessions()
+		lists = func(id string) bool {
+			return slices.ContainsFunc(waiting, func(s waitingSession) bool { return s.tab.ID == id })
+		}
+	case *overviewPage:
+		ids := p.cards(m)
+		lists = func(id string) bool { return slices.Contains(ids, id) }
+	default:
+		return cards
+	}
+	return slices.DeleteFunc(cards, func(t *protocol.TabInfo) bool { return t.NeedsAttention() && lists(t.ID) })
 }
 
 // cardAfter is the place in cards of the one the key for what needs the user
@@ -130,7 +156,7 @@ func (m *Model) goToCard() tea.Cmd {
 // stepCard shows the card by places after the one showing, going round.
 func (m *Model) stepCard(by int) {
 	t, _ := m.shownCard()
-	cards := m.stuckCards()
+	cards := m.cardsOffPage()
 	if t == nil || len(cards) < 2 {
 		return
 	}
@@ -155,6 +181,9 @@ func (m *Model) dismissCard() {
 func (m *Model) useCard() {
 	if t, _ := m.shownCard(); t == nil {
 		m.notice = noCard
+		if len(m.stuckCards()) > len(m.cardsOffPage()) {
+			m.notice = cardsOnPage
+		}
 		return
 	}
 	if m.overlayRect(cardOverlay{}).W == 0 {
@@ -474,11 +503,19 @@ func (m *Model) besideCard(r Rect) Rect {
 	return r
 }
 
+// asksItsFlag is whether a question at the end of a reply, asked at unix
+// milliseconds asked, is taken for what the session flagged in that reply.
+func asksItsFlag(s *protocol.Stuck, asked int64) bool {
+	after := time.UnixMilli(asked).Sub(time.Unix(s.At, 0))
+	return s.Flag != "" && after > -time.Second && after < sameReply
+}
+
 // toastRepeats is whether t says no more than a card does: the session flagged
 // its tab, its reply asks what it flagged, or the Decisions plugin has something
-// there.
+// there. A session with no card as the page lists it is still said in the corner:
+// its row can be on the next page, or further down.
 func (m *Model) toastRepeats(t *toast) bool {
-	return slices.ContainsFunc(m.stuckCards(), func(c *protocol.TabInfo) bool {
+	return slices.ContainsFunc(m.cardsOffPage(), func(c *protocol.TabInfo) bool {
 		if c.ID != t.tab {
 			return false
 		}
@@ -488,8 +525,7 @@ func (m *Model) toastRepeats(t *toast) bool {
 		case toastPlugin:
 			return c.Stuck.Decision+c.Stuck.Waits != "" && t.plugin == "Decisions"
 		case toastNeedsYou: // it flagged its tab, then ended its reply with the question
-			after := time.UnixMilli(t.asked).Sub(time.Unix(c.Stuck.At, 0))
-			return c.Stuck.Flag != "" && after > -time.Second && after < sameReply
+			return asksItsFlag(c.Stuck, t.asked)
 		}
 		return false
 	})

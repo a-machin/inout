@@ -970,3 +970,38 @@ func TestEscEscWithACommandHalfTyped(t *testing.T) {
 		t.Error("it's still open")
 	}
 }
+
+// How many need the user stays beside a notice: the help key goes for it, then
+// its own key, then the end of the notice.
+func TestANoticeLeavesWhatNeedsYou(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[2].State, tabs[2].NeedsYou = "needs_you", "Run the tests?"
+	for w := 60; w <= 130; w++ {
+		for _, notice := range []string{"Copied", "Focus mode is off. What asked meanwhile is in Notifications", strings.Repeat("a long notice ", 12)} {
+			h := cardHarness(t, w, 24, tabs)
+			h.m.notice = notice
+			bar := h.bar()
+			if !strings.Contains(bar, "● 1 needs you") || !strings.HasPrefix(bar, notice[:6]) {
+				t.Fatalf("at %d columns the bar is %q", w, bar)
+			}
+			if len(notice) < 60 && w >= 80 && !strings.Contains(bar, notice) {
+				t.Fatalf("at %d columns the notice is cut: %q", w, bar)
+			}
+		}
+	}
+}
+
+// A program's own keys, its way out among them, stay beside a notice whoever
+// needs the user.
+func TestANoticeLeavesAProgramsKeysWhenSomethingNeedsYou(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[2].State, tabs[2].NeedsYou = "needs_you", "Run the tests?"
+	for i := range tabs {
+		tabs[i].Hints = []protocol.TabHint{{Key: "enter", Label: "save"}, {Key: "esc", Label: "back"}}
+	}
+	h := cardHarness(t, 80, 24, tabs)
+	h.m.notice = "Focus mode is off. What asked meanwhile is in Notifications"
+	if bar := h.bar(); !strings.Contains(bar, "esc back") {
+		t.Errorf("the bar is %q", bar)
+	}
+}

@@ -43,9 +43,10 @@ func TestTheGoodMomentLine(t *testing.T) {
 	}
 }
 
-// What the bar has without the line it has with it, at the same place.
-func TestTheGoodMomentLinePushesNothingOut(t *testing.T) {
-	whole, short := 0, 0
+// What the bar has without the line it has with it, at the same place, but for
+// keys: where there's no room for both, only the one that lists them all stays.
+func TestTheGoodMomentLinePushesOnlyKeysOut(t *testing.T) {
+	whole, short, fewer := 0, 0, 0
 	for w := 40; w <= 220; w++ {
 		h, _ := momentHarness(t, w)
 		with := []rune(h.bar())
@@ -59,14 +60,21 @@ func TestTheGoodMomentLinePushesNothingOut(t *testing.T) {
 		if len(with) < len(without) || len(with) > w {
 			t.Fatalf("at %d columns the bar goes from %q to %q", w, string(without), string(with))
 		}
+		if w >= 80 && !strings.Contains(string(with), momentShort) {
+			t.Fatalf("at %d columns the bar is %q", w, string(with))
+		}
+		if keysOut := strings.HasPrefix(string(with), "^b more keys  "); keysOut && strings.Contains(string(with), "get up") {
+			fewer++
+			continue
+		}
 		for i, r := range without {
 			if r != ' ' && with[i] != r {
 				t.Fatalf("at %d columns the bar goes from %q to %q", w, string(without), string(with))
 			}
 		}
 	}
-	if whole == 0 || short == 0 {
-		t.Errorf("it was whole at %d widths and short at %d", whole, short)
+	if whole == 0 || short == 0 || fewer == 0 {
+		t.Errorf("it was whole at %d widths, short at %d and in place of keys at %d", whole, short, fewer)
 	}
 }
 
@@ -119,5 +127,29 @@ func TestGoodMomentsAreStoppedFromThePalette(t *testing.T) {
 	h.m.set.GoodMoments = false
 	if has() {
 		t.Error("it's in the palette with the setting off")
+	}
+}
+
+// A click on the empty part of the bar brings the keys back, and a double click's
+// second isn't for the one that comes up under it.
+func TestADoubleClickBesideTheGoodMomentLineIsNoKey(t *testing.T) {
+	h, step := momentHarness(t, 80)
+	if !strings.HasPrefix(h.bar(), "^b more keys  ") {
+		t.Fatalf("the bar is %q", h.bar())
+	}
+	bar := h.m.shellLayout().Bar
+	x := bar.X + len("^b more keys · ")
+	h.update(click(x, bar.Y))
+	if !strings.Contains(h.bar(), "palette") {
+		t.Fatalf("the keys aren't back: %q", h.bar())
+	}
+	h.update(click(x, bar.Y))
+	if h.m.paletteUp() {
+		t.Error("it opened the palette")
+	}
+	step(time.Second)
+	h.update(click(x, bar.Y))
+	if !h.m.paletteUp() {
+		t.Errorf("a click of its own on %q doesn't open the palette", h.bar()[x-bar.X:])
 	}
 }

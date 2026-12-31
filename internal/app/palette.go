@@ -1376,6 +1376,10 @@ func (m *Model) paletteHead(inner int) (right string, room int) {
 	return headRoom(inner, strings.Join(parts, " · "))
 }
 
+// noPull is said under a pull request's link once the conversations have been read
+// for it and none has it.
+const noPull = "Found no session with this pull request"
+
 // paletteAsks is in the palette's query while it's empty.
 const paletteAsks = "Search sessions, projects and commands"
 
@@ -1446,6 +1450,9 @@ func (m *Model) paletteBox() string {
 			none = noPaneRoom
 		}
 		rows = append(rows, base.Render(" ")+muted.Render(none))
+	}
+	if h := p.history; h.link && h.looked && h.only == "" && len(h.found) == 0 && len(rows) < m.paletteRows() {
+		rows = append(rows, base.Render(" ")+muted.Render(noPull))
 	}
 	for len(rows) < m.paletteRows() {
 		rows = append(rows, "")

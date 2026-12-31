@@ -45,6 +45,13 @@ type pullHit struct {
 type lookedPull struct {
 	url, kind, session string
 	hit                pullHit
+	missed             bool // one couldn't be read
+}
+
+// noneIn is whether every conversation was read for ask's link and none has it.
+func (l *lookedPull) noneIn(ask protocol.Message) bool {
+	asked, ok := linkscan.AsksPull(ask.Text)
+	return ok && l != nil && l.url == asked.URL && l.kind == ask.Kind && l.session == "" && !l.missed
 }
 
 // pullsHad is the sessions that have to do with asked, by conversation, going
@@ -140,6 +147,7 @@ func (s *Server) lookForPull(ctx context.Context, asked linkscan.AskedPull, kind
 	sources, _, err := reader.List(conversation.Query{IDs: ids})
 	if err != nil {
 		log.Printf("server: looking for a pull request in the conversations: %v", err)
+		looked.missed = true
 		return looked
 	}
 	slices.SortFunc(sources, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
@@ -167,6 +175,7 @@ func (s *Server) lookForPull(ctx context.Context, asked linkscan.AskedPull, kind
 			}
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				log.Printf("server: looking for a pull request in a conversation: %v", err)
+				looked.missed = true
 			}
 			if got.How > best.How {
 				best = got
@@ -215,6 +224,7 @@ func (c *client) lookForPull(ask protocol.Message, asked linkscan.AskedPull) {
 	}
 	c.findMu.Unlock()
 	if looked != nil {
-		c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: c.srv.findSessionsIn(ask.Text, ask.Kind, looked, false, nil)})
+		found := c.srv.findSessionsIn(ask.Text, ask.Kind, looked, false, nil)
+		c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found, Looked: len(found) == 0 && looked.noneIn(ask)})
 	}
 }
