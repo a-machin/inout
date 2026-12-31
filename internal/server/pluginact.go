@@ -105,15 +105,15 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	safe := p.AgentsMayRun(cmd)
 	name, what := claude.OneLine(p.Manifest.Name), claude.OneLine(cmd.Title)
 	if row == "" && !safe {
-		doing := "It's run on the tab " + tabTitle(on) + "."
+		doing := "It's a command of the plugin " + name + ", run on the tab " + tabTitle(on) + ". Its name is all InOut knows about what it does."
 		if cmd.List != "" {
-			doing = "The agent gets the list's rows to read, and some may be about your other projects."
+			doing = "It's a command of the plugin " + name + " that shows a list. The session that asked gets to read the list, and some of it may be about your other projects."
 		}
 		if text != "" {
 			doing += "\n\nWith this text:\n" + text
 		}
 		if err := agreedTo(ask, questionArgs{Title: "Run “" + what + "”?", Yes: "run it",
-			Body: "A command of the plugin " + name + ". " + doing}); err != nil {
+			Body: doing}); err != nil {
 			return nil, err
 		}
 	}
@@ -143,7 +143,7 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	// Always asked: what a row does is the plugin's to say, and it may open a
 	// browser or a session.
 	if err := agreedTo(ask, questionArgs{Title: "Choose a row in “" + what + "”?", Yes: "choose it",
-		Body: "In the plugin " + name + ", for the tab " + tabTitle(on) + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + row}); err != nil {
+		Body: "This does what pressing enter on the row would, for the tab " + tabTitle(on) + ". What that is is up to the plugin " + name + ": it may open a browser or a session.\n\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + row}); err != nil {
 		return nil, err
 	}
 	if from, err = s.stillThere(caller, tab, p, cmd); err != nil {

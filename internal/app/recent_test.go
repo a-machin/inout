@@ -37,8 +37,9 @@ func TestPaletteListsRecentSessionsFirst(t *testing.T) {
 		t.Fatalf("recent rows %v, want b, a (newest first, without the one open)", got)
 	}
 	res := h.m.paletteResults()
-	if res[0].tabID != "b" || res[2].group() != paletteSessions || res[2].tabID != "c" {
-		t.Fatalf("want Recent then Sessions without those, got %+v", res[:3])
+	sessions := slices.DeleteFunc(slices.Clone(res), func(it palItem) bool { return it.group() != paletteSessions })
+	if res[0].tabID != "b" || len(sessions) != 1 || sessions[0].tabID != "c" {
+		t.Fatalf("want Recent, and Sessions without those, got %+v", res[:3])
 	}
 	h.press("enter")
 	if h.m.focused != "b" || h.m.shell.focus != BlockTerminal {

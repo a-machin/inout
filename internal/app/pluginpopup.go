@@ -310,13 +310,22 @@ func answersWidth(all []confirmAnswer) int {
 	return w
 }
 
-// answers is all c's answers, y first.
+// goThere is what g does in a question about a session.
+const goThere = "go to the session"
+
+// answers is all c's answers, y first when it has one.
 func (c *confirmation) answers() []confirmAnswer {
-	all := []confirmAnswer{{"y", "y", c.yesLabel}}
+	var all []confirmAnswer
+	if c.yesLabel != "" {
+		all = append(all, confirmAnswer{"y", "y", c.yesLabel})
+	}
 	if c.mainLabel != "" {
 		all = append(all, confirmAnswer{"m", "m", c.mainLabel})
 	}
 	all = append(all, confirmAnswer{"n", "n / esc", c.noLabel})
+	if c.goes != "" {
+		all = append(all, confirmAnswer{"g", "g", goThere})
+	}
 	if c.other != "" {
 		all = append(all, c.otherAnswer())
 	}
@@ -353,14 +362,18 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 }
 
 // confirmHints are the bottom bar's buttons while the question shows: its
-// answers, y and m only once all of it can be read, and v when there's more to it.
+// answers, y and m only once all of it can be read, g when there's a session to go
+// to, and v when there's more to it.
 func (m *Model) confirmHints() []Hint {
 	c := m.confirm
 	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
 	if c.mainLabel != "" && !m.askCut() {
 		out = slices.Insert(out, 0, Hint{Key: "m", Label: c.mainLabel, Press: "m"})
 	}
-	if !m.askCut() {
+	if c.goes != "" {
+		out = append(out, Hint{Key: "g", Label: goThere, Press: "g"})
+	}
+	if !m.askCut() && c.yesLabel != "" {
 		out = slices.Insert(out, 0, Hint{Key: "y", Label: c.yesLabel, Press: "y"})
 	}
 	if c.other != "" {
@@ -378,7 +391,7 @@ func (m *Model) confirmBox() string {
 	_, tabH := m.tabArea()
 	room := m.confirmRoom()
 	answers := m.confirmAnswers(room)
-	rows := bodyRows(c.body, text, min(popupBodyWidth, room), tabH-3-len(answers))
+	rows := bodyRows(m.confirmBody(), text, min(popupBodyWidth, room), tabH-3-len(answers))
 	if c.asked != "" && len(rows) == 0 {
 		rows = []string{""}
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -590,7 +591,7 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 }
 
 // settingsWait is how long a settings call gives the server: one that changes
-// something may ask the user first, for 10 minutes at most.
+// something may ask the user first.
 func settingsWait(a settingsArgs) time.Duration {
 	if a.Value != nil || a.Clear || a.Undo != "" {
 		return askWait
@@ -614,8 +615,8 @@ func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (stri
 }
 
 // askWait is how long a call gives the server when the user may be asked about
-// it first, for 10 minutes at most.
-const askWait = 11 * time.Minute
+// it first.
+const askWait = protocol.AskCallWait
 
 // tabWait is how long a call about tab id gives the server: the user is never
 // asked about a session's own.

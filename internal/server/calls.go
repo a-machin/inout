@@ -293,7 +293,7 @@ func (s *Server) registerMCPCalls() {
 			}
 			return said, err
 		}
-		said, err := s.look(a.ID, line, caller != a.ID)
+		said, err := s.lookStuck(a.ID, line, caller != a.ID)
 		if err != nil {
 			return nil, err
 		}

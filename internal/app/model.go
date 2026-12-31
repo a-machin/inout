@@ -89,6 +89,7 @@ const (
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
+	modeCard                      // the card about a stuck session has the keys (stuckcard.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 	modeGrab                      // letters are on what can be copied (grab.go)
 )
@@ -278,6 +279,7 @@ type Model struct {
 	find          *findJob // a search waiting for history rows
 
 	palette      *palette               // the command palette, while its float is open
+	cardAt       string                 // the tab whose stuck card the user stepped to
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
 	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
 	namesKeys    bool                   // the terminal names each key it sends (splitkeys.go)
@@ -316,6 +318,8 @@ type Model struct {
 	activeSent time.Time // when an active message was last sent
 
 	asks []protocol.Message // InOut's own questions waiting to show, oldest first
+	// askAside is those the user has gone to the session of before answering.
+	askAside []asideAsk
 	// whereAsked asks where a sleeping session whose worktree has gone opens,
 	// waiting to show (see askedWhere).
 	whereAsked *protocol.Message
@@ -368,6 +372,8 @@ type Model struct {
 	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
 	goesDraft *goesForm        // the form for a new one, kept while it is closed
 
+	// moment is that it's a good moment to get up, nil for no line (goodmoment.go).
+	moment        *protocol.Moment
 	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
 	touched       bool           // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped      // A's last key when it was typing (typing.go)
@@ -467,11 +473,13 @@ type confirmation struct {
 	yes               func() tea.Cmd
 	mainLabel         string // what m does, "" for no such answer (see askWhere)
 	main              func() tea.Cmd
-	other             string    // the body v puts in place of this one, "" for none
-	whole             bool      // v has
-	opened            time.Time // when a command's opened, whatever has been typed at it since
-	asked             string    // the question a command waits on (see ask.go), "" for the window's own
-	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
+	goes              string            // the tab g goes to, "" for no such answer
+	from              *protocol.Message // a command's question as it came
+	other             string            // the body v puts in place of this one, "" for none
+	whole             bool              // v has
+	opened            time.Time         // when a command's opened, whatever has been typed at it since
+	asked             string            // the question a command waits on (see ask.go), "" for the window's own
+	shown             time.Time         // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
 // Messages the model sends itself.
@@ -559,7 +567,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noteVisit()
 		m.noteProject()
 		m.notesOnFloat()
-		m.settleBays(msg) // last: the list may now be another project's
+		m.momentTouched(msg) // once a click on it has been handled
+		m.settleBays(msg)    // last: the list may now be another project's
 	}()
 	m.bayUsed(msg)
 	switch msg.(type) {
@@ -721,10 +730,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange || m.mode == modeGrab {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab {
 			return nil
 		}
-		if m.overToast(msg.X, msg.Y) {
+		if m.overToast(msg.X, msg.Y) || m.overOverlay("card", msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does
 		}
 		if m.overPrefixMenu(msg.X, msg.Y) {
@@ -776,7 +785,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			m.askTyped() // only an answer takes it away, and a paste isn't one
@@ -874,6 +883,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.focusLeft = nil // the server may not have heard
+		m.moment = nil    // a server that has just started says when again
 		m.awayAgain()
 		m.goesAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them

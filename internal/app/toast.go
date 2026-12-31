@@ -108,7 +108,7 @@ func (toastOverlay) Rect(m *Model, _, term Rect) Rect {
 			r.Y = max(m.shellLayout().Bar.Y-toastHeight, r.Y)
 		}
 	}
-	return r
+	return m.besideCard(r)
 }
 
 func (toastOverlay) View(m *Model, w, h int) string {
@@ -167,9 +167,12 @@ func (m *Model) toastSeen(id string) {
 }
 
 // overToast reports whether the toast is drawn over cell x, y.
-func (m *Model) overToast(x, y int) bool {
+func (m *Model) overToast(x, y int) bool { return m.overOverlay("toast", x, y) }
+
+// overOverlay reports whether the overlay called name is drawn over cell x, y.
+func (m *Model) overOverlay(name string, x, y int) bool {
 	for _, o := range m.shell.overlays {
-		if o.Name() == "toast" {
+		if o.Name() == name {
 			return within(m.overlayRect(o), x, y)
 		}
 	}
@@ -309,6 +312,9 @@ func (m *Model) shownToast() *toast {
 	if t == nil || t.phase == 0 && !m.now().Before(t.until) {
 		return nil
 	}
+	if m.toastRepeats(t) {
+		return nil
+	}
 	open := m.Selection().Tab // not m.focused, which may not be on screen
 	switch {
 	case t.kind == toastNote:
@@ -408,6 +414,9 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 	if r, ok := m.runaway(); ok && r.next(here) != "" {
 		return m.goToWaitingTab(r.next(here))
 	}
+	if m.wantAside(here) {
+		return nil
+	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
@@ -421,6 +430,10 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 				return m.goToNote(r)
 			}
 		}
+	}
+	if id := m.cardGoes(); id != "" {
+		m.cardAt = ""
+		return m.goToWaitingTab(id)
 	}
 	order := m.waitingOrder()
 	// A blocked decision the bar names is where the key goes, from any tab.
@@ -439,6 +452,9 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 		if id := order[(at+1+i)%len(order)]; id != here {
 			return m.goToWaitingTab(id)
 		}
+	}
+	if cards := m.stuckCards(); len(cards) > 0 {
+		return m.goToWaitingTab(cards[0].ID) // round again, with nothing else waiting
 	}
 	if m.openedKeyed() && len(m.openedNow()) > 0 {
 		return m.goToOpened()
@@ -481,6 +497,9 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
+	if id == m.here() {
+		m.wantAside(id)
+	}
 	var cmd tea.Cmd
 	switch {
 	case id == m.topHarnessID():

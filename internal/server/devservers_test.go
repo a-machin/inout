@@ -224,7 +224,7 @@ func TestNothingRunsWithoutAYes(t *testing.T) {
 	}
 	for _, op := range []string{"dev-start", "dev-restart"} {
 		_, q, err = w.do(op, w.a, askNo, devArgs{Name: "web"})
-		if err == nil || q == nil || !strings.Contains(q.Body, "--more") {
+		if err == nil || q == nil || !strings.HasPrefix(q.Body, "You haven't said yes to it as it is now") || !strings.Contains(q.Body, "--more") {
 			t.Errorf("%s: asked %+v, %v", op, q, err)
 		}
 	}

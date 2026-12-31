@@ -92,7 +92,7 @@ func (m *Model) barScrolled() string {
 // has a text in place of its hints, or a mode that takes the whole bar.
 func (m *Model) barToItself() bool {
 	switch m.mode {
-	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeArrange, modeGrab:
+	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeCard, modeArrange, modeGrab:
 		return true
 	}
 	_, ok := m.barText()
@@ -162,6 +162,8 @@ func (m *Model) barLead() (text, gap string) {
 		parts = append(parts, s)
 	case modeSplitSide:
 		parts = append(parts, m.splitSideAsks(mode, plain))
+	case modeCard:
+		parts = append(parts, mode.Render(m.cardSays()))
 	case modeArrange:
 		parts = append(parts, mode.Render(m.arrangeSays()))
 	case modeGrab:
@@ -410,6 +412,8 @@ type barSpan struct {
 	opened bool
 	// leave ends focus mode.
 	leave bool
+	// moment has it not say again today that it's a good moment to get up.
+	moment bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each
@@ -457,6 +461,16 @@ func (m *Model) barRow() (string, []barSpan) {
 		right += "  "
 	}
 	right += label
+	if line := m.momentLine(w - used - ansi.StringWidth(right) - 4); line != "" && !cut {
+		// In what's left over, so nothing has given it room.
+		x := w - ansi.StringWidth(right) - ansi.StringWidth(line)
+		if right != "" {
+			x -= 2
+		}
+		spans = append(spans, barSpan{x: x, w: ansi.StringWidth(line), moment: true})
+		s += strings.Repeat(" ", x-used) + line
+		used = x + ansi.StringWidth(line)
+	}
 	if right == "" {
 		return fit(s, w), spans
 	}

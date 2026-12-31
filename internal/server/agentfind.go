@@ -101,7 +101,7 @@ func (s *Server) registerFindCalls() {
 		mayRead := func(r store.TabRecord) bool {
 			return r.Conversation() != "" && canRead(from, r, s.mainOf) == nil
 		}
-		found := s.findSessionsIn(a.Text, a.Which, true, mayRead)
+		found := s.findSessionsIn(a.Text, a.Which, nil, true, mayRead)
 		if len(found) == foundMax {
 			full := fmt.Sprintf("only the best %d are given: more words would narrow it down", foundMax)
 			out.Note = strings.TrimPrefix(note+"; "+full, "; ")

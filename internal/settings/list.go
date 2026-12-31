@@ -80,6 +80,12 @@ type Setting struct {
 	read  func(*reader, Setting, placed)
 }
 
+// What WhenStuck can be.
+const (
+	StuckNotification = "notification"
+	StuckCard         = "card"
+)
+
 func onOff(on, off string) func() []Choice {
 	return func() []Choice { return []Choice{{true, on}, {false, off}} }
 }
@@ -231,10 +237,18 @@ var list = []Setting{
 		About: "No desktop notifications between these times, such as 22:00-07:00, even when a session needs you. They aren't sent later, but InOut's own notifications list has them. Type off for no quiet hours.",
 		Find:  "quiet time do not disturb night mute sleep ping alert",
 		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
+	{Name: "whenStuck", Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "notification", StuckCard, "card"), Applies: Now,
+		About: "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. A session you prompted in the last 5 minutes has none yet, as you're talking to it. A finished reply or a permission question never brings one.",
+		Find:  "card stuck blocked decision question interrupt popup top left autonomous alert",
+		field: func(s *Settings) any { return &s.WhenStuck }},
 	{Name: "memoryNotice", Group: "Notifications", Label: "Warn when memory is short", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "When your computer has been very short of memory for a minute or so, InOut says so in its window. It names what takes the most: sessions you've left idle for two hours, or another program. It closes nothing, and warns you at most every four hours. Quiet hours don't stop it.",
 		Find:  "memory ram slow swap ping alert notice warning low",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
+	{Name: "goodMoments", Group: "Notifications", Label: "Say when it's a good time to get up", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "When sessions are working and nothing has needed you for 25 minutes, one quiet line at the bottom of the window says so. It comes at most once an hour, never while you're typing, and goes at your next key. It makes no sound, and a click on it stops it for the day.",
+		Find:  "break rest stretch pause tea coffee health rsi reminder moment idle stand",
+		field: func(s *Settings) any { return &s.GoodMoments }},
 	{Name: "tokenUse", Group: "Sessions", Label: "InOut's token use", Kind: Pick, Choices: said("low", "low", "high", "high"), Applies: Now,
 		About: "What InOut may use of your Claude plan by itself. On low InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",

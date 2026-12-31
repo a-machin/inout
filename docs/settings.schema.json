@@ -84,6 +84,12 @@
       "title": "Draw a box round",
       "type": "string"
     },
+    "goodMoments": {
+      "default": true,
+      "description": "When sessions are working and nothing has needed you for 25 minutes, one quiet line at the bottom of the window says so. It comes at most once an hour, never while you're typing, and goes at your next key. It makes no sound, and a click on it stops it for the day.",
+      "title": "Say when it's a good time to get up",
+      "type": "boolean"
+    },
     "harness": {
       "additionalProperties": false,
       "properties": {
@@ -435,6 +441,16 @@
       "minimum": 1,
       "title": "Mouse wheel speed",
       "type": "integer"
+    },
+    "whenStuck": {
+      "default": "card",
+      "description": "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. A session you prompted in the last 5 minutes has none yet, as you're talking to it. A finished reply or a permission question never brings one.",
+      "enum": [
+        "notification",
+        "card"
+      ],
+      "title": "When a session is stuck on you",
+      "type": "string"
     }
   },
   "title": "InOut's settings.json",

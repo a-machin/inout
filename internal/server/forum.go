@@ -511,6 +511,7 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 			s.tabs.sent(tab, false)
 		}
 		s.tabs.entered(tab)
+		s.enterAnswers(tab)
 	}
 	if enter {
 		s.finishEnter(tab)
