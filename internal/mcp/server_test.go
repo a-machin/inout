@@ -162,7 +162,7 @@ func TestToolsAndInstructions(t *testing.T) {
 		t.Errorf("the tools take %d characters, over %d", all, mostTools)
 	}
 	slices.Sort(names)
-	want := []string{"agents_list", "board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+	want := []string{"agents_list", "board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "loose_ends", "move_tab", "new_tab",
 		"notes_path", "notifications_list", "offer_file", "open_side_view", "pins", "project_close", "project_create", "project_grow", "project_path", "project_restore", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"repo_home_create", "repo_memory", "role_write", "roles_list", "run_action", "send_to_tab", "session_notes", "session_open", "sessions_find", "settings", "start_session", "themes", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
@@ -251,6 +251,21 @@ func TestSessionNotesReachTheServer(t *testing.T) {
 	}
 	if got, _ := callTool(t, connect(t, ""), "session_notes", map[string]any{"notes": []string{"a"}}); got != notInTab {
 		t.Fatalf("outside a tab gave %q", got)
+	}
+}
+
+func TestLooseEndsReachTheServer(t *testing.T) {
+	f := startFake(t)
+	f.answers["loose-ends"] = "No loose ends."
+	cs := connect(t, "tab1")
+	for _, ends := range []any{[]string{"a"}, []string{}} {
+		if got, isErr := callTool(t, cs, "loose_ends", map[string]any{"ends": ends}); got != "No loose ends." || isErr {
+			t.Fatalf("loose_ends gave %q (error %v)", got, isErr)
+		}
+	}
+	calls := f.got()
+	if len(calls) != 2 || calls[0].Op != "loose-ends" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"ends":["a"]}` || string(calls[1].Args) != `{"ends":[]}` {
+		t.Fatalf("the server got %+v", calls)
 	}
 }
 

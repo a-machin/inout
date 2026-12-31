@@ -167,7 +167,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeArrange, modeGrab, modeCopyMenu:
+	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeCard, modeArrange, modeGrab, modeCopyMenu:
 		return true
 	}
 	return false
@@ -202,6 +202,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modePluginInput:
 		return nil, true // the field waits for its own keys, as the rename does
+	case modeCard:
+		return m.cardClick(x, y), true
 	case modeGrab:
 		m.leaveGrab() // a click anywhere puts the letters away, and does no more
 		return nil, true
@@ -230,11 +232,11 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
 			if m.confirm.asked != "" {
-				m.answerAsk(k) // no wait, as a click on it can't be typing
+				cmd := m.answerAsk(k) // no wait, as a click on it can't be typing
 				if k == "v" {
 					m.clickedAt = m.now() // the answers have moved, so a second click could be on one
 				}
-				return nil, true
+				return cmd, true
 			}
 			return m.confirmKey(k), true
 		}

@@ -63,6 +63,8 @@ func (m *Model) post() (reader.Page, []link) {
 	affects := "all"
 	if len(p.Affects) > 0 {
 		affects = work.OneLine(strings.Join(p.Affects, ", "))
+	} else if p.Corrects != "" {
+		affects = "whoever read it"
 	}
 	kind := st.muted.Render(clean(p.Kind))
 	if stands(p.Kind) {
@@ -83,13 +85,21 @@ func (m *Model) post() (reader.Page, []link) {
 		links = append(links, to)
 	}
 	if to, ok := m.at[p.ReplyTo]; ok && to < at {
-		fact("answers", poster(m.posts[to].From)+": "+m.headline(to), link{post: p.ReplyTo})
+		label := "answers"
+		if p.Corrects == p.ReplyTo {
+			label = "corrects"
+		}
+		fact(label, poster(m.posts[to].From)+": "+m.headline(to), link{post: p.ReplyTo})
 	}
 	if d := m.decision(); d != "" {
 		fact("names", d+", in your decisions", link{decision: d})
 	}
-	page := reader.Page{ID: p.ID, Title: m.headline(at), Facts: facts, Text: p.Text, Empty: "Nothing more was said."}
-	if work.OneLine(p.Text) == page.Title {
+	m.correctionFacts(p, fact)
+	if p.Corrects != "" {
+		m.toldFacts(p.ID, fact)
+	}
+	page := reader.Page{ID: p.ID, Title: m.headline(at), Struck: m.fixed().TakenBack(p.ID), Facts: facts, Text: m.strikeText(p.ID, p.Text), Empty: "Nothing more was said."}
+	if work.OneLine(p.Text) == page.Title && page.Text == p.Text {
 		page.Text = "" // the title says all of it
 	}
 	if slices.ContainsFunc(m.posts[at+1:], func(q work.Post) bool { return q.ReplyTo == p.ID }) {
@@ -115,7 +125,7 @@ func (m *Model) moment(at int64) string {
 func (m *Model) replies() []int {
 	var out []int
 	for i := m.at[m.open] + 1; i < len(m.posts); i++ {
-		if m.posts[i].ReplyTo == m.open {
+		if m.posts[i].ReplyTo == m.open && m.posts[i].Corrects == "" { // those are in the heading
 			out = append(out, i)
 		}
 	}

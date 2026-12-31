@@ -325,7 +325,7 @@ func askToArchive(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 		q.about = using
 		q.Body += "\nIts dev servers stop. " + usingWords(using)
 	}
-	q.Body += "\n\nRestoring the project brings it back."
+	q.Body += "\n\nIts forum, board and notes are kept. Restoring the project brings those back, but doesn't open its sessions again."
 	return q, nil
 }
 
@@ -402,8 +402,12 @@ func askToSetRepo(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 	if repo == was {
 		return q, fmt.Errorf("%s has that already", p.ID)
 	}
+	about := "\n\nThis is the repo InOut lists the project under. No files or sessions move."
+	if repo == "" {
+		about += " With none set, InOut works it out from its sessions."
+	}
 	return questionArgs{Title: fmt.Sprintf("Change which repo %s is in?", claude.OneLine(p.Name)), Yes: "change it",
-		Body: cmp.Or(claude.OneLine(was), "not set") + " → " + cmp.Or(claude.OneLine(repo), "not set")}, nil
+		Body: "Now: " + cmp.Or(claude.OneLine(was), "not set") + "\nIt would be: " + cmp.Or(claude.OneLine(repo), "not set") + about}, nil
 }
 
 func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
@@ -434,7 +438,7 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 		where = "the project " + claude.OneLine(p.Name)
 	}
 	return questionArgs{Title: fmt.Sprintf("Open a main agent for the repo %s?", filepath.Base(repo)), Yes: "open it",
-		Body: fmt.Sprintf("It's a Claude session that knows %s and keeps its memory, in %s.", claude.OneLine(repo), where)}, nil
+		Body: fmt.Sprintf("It's a Claude session for the whole of %s. It answers questions about the repo and keeps notes on it that the repo's other sessions can read. It opens in %s.", claude.OneLine(repo), where)}, nil
 }
 
 func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
@@ -456,7 +460,7 @@ func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 		return q, fmt.Errorf("a role called %s is already there", a.Name)
 	}
 	q = questionArgs{Title: fmt.Sprintf("Add the role %s?", a.Name), Yes: "add it",
-		Body: strings.TrimSpace(r.Description + "\n\nSessions can then be started as it, and are told all that's in its file.")}
+		Body: strings.TrimSpace(r.Description + "\n\nA role is instructions a session can be started with. This only adds it, and starts nothing.")}
 	q.Whole = q.Body + "\n\n" + a.Content
 	q.Body += " The file shows at v."
 	return q, nil
@@ -593,7 +597,11 @@ func askToFlag(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArg
 		if c := on.Claude; c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Asked == "" {
 			return q, errors.New(noFlag)
 		}
-		return questionArgs{Title: fmt.Sprintf("Clear the flag on %s?", tabTitle(r)), Yes: "clear it", Body: "It's " + s.tabWords(r) + "."}, nil
+		says := ""
+		if on.Claude.Look != "" {
+			says = "The flag says: " + claude.OneLine(on.Claude.Look) + "\n\n"
+		}
+		return questionArgs{Title: fmt.Sprintf("Clear the flag on %s?", tabTitle(r)), Yes: "clear it", Body: says + "It's " + s.tabWords(r) + "."}, nil
 	}
 	return questionArgs{Title: fmt.Sprintf("Flag %s as needing you?", tabTitle(r)), Yes: "flag it",
 		Body: "It would say: " + line + "\n\nIt's " + s.tabWords(r) + "."}, nil

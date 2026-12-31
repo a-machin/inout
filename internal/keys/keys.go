@@ -49,6 +49,9 @@ const (
 	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
+	// StopMoments has the window say no more today that it's a good moment to
+	// get up. It's in the palette and on that line, with no key.
+	StopMoments Action = "stop-good-moments"
 	// GroupByStage lists a project's sessions under how far their work has
 	// got, or by parent again. It's in the palette, with no key.
 	GroupByStage Action = "group-by-stage"
@@ -68,7 +71,10 @@ const (
 	// ClosingQuestions asks a session its closing questions. It's in the
 	// palette only.
 	ClosingQuestions Action = "closing-questions"
-	CopyMode         Action = "copy-mode"
+	// LooseEnds opens what a session says it left undone, to send it back to
+	// finish it.
+	LooseEnds Action = "loose-ends"
+	CopyMode  Action = "copy-mode"
 	// Rewind steps back through what the tab's screen showed.
 	Rewind Action = "rewind"
 	// CopyMenu lists what can be copied of a session by one letter each: its last
@@ -89,6 +95,9 @@ const (
 	// StopPrograms stops what a session's command started, when it has started
 	// far too many programs. It asks first.
 	StopPrograms Action = "stop-programs"
+	// StuckCard gives the keys to the card about a session that can't go on
+	// without the user.
+	StuckCard Action = "stuck-card"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -316,11 +325,13 @@ var labels = map[Action]string{
 	CarryOn:          "Carry on stopped sessions",
 	FocusProject:     "Focus on this project, hide others",
 	LeaveFocus:       "Leave focus mode, show every project",
+	StopMoments:      "Stop saying when to get up today",
 	GroupByStage:     "Group sessions by stage",
 	CarryOnAt:        "Carry on stopped sessions later",
 	FinishUp:         "Have all sessions finish up and stop",
 	UsageBudget:      "Stop project at % of account usage",
 	ClosingQuestions: "Ask this session closing questions",
+	LooseEnds:        "What this session left undone",
 	StartGoes:        "Try a job several ways",
 	CompareGoes:      "Compare the ways a job was tried",
 	CopyMode:         "Copy mode",
@@ -335,6 +346,7 @@ var labels = map[Action]string{
 	QuitAll:          "Stop InOut and every tab",
 	Help:             "Help",
 	StopPrograms:     "Stop what a session started",
+	StuckCard:        "Answer or dismiss a stuck session's card",
 	GoToNeedsYou:     "Go to what needs you",
 	Return:           "Back from what needs you",
 	SessionDecisions: "Decisions this session waits on",
@@ -454,6 +466,7 @@ var oldLabels = map[Action][]string{
 	FinishUp:         {"Finish up and stop"},
 	UsageBudget:      {"Set a usage budget"},
 	ClosingQuestions: {"Ask its closing questions"},
+	LooseEnds:        {"Its loose ends"},
 	// The plugins InOut comes with.
 	"improvements.show": {"Improvements"},
 	"notes.picker":      {"Notes picker"},
@@ -483,11 +496,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StuckCard, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -565,7 +578,7 @@ var afterPrefix = map[Group][]prefixItem{
 	GroupGlobal: {
 		on("space", "main harness", TopHarness),
 		on("|", "global float", GlobalFloat),
-		on("N", "notifications", Notifications),
+		on("N j", "notices, card", Notifications, StuckCard),
 		on("w", "overview", Overview),
 		on("y", "catch me up", CatchUp),
 		on("g G", "needs you, back", GoToNeedsYou, Return),
@@ -598,9 +611,9 @@ var afterPrefix = map[Group][]prefixItem{
 		on("L k", "update, runaway", ReloadTab, StopPrograms),
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
-		on("i", "its decisions", SessionDecisions),
+		on("i P", "decisions, pins", SessionDecisions, Pins),
+		on("&", "its loose ends", LooseEnds),
 		on("W", "improve prompt", ImprovePrompt),
-		on("P", "pins", Pins),
 	},
 	GroupView: {
 		on("b", "sessions list", FocusList),

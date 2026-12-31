@@ -208,14 +208,40 @@ func TestTrimLeavesAMacThatIsBuilding(t *testing.T) {
 	}
 }
 
-func TestScriptTrimsOnceADayWhenItsOn(t *testing.T) {
+// A build started once it's under way has it stop until that has ended.
+func TestTrimStopsWhileABuildGoes(t *testing.T) {
+	s := newTrim(t)
+	first, second := s.file(t, "cache/"+entry("00", "a"), old, "x"), s.file(t, "cache/"+entry("01", "a"), old, "x")
+	real, err := exec.LookPath("find")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finds := "#!/bin/sh\n[ -e " + s.dir + "/began ] || { touch " + s.dir + "/began; echo go build >" + s.dir + "/builds; }\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(s.dir, "find"), []byte(finds), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	left := make(chan bool, 1)
+	time.AfterFunc(3*time.Second, func() { left <- there(second); s.remove("builds") })
+	out, code := s.trim(t, "24")
+	if code != 0 || there(first) || there(second) {
+		t.Errorf("exit %d, still there %v %v: %s", code, there(first), there(second), out)
+	}
+	if !<-left {
+		t.Error("it went on deleting while a build went")
+	}
+}
+
+func (s *script) trims() []string {
+	return []string{"INOUT_TEST_BUILDS=" + s.dir + "/builds", "INOUT_TEST_TRIMMED=" + s.dir + "/trimmed", "INOUT_TRIM_HOLDS=", "HOME=" + s.dir + "/home", "INOUT_TEST_TRIM="}
+}
+
+func TestScriptTrimsOnceADay(t *testing.T) {
 	s := newTrim(t)
 	f := s.file(t, "cache/"+entry("00", "a"), old, "x")
-	env := []string{"INOUT_TEST_BUILDS=" + s.dir + "/builds", "INOUT_TEST_TRIMMED=" + s.dir + "/trimmed", "INOUT_TRIM_HOLDS=", "HOME=" + s.dir + "/home"}
-	if r := s.start(t, env...); r.code() != 7 || !there(f) {
+	env := s.trims()
+	if r := s.start(t, append(env, "INOUT_TEST_TRIM=off")...); r.code() != 7 || !there(f) {
 		t.Fatal("it trimmed while it's off")
 	}
-	env = append(env, "INOUT_TEST_TRIM=on")
 	r := s.start(t, env...)
 	if code := r.code(); code != 7 || there(f) || !r.said("1 files") || !r.said("go test") {
 		b, _ := os.ReadFile(r.out)
@@ -224,5 +250,37 @@ func TestScriptTrimsOnceADayWhenItsOn(t *testing.T) {
 	f = s.file(t, "cache/"+entry("00", "a"), old, "x")
 	if r := s.start(t, env...); r.code() != 7 || !there(f) {
 		t.Error("it trimmed twice in a day")
+	}
+}
+
+// Something is nearly always going on a busy computer, so a full run waits for
+// that to end, with what asks after it waiting for the trim.
+func TestAFullRunTrimsBesideOthers(t *testing.T) {
+	s := newTrim(t)
+	f := s.file(t, "cache/"+entry("00", "a"), old, "x")
+	holds := "#!/bin/sh\nif [ \"$1 $2\" = 'env GOCACHE' ]; then echo '" + s.dir + "/cache'; exit; fi\necho \"go $*\"\nwhile [ -e " + s.dir + "/hold ]; do sleep 0.05; done\nexit 7\n"
+	if err := os.WriteFile(filepath.Join(s.dir, "go"), []byte(holds), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.touch(t, "hold")
+	env := s.trims()
+	small := s.start(t)
+	small.wait(t, "go test")
+	full := s.startOf(t, nil, env...)
+	full.wait(t, "cleared of old files once a day")
+	time.Sleep(3 * time.Second)
+	if !there(f) || full.said("go test") {
+		t.Fatal("it didn't wait for the run beside it")
+	}
+	s.remove("hold")
+	small.code()
+	full.wait(t, "Deleted")
+	full.wait(t, "go test")
+	if there(f) {
+		t.Error("the old file is still there")
+	}
+	full.code()
+	if !there(filepath.Join(s.dir, "trimmed")) {
+		t.Error("it isn't noted as done")
 	}
 }

@@ -277,10 +277,7 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		if m.isSelectionCommand(c.ID) || !m.holds(c.Plugin, c.When) {
 			continue
 		}
-		s := fuzzy(q, c.Title)
-		for _, was := range keys.Action(c.ID).OldLabels() {
-			s = max(s, fuzzy(q, was))
-		}
+		s := actionScore(q, keys.Action(c.ID), c.Title)
 		if s < 0 {
 			continue
 		}

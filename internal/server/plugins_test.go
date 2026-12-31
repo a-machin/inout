@@ -2314,7 +2314,7 @@ func TestPluginInstructions(t *testing.T) {
 	if fail != "" {
 		t.Fatalf("plugin-instructions: %s", fail)
 	}
-	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
+	if want, _ := json.Marshal(map[string]string{"text": looseEndsNote + "\n\n## Fake\n\nAsk before you add."}); string(data) != string(want) {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
 	}
 

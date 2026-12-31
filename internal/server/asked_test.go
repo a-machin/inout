@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // These tests are about a tab A asks for in the real window: the server
@@ -99,6 +101,15 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	answers, before := j.answers(), len(j.ts.List())
+	// On a busy computer one is asked for while the last is still starting. It's
+	// refused, which is an answer too.
+	heard := *j.heard.Load()
+	refused := func(m protocol.Message) {
+		if heard(m); m.Type == protocol.TypeError && strings.Contains(m.Text, "still starting") {
+			answers <- ""
+		}
+	}
+	j.heard.Store(&refused)
 	j.setShell(exits)
 	for range 25 {
 		j.ctrl('t')

@@ -17,18 +17,12 @@ func home() string {
 
 // ConfigDir is INOUT_CONFIG_DIR, or ~/.config/inout.
 func ConfigDir() string {
-	if d := os.Getenv("INOUT_CONFIG_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(home(), ".config", "inout")
+	return folder("INOUT_CONFIG_DIR", ".config", "inout")
 }
 
 // StateDir is INOUT_STATE_DIR, or ~/.local/share/inout.
 func StateDir() string {
-	if d := os.Getenv("INOUT_STATE_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(home(), ".local", "share", "inout")
+	return folder("INOUT_STATE_DIR", ".local", "share", "inout")
 }
 
 func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }

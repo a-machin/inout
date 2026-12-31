@@ -843,6 +843,7 @@ func (s *Server) watchWaits() {
 		select {
 		case <-tick.C:
 			s.lookAtPrograms()
+			s.noteRuns()
 			s.lookAtWaits(time.Now())
 		case <-s.done:
 			return

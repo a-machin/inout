@@ -498,9 +498,12 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		}
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: name, Right: sessionRight(m, t, state), Selectable: true,
-			Purple: wantsYou(sym), Dim: sym == "✓"}
+			Purple: wantsYou(sym), Dim: sym == "✓" && mostlyDone(t) == 0}
 		if !m.narrow() {
 			r.Stage = cleanLine(t.Stage)
+			if mostlyDone(t) > 0 {
+				r.Stage = mostlyDoneWords
+			}
 		}
 		if i < 9 {
 			r.Num = i + 1
@@ -658,7 +661,7 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		default:
 			symbol = "◆"
 		}
-		if right == "✓" { // blocked is not finished
+		if strings.HasPrefix(right, "✓") { // blocked is not finished
 			right = ""
 		}
 		right += marks
@@ -693,8 +696,8 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	case waitsNow(t):
 		w, _ := openWait(t)
 		return waitMark, waitMark + workingFor(now.Sub(time.Unix(w.Since, 0)))
-	case t.State == "done":
-		return "✓", "✓"
+	case t.State == "done", t.State == "" && t.LooseEnds.Count() > 0: // "" once its program has started again
+		return "✓", doneMark(t.LooseEnds.Count())
 	case t.State == "paused":
 		return "‖", "‖"
 	}
@@ -863,6 +866,9 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				r.Dim = true
 				if t.Since != 0 {
 					r.Right = timetext.Time(time.Unix(t.Since, 0).In(now.Location()))
+				}
+				if n := mostlyDone(t); n > 0 {
+					r.Dim, r.Right = false, strings.TrimRight(doneMark(n)+" "+r.Right, " ")
 				}
 			case g.id == "waiting" && waitingSince(t) != 0:
 				r.Right = workingFor(now.Sub(time.Unix(waitingSince(t), 0)))

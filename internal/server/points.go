@@ -36,11 +36,14 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	switch e.Name {
 	case "UserPromptSubmit":
 		answering := s.tabs.turn(tab, true)
-		if !s.tabs.isHis(tab, e.Prompt) {
+		his := s.tabs.isHis(tab, e.Prompt)
+		s.tabs.messageSent(tab, e.Prompt, his)
+		if !his {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
 		now := s.clock()
+		s.userPrompted(tab, now)
 		list, ok := points.Split(e.Prompt)
 		if !ok {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })
@@ -76,11 +79,15 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	case "SessionStart":
 		if e.Source != "compact" { // which happens part way through a turn
 			s.tabs.turn(tab, false)
+			s.tabs.messageAnswered(tab, 0)
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, true) })
 		}
 	case "Stop":
 		ended := !blocked && e.Running == 0
 		s.tabs.turn(tab, !ended)
+		if !blocked {
+			s.tabs.messageAnswered(tab, e.Running)
+		}
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, e.Reply, ended) })
 	}
 	return ""

@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -150,7 +151,9 @@ func TestNewTabKeepsFocusAndSaysWhoOpenedIt(t *testing.T) {
 	if rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: caller, Session: "sess-1"}) {
 		t.Fatalf("opened by %+v", rec.OpenedBy)
 	}
-	if rec.Name != "logs" || rec.Kind != "shell" || rec.Cwd != ts.Get(caller).Record.Cwd {
+	// Real folders: once the caller's program is asked, its folder is saved as
+	// the system has it, and /tmp is a link on a Mac.
+	if rec.Name != "logs" || rec.Kind != "shell" || sameplace.Real(rec.Cwd) != sameplace.Real(ts.Get(caller).Record.Cwd) {
 		t.Fatalf("record %+v: want a shell named logs in the caller's folder", rec)
 	}
 	c.next("the tabs with the new one", func(m protocol.Message) bool {

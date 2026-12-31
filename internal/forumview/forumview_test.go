@@ -30,6 +30,7 @@ type fakeServer struct {
 	fail   error
 
 	newFrom string
+	told    map[string]work.Told
 	goTo    string // given once
 	said    string // after the id of a post
 
@@ -73,7 +74,7 @@ func (f *fakeServer) Read(since string) (work.ForumView, error) {
 	}
 	goTo := f.goTo
 	f.goTo = ""
-	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom, GoTo: goTo}, nil
+	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom, GoTo: goTo, Told: f.told}, nil
 }
 
 func (f *fakeServer) Post(kind, text string, affects []string, replyTo string) (string, error) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,9 +81,21 @@ func do(args []string) error {
 		if err := stop(os.Stdout, dir); err != nil || what == "stop" {
 			return err
 		}
-		return os.RemoveAll(dir)
+		return removeAll(dir)
 	}
 	return errors.New(usage)
+}
+
+// removeAll deletes dir and what's in it. Go keeps the modules it fetches in
+// folders nothing can be deleted from, and a throwaway's home may have some.
+func removeAll(dir string) error {
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() { // never a link's target, which may be outside it
+			os.Chmod(path, 0o700)
+		}
+		return nil // what's still in the way is what RemoveAll says
+	})
+	return os.RemoveAll(dir)
 }
 
 // makeFolder makes a throwaway's folder with the build in it: b has the

@@ -67,9 +67,13 @@ const (
 	TypeRename = "rename"
 	// focus-mode, from a window: focus mode goes on Project, or off for "".
 	TypeFocusMode = "focus-mode"
-	TypeMove      = "move"
-	TypeRestart   = "restart"
-	TypeShutdown  = "shutdown"
+	// good-moment, to a window: nothing has needed the user for a while, so it's
+	// a good moment to get up, or with no Moment that's over. From a window: it
+	// isn't to be said again today.
+	TypeGoodMoment = "good-moment"
+	TypeMove       = "move"
+	TypeRestart    = "restart"
+	TypeShutdown   = "shutdown"
 	// TypeReload swaps the holder of tab Tab for the build now installed,
 	// keeping its program running; a holder too old to swap has its program
 	// started again. TypeReloadAll does every tab. The window hears how it
@@ -98,6 +102,10 @@ const (
 	// TypeClosing asks the session in tab Tab its closing questions. The
 	// window hears how that went as an info.
 	TypeClosing = "closing-questions"
+	// TypeLooseEnds is what the user picked for the loose ends of the session in
+	// tab Tab, in Name: LooseEndsFinish sends it back to finish them, and the
+	// window hears how that went as an info. LooseEndsFine clears them.
+	TypeLooseEnds = "loose-ends"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
 	// the window it closes them at once.
@@ -175,6 +183,9 @@ const (
 	// Name off tab Tab, or with no Index the whole list.
 	TypePoints        = "points"
 	TypePointsDismiss = "points-dismiss"
+	// TypeStuckDismiss takes down the card about tab Tab being stuck, whose
+	// Stuck.ID is Name, in every window. Nothing is answered by it.
+	TypeStuckDismiss = "stuck-dismiss"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -379,7 +390,10 @@ const (
 	// Text (its body), Whole (its body with what Text leaves out, for the key v,
 	// "" when it leaves nothing out) and Choices (y's and n's labels), with Open true to show
 	// it, in any tab, and false to take it away. A window answers with ID and
-	// Choice, "y" or "n". The first answer wins.
+	// Choice, "y" or "n". The first answer wins. Tab is the session that asked,
+	// "" when none did. With that a window can also send the Choice AskAside,
+	// for the user who has gone to that session before answering: the question
+	// waits, and every window is sent it with the same Choice.
 	TypeAsk = "ask"
 	// TypePopup is a plugin's popup for a window on Tab: ID (the popup),
 	// Name (its title), Text (its body) and Choices, with Open true to show
@@ -795,6 +809,8 @@ type Message struct {
 	Topbar []Decoration `json:"topbar,omitempty"`
 	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
 	FocusMode *Focus `json:"focusMode,omitempty"`
+	// Moment comes with good-moment.
+	Moment *Moment `json:"moment,omitempty"`
 	// Stray is far too many programs that are in no tab, with a tabs message,
 	// nil for none.
 	Stray *Runaway `json:"stray,omitempty"`
@@ -828,6 +844,9 @@ type Message struct {
 	// find: the sessions found.
 	Found   []FoundSession `json:"found,omitempty"`
 	Reading bool           `json:"reading,omitempty"`
+	// Looking is that conversations are being read for the pull request whose
+	// link was asked for, and that another answer comes after this one.
+	Looking bool `json:"looking,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
@@ -929,6 +948,31 @@ type Closing struct {
 	Cost *ClosingCost `json:"cost,omitempty"`
 }
 
+// What a TypeLooseEnds asks for.
+const (
+	LooseEndsFinish = "finish"
+	LooseEndsFine   = "fine"
+)
+
+// LooseEnds is what a session says it left undone: Ends as it recorded them at
+// At (unix seconds), and NotTested its answer to the closing question on that.
+type LooseEnds struct {
+	Ends      []string `json:"ends,omitempty"`
+	At        int64    `json:"at,omitempty"`
+	NotTested string   `json:"notTested,omitempty"`
+}
+
+// Count is how many there are.
+func (l *LooseEnds) Count() int {
+	if l == nil {
+		return 0
+	}
+	if l.NotTested != "" {
+		return len(l.Ends) + 1
+	}
+	return len(l.Ends)
+}
+
 // ClosingCost is the tokens answering used: read from the cache, written to it
 // and in the reply, and what they come to in tokens of new input, 0 for a model
 // whose prices InOut doesn't know. At is when it was asked.
@@ -983,6 +1027,8 @@ type TabInfo struct {
 	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
 	// Closing is what there is to say of the closing questions, nil for nothing.
 	Closing *Closing `json:"closing,omitempty"`
+	// LooseEnds is what its session says it left undone, nil for nothing.
+	LooseEnds *LooseEnds `json:"looseEnds,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
@@ -1080,6 +1126,9 @@ type TabInfo struct {
 	StageAt  int64  `json:"stageAt,omitempty"`
 	// Waits is what the tab's session waits for with inout wait, oldest first.
 	Waits []Wait `json:"waits,omitempty"`
+	// Stuck is set while the tab's session, working by itself, can't go on without
+	// the user and they haven't dismissed the card that says so.
+	Stuck *Stuck `json:"stuck,omitempty"`
 	// Runaway is set while the tab has, or may have, far too many programs,
 	// which the window warns of.
 	Runaway *Runaway `json:"runaway,omitempty"`
@@ -1307,6 +1356,10 @@ type FoundSession struct {
 	Line      string `json:"line,omitempty"`
 	Claude    bool   `json:"claude,omitempty"`
 	At        int64  `json:"at,omitempty"`
+	// Pull is what it has to do with the pull request that was asked for, by its
+	// link or as #51: "opened example/shelf #51". At is then when it did, if
+	// that's known.
+	Pull string `json:"pull,omitempty"`
 }
 
 // RecordDetail is what InOut's own summary of a session says that the tabs
@@ -1416,6 +1469,12 @@ type ProjectSettings struct {
 	Problems []string         `json:"problems,omitempty"`
 }
 
+// Moment is a good moment to get up: something is working, and nothing has
+// needed the user since Since (unix seconds).
+type Moment struct {
+	Since int64 `json:"since"`
+}
+
 // Away is a time Ash was away, From to To in unix seconds, and, once Read,
 // what happened in it. None is that no such time is on record, or it's long
 // past, so From to To is the last few days.
@@ -1504,6 +1563,19 @@ type Decoration struct {
 	Command string `json:"command,omitempty"`
 }
 
+// Stuck is what a session can't go on past: Decision, a decision's title, with
+// More others, or what it flagged its tab with, or both. Waits is what a
+// Decisions plugin too old to name them says ("blocked on 2 decisions"). ID is another for
+// anything new, and At when the first of it began (unix seconds).
+type Stuck struct {
+	ID       string `json:"id"`
+	At       int64  `json:"at"`
+	Flag     string `json:"flag,omitempty"`
+	Decision string `json:"decision,omitempty"`
+	More     int    `json:"more,omitempty"`
+	Waits    string `json:"waits,omitempty"`
+}
+
 // Runaway is a command starting programs without end, or so it looks.
 type Runaway struct {
 	Programs int `json:"programs"`
@@ -1515,6 +1587,22 @@ type Runaway struct {
 	// they could be from has the same one.
 	Folder string `json:"folder,omitempty"`
 }
+
+// AskAside is a TypeAsk's Choice that answers nothing: see there.
+const AskAside = "aside"
+
+// AskWait is how long the user has to answer a question of InOut's own, and
+// AskAsideWait how long once they've gone to its session first. AskCallWait is what
+// a call that may ask one gives the server.
+const (
+	AskWait      = 10 * time.Minute
+	AskAsideWait = time.Hour
+	AskCallWait  = AskWait + AskAsideWait + time.Minute
+)
+
+// AttentionAsks is the Source of an Attention that is a question of InOut's own,
+// from the session in the tab (see TypeAsk).
+const AttentionAsks = "asks"
 
 // Attention is one source's call for A on a tab, with a line saying why.
 type Attention struct {

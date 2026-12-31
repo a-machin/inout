@@ -266,7 +266,7 @@ func (c configCmd) load(file string) int {
 		return 0
 	}
 	fmt.Fprintln(c.out)
-	own, yours, err := c.agreedToLoad(plan)
+	own, yours, err := c.agreedToLoad(file, plan)
 	if err != nil {
 		return c.fail("load", fmt.Errorf("%w. Nothing was changed", err))
 	}
@@ -307,7 +307,7 @@ func (c configCmd) load(file string) int {
 
 // agreedToLoad asks in InOut's window about plan, unless the command is the
 // user's own. What a role tells an agent shows there at a key.
-func (c configCmd) agreedToLoad(plan setupfile.Plan) (own, yes bool, err error) {
+func (c configCmd) agreedToLoad(file string, plan setupfile.Plan) (own, yes bool, err error) {
 	var said, roles strings.Builder
 	in := configCmd{out: &said, width: 1000} // the window wraps it
 	plan.Left, plan.Kept = nil, nil          // nothing of these changes
@@ -317,7 +317,8 @@ func (c configCmd) agreedToLoad(plan setupfile.Plan) (own, yes bool, err error) 
 			roles.WriteString("\n\n--- " + r.What + " ---\n" + strings.TrimSpace(r.Text))
 		}
 	}
-	return c.agreed("Load this setup?", strings.TrimSpace(said.String()), roles.String(), "The roles show in full at v.", "load it")
+	return c.agreed("Load the setup in "+ansi.Truncate(filepath.Base(file), 40, "…")+"?", "It has settings, themes, agents or roles saved from InOut, and the file is "+tilde(file, c.computer.Home)+".\n\n"+strings.TrimSpace(said.String())+
+		"\n\nWhat is here now is kept, and \"Undo the last setup loaded\" in Settings puts it back. Open tabs carry on.", roles.String(), "The roles show in full at v.", "load it")
 }
 
 // agreed is agreedUnlessOwn for the settings folder. more is what only shows at
@@ -399,7 +400,7 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 	for _, f := range back.Texts {
 		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(setupfile.FileSaid(f.What, f.Now)))
 	}
-	return c.agreed("Undo the last setup loaded?", strings.TrimRight(said.String(), "\n"), files.String(), "What comes back shows at v.", "undo it")
+	return c.agreed("Undo the last setup loaded?", "This puts back the settings, themes, agents and roles that were here before that setup was loaded.\n\n"+strings.TrimSpace(said.String()), files.String(), "What comes back shows at v.", "undo it")
 }
 
 func (c configCmd) undo() int {

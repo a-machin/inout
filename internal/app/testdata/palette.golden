@@ -4,7 +4,12 @@
 │⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ RECENT                                                                                           │         │
 │⏺ Read(do│ zsh · Top level                                                                                  │         │
-│  ⎿ Read │ SESSIONS                                                                                         │         │
+│  ⎿ Read │ THIS SESSION                                                                                     │         │
+│         │ Session timeline                                                                            ^b Y │         │
+│         │ Split with another tab                                                                      ^b s │         │
+│         │ Rename tab                                                                                  ^b r │         │
+│         │ Close tab                                                                                   ^b x │         │
+│         │ SESSIONS                                                                                         │         │
 │         │ stage 1 plan · Top level                                                                         │         │
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
@@ -18,11 +23,6 @@
 │         │ Try a job several ways                                                                           │         │
 │         │ Back from what needs you                                                                    ^b G │         │
 │         │ Decisions this session waits on                                                             ^b i │         │
-│         │ Animation on or off                                                                              │         │
-│         │ Toggle light and dark                                                                            │         │
-│         │ Wide or narrow projects list                                                                     │         │
-│         │ Group sessions by stage                                                                          │         │
-│         │ Switch project                                                                              ^b o │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

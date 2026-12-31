@@ -572,7 +572,7 @@ func (m *Model) typingTick() tea.Cmd {
 // come. From a plugin's own float or strip its keys are commands, so what it
 // opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
+	if m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
 		return true
 	}
 	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {

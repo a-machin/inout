@@ -139,6 +139,9 @@ type Settings struct {
 	// MemoryNotice is whether the window says when the computer is very short
 	// of memory, and what would free the most.
 	MemoryNotice bool `json:"memoryNotice"`
+	// GoodMoments is whether the window says when it's a good moment to get up:
+	// sessions are working and nothing has needed the user for a while.
+	GoodMoments bool `json:"goodMoments"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -151,6 +154,10 @@ type Settings struct {
 	// Frames is what has a frame round it: "focused" for only the place the
 	// keys go to, the rest being panels, or "all" for every block.
 	Frames string `json:"frames"`
+	// WhenStuck is how the user hears that a session working by itself can't go
+	// on without them: StuckNotification, for only what else InOut tells them, or
+	// StuckCard, which stays.
+	WhenStuck string `json:"whenStuck"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
 	// TopBar is whether the row of buttons along the top shows, in a window
@@ -288,6 +295,8 @@ func plainDefaults() Settings {
 		TabIcons:     "emoji",
 		Notify:       true,
 		MemoryNotice: true,
+		GoodMoments:  true,
+		WhenStuck:    StuckCard,
 		Motion:       "auto",
 		Theme:        NamedTheme("dark"),
 		Layout:       "full",

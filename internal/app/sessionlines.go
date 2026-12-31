@@ -79,6 +79,7 @@ const (
 	actPoints   // opens the user's points
 	actRecord   // the session's record, which has all of the closing answers
 	actWaits    // opens what sessions are waiting for
+	actLoose    // opens its loose ends
 	actTokenUse // opens Settings on the token use setting
 )
 
@@ -229,10 +230,18 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	case waitsNow(t):
 		w, _ := openWait(t)
 		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
-	case t.State == "done":
+	case t.State == "done", mostlyDone(t) > 0:
 		at := ""
 		if t.Since != 0 {
 			at = clockTime(t.Since, f.Now)
+		}
+		if n := mostlyDone(t); n > 0 { // the count first, as the end is what's cut
+			warn := lipgloss.NewStyle().Foreground(th.Running)
+			l = styledLine{{text: "✓ " + mostlyDoneWords + " · " + plural(n, "loose end"), style: warn, act: actLoose}}
+			if at != "" {
+				l = append(l, lineSeg{text: " · " + at, style: warn, act: actLoose})
+			}
+			break
 		}
 		l = styledLine{style(after("✓ finished", at), lipgloss.NewStyle().Foreground(th.Done))}
 	case !t.Running && t.Kind == "shell":
@@ -544,6 +553,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 
 	state := stateLine(th, f)
+	if mostlyDone(t) > 0 && len(state) > 1 && ansi.StringWidth(state.text()) > w {
+		state = slices.Delete(state, 1, 2) // its time, which would be cut
+	}
 	if len(state) > 0 {
 		const older = " · older build"
 		if t.Stale && ansi.StringWidth(state.text())+ansi.StringWidth(older) <= w {
@@ -614,11 +626,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 				waits = append(waits, l)
 			}
 		}
+		loose := looseLines(t, w, text)
+		if short {
+			loose = nil // the state line has the count
+		}
 		same := sameLines(th, f.Same, t.SameUntold)
 		if f.CarryAt != 0 {
 			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
 		}
-		return [][]styledLine{stageLines(th, f, w, stageRows), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
+		return [][]styledLine{stageLines(th, f, w, stageRows), loose, tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)

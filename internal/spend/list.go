@@ -29,6 +29,10 @@ const (
 	WorktreeGone   Use = "worktree-gone"
 	ManyPrograms   Use = "too-many-programs"
 	StoppedCommand Use = "stopped-command"
+	LooseEnds      Use = "loose-ends"
+
+	FinishLooseEnds Use = "finish-loose-ends"
+	Corrected       Use = "corrected"
 )
 
 // OnLow is what low does to a Use.
@@ -90,6 +94,12 @@ var list = []Entry{
 		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
 	{StoppedCommand, "A Claude whose command the user stopped, as it was starting programs without end, is told so in about 40 tokens, with the command's own result or whatever it's next sent", Kept,
 		"Only the user's yes to stopping it sends this, and it starts no turn. Without it the Claude may run the command again."},
+	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
+		"No session is told. The tool is still there for one that's asked to use it."},
+	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
+		"It's only ever asked for, so it always goes ahead."},
+	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,
+		"It's told in at most 60, without the old words. Going on with what was withdrawn would cost more."},
 }
 
 // List is everything that spends tokens.

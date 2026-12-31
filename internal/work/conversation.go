@@ -42,4 +42,15 @@ type ForumView struct {
 	Posts   []Post `json:"posts"`
 	NewFrom string `json:"newFrom"`
 	GoTo    string `json:"goTo,omitempty"`
+	// Told is who read what each correction puts right, by the correction's id.
+	Told map[string]Told `json:"told,omitempty"`
+}
+
+// Told is the open sessions that read a post before it was corrected: those
+// told of the correction, those that haven't been yet, and those whose agent
+// isn't given posts with its prompts, so that never are.
+type Told struct {
+	Told    []string `json:"told,omitempty"`
+	Waiting []string `json:"waiting,omitempty"`
+	Never   []string `json:"never,omitempty"`
 }

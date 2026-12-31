@@ -227,7 +227,7 @@ func TestACopyOfAThemeOverInOutsOwn(t *testing.T) {
 func TestPuttingManySettingsBackIsAShortQuestion(t *testing.T) {
 	srv, _, ids := ownServer(t, `{"vim": true, "shell": "/bin/zsh", "theme": "nord", "motion": "off", "layout": "compact", "keys": {"new-tab": "ctrl+n"}}`, "agent")
 	_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "all", Clear: true})
-	if len(asked) != 1 || strings.Contains(asked[0].Body, "\n") || len(asked[0].Body) > 500 || !strings.Contains(asked[0].Body, "/bin/zsh") || !strings.Contains(asked[0].Body, "as InOut comes") {
+	if len(asked) != 1 || strings.Contains(asked[0].Body, "\n") || len(asked[0].Body) > 500 || !strings.Contains(asked[0].Body, "/bin/zsh") || !strings.Contains(asked[0].Body, "back to InOut's defaults") {
 		t.Errorf("asked %+v", asked)
 	}
 }

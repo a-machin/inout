@@ -251,6 +251,9 @@ func (p *goesPage) askClose(m *Model) {
 		m.send(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Do: protocol.GoesClose, Set: set, Tabs: ids}})
 		return nil
 	})
+	if len(ids) == 1 {
+		m.askAbout(ids[0])
+	}
 }
 
 func (p *goesPage) open(m *Model, i int) tea.Cmd {

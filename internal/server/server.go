@@ -109,6 +109,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
 	srv.away.load() // before a window can say hello
+	srv.moments.load(srv.now())
+	srv.moments.started = srv.now()
 	srv.readDevLists()
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
@@ -172,6 +174,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runStages()
 	srv.wg.Add(1)
 	go srv.watchMemory()
+	srv.wg.Add(1)
+	go srv.watchMoments()
 	go srv.watchForums()
 	go srv.watchWaits()
 	go srv.renewOldViews()
@@ -464,7 +468,9 @@ type Server struct {
 	// click; zero when none has since the server started.
 	lastInput time.Time
 
-	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
+	// moments is when it's a good moment to get up (goodmoment.go).
+	moments goodMoments
+	away    awayState // when a window was last used, kept over restarts (away.go); it has its own lock
 
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.
@@ -491,6 +497,7 @@ type Server struct {
 	// clicked, and reports false when nothing here can (see clicked.go).
 	clickable func(note) bool
 	programs  *programWatch // how many each tab has (runaway.go)
+	runs      tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -529,6 +536,7 @@ type Server struct {
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
 	attention   map[string]map[string]pluginCall // by tab, then plugin id
+	stuckAgain  stuckAgain
 	callTimes   callTimes
 	popups      map[string]*popup
 	popupOn     map[string]string
@@ -878,6 +886,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerBoardCalls()
 	s.registerPinCalls()
 	s.registerSessionNotesCalls()
+	s.registerLooseEndsCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
 	s.registerRepoCalls()
@@ -1544,7 +1553,8 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
-	attention := s.pluginAttention()
+	attention, asks := s.pluginAttention(), s.asksByTab()
+	stuck := s.stuckTabs(list)
 	sides := s.sides.infos()
 	var projects []work.Project
 	if s.work != nil {
@@ -1565,7 +1575,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Stuck: stuck[r.ID], Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)
@@ -1589,6 +1599,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		info.Closing = s.closingOf(r)
+		info.LooseEnds = looseEndsOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it
@@ -1642,7 +1653,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
-		info.Attention = append(info.Attention, attention[r.ID]...)
+		info.Attention = append(append(info.Attention, asks[r.ID]...), attention[r.ID]...)
 		infos[i] = info
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))

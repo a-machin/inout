@@ -436,7 +436,7 @@ func (s *Server) registerPluginCalls() {
 		if in.Late || s.toldAtStart(caller) {
 			s.rulesOwed(caller)
 		} else {
-			a.Text = s.pluginInstructions()
+			a.Text = s.startInstructions(caller)
 		}
 		return a, nil
 	}
@@ -546,7 +546,7 @@ func (s *Server) rulesFor(id string, e claude.Event) string {
 	default:
 		return ""
 	}
-	text := strings.TrimLeft(s.pluginInstructions(), "\n")
+	text := strings.TrimLeft(s.startInstructions(id), "\n")
 	r.tries++
 	r.given = text == ""
 	s.rules[id] = r

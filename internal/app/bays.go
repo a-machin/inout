@@ -263,7 +263,10 @@ func (m *Model) bayRows(rows []listRow, tabs []protocol.TabInfo) []listRow {
 			out = append(out, listRow{Kind: lrHeading, Group: group, Selectable: true})
 		}
 		r := rows[i]
-		r.Depth, r.Stage = 0, "" // the heading says it
+		r.Depth = 0
+		if r.Stage != mostlyDoneWords {
+			r.Stage = "" // the heading says it
+		}
 		if of := bayOf(&tabs[i]); of != s.stage {
 			r.Stage, r.Moving = of, true
 			if r.Stage == "" {

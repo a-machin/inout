@@ -2,7 +2,7 @@
 │ GLOBAL                    PROJECT                 SESSION                  │ │
 │ space   main harness      O    all notes          E       add a note       │ │
 │ |       global float      SESSION                 a       quick question   │ │
-│ N       notifications     n p  next, previous     A       your questions   │ │
+│ N j     notices, card     n p  next, previous     A       your questions   │ │
 │ w       overview          tab  back to last one   VIEW                     │ │
 │ y       catch me up       1-9  go to session      b       sessions list    │ │
 │ g G     needs you, back   t    new shell          arrows  go to an area    │ │
@@ -15,9 +15,9 @@
 │ PROJECT                   L k  update, runaway    % "     new shell beside │ │
 │ S       project harness   H u  closed, reopen     +       Claude beside    │ │
 │ e       notes             R Y  record, timeline   F ! =   only, out, even  │ │
-│ f       forum             i    its decisions      ; { }   back, swap panes │ │
-│ B V     board, changes    W    improve prompt     Z       arrange panes    │ │
-│ .       its settings      P    pins                                        │ │
+│ f       forum             i P  decisions, pins    ; { }   back, swap panes │ │
+│ B V     board, changes    &    its loose ends     Z       arrange panes    │ │
+│ .       its settings      W    improve prompt                              │ │
 │ \       project float     l    links                                       │ │
 │ ctrl+b again sends ctrl+b to the program                                   │ │
 ╰────────────────────────────────────────────────────────────────────────────╯─╯

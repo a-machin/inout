@@ -20,8 +20,11 @@ const (
 	// it's a whole word, such as ai.
 	paletteSettingsFrom = 3
 	// settingScore ranks a setting under a row found by its name or its state,
-	// and over one that only has the letters scattered in it.
+	// and over one that only has its initials.
 	settingScore = 400
+	// settingNamedScore is for one called what's typed, over an action that's
+	// only found by another word for it.
+	settingNamedScore = otherWordsScore + 10
 	// settingCosts is what's said of one that spends the user's plan.
 	settingCosts = "Uses some of your Claude plan: ⏎ opens Settings, which says how much"
 	// shortcutsScore is over any row's, for somebody looking for their shortcuts.
@@ -144,7 +147,11 @@ func (m *Model) paletteSettings(q string, actions []palItem) []palItem {
 		if r.project != "" {
 			label = r.label + " · " + cleanWhole(m.projectName(r.project))
 		}
-		out = append(out, palItem{kind: palSetting, project: r.project, setting: r.id(), label: label, right: m.placeValue(r), score: settingScore})
+		score := settingScore
+		if wholeFromWord(q, r.label) {
+			score = settingNamedScore
+		}
+		out = append(out, palItem{kind: palSetting, project: r.project, setting: r.id(), label: label, right: m.placeValue(r), score: score})
 	}
 	return out
 }
