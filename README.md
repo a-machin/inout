@@ -390,7 +390,7 @@ It relies on the agent noticing, so a plain tick still only means it said nothin
 
 The prefix then `*` asks the session you're on for a tour of what it changed, once it has finished: up to six stops, in the order that makes sense, each with what changed, why, and what to check. A question says what it costs first, and nothing asks for one by itself. When it's written the bottom bar says so, and the Session block has "See: tour".
 
-The tour opens over the session with the code of each stop in it. `n` and `p` go from stop to stop, `enter` gives the code the whole pop-up, `r` puts "About stop 2 (overlay.go:88): " in the session's prompt for you to go on from, and `w` asks for a new one.
+The tour opens over the session with the code of each stop in it. `n` and `p` go from stop to stop, `enter` gives the code the whole pop-up and `esc` goes back to the stop, `r` puts "About stop 2 (overlay.go:88): " in the session's prompt for you to go on from, and `w` asks for a new one.
 
 Each stop points at a real line. InOut looks it up in the file as the session gives it, and refuses the tour if it isn't there. It looks again each time you open the tour, so a line that has moved shows where it is now, and one that has changed or gone says so. It checks where a stop points and not what it says.
 

@@ -773,6 +773,48 @@ func TestTheStripGoingEndsTyping(t *testing.T) {
 	}
 }
 
+// The plugin hands the keys back once nothing waits in its strip, which stays up.
+// The user's next key was for the decision that went, unless their last one left
+// the strip or sent the answer.
+func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
+	leave := protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true}
+	for key, want := range map[string]string{"": "", "p": "", "1": "", "enter": "a1", "esc": "a1"} {
+		h, step := stripWindow(t)
+		if key != "" {
+			h.press(key)
+		}
+		h.server(leave)
+		if want == "" && !strings.Contains(h.m.notice, "No decision is left here") {
+			t.Errorf("after %q the bar says %q", key, h.m.notice)
+		}
+		wantKeyTo(t, h, "handed back after "+key, want)
+		if want != "" {
+			continue
+		}
+		h.srv.take()
+		h.press("enter")
+		if to := keysTo(h.srv.take()); len(to) != 0 {
+			t.Errorf("after %q an enter went to %v", key, to)
+		}
+		paused(h, step)
+		if to := keysTo(h.srv.take()); len(to) != 0 {
+			t.Errorf("after %q what was held went to %v", key, to)
+		}
+		wantKeyTo(t, h, "after a pause", "a1")
+	}
+
+	// With a float over the strip the keys are the float's.
+	h, _ := stripWindow(t)
+	h.press("ctrl+b", "?")
+	if h.m.shell.float == nil {
+		t.Fatal("no float opened")
+	}
+	h.server(leave)
+	if !h.m.stoppedAt.IsZero() {
+		t.Error("typing in a float over the strip was stopped")
+	}
+}
+
 // However often the link drops, a tab gets what was typed for it in the order
 // it was typed.
 func TestTypingKeepsItsOrderThroughTwoDrops(t *testing.T) {

@@ -211,7 +211,7 @@ func (*tourFloat) Closed(*Model)                    {}
 
 func (f *tourFloat) Hints(m *Model) []Hint {
 	if f.code {
-		return []Hint{{Key: m.dropMoves(), Label: "scroll"}, {Key: "⏎", Label: "back to the stop", Press: "enter"}, {Key: "esc", Label: "close", Press: "esc"}}
+		return []Hint{{Key: m.dropMoves(), Label: "scroll"}, {Key: "esc", Label: "back to the stop", Press: "esc"}}
 	}
 	out := []Hint{{Key: "n", Label: "next", Press: "n"}, {Key: "p", Label: "back", Press: "p"}}
 	if len(f.stops) > 0 && len(f.stops[f.at].Lines) > 0 {
@@ -237,6 +237,10 @@ func (f *tourFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	switch name {
 	case "esc", "q":
+		if f.code {
+			f.code, f.scroll = false, 0
+			return true, nil
+		}
 		return true, m.CloseFloat()
 	case "n", "right", "space":
 		f.move(1)

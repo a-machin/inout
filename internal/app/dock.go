@@ -237,6 +237,7 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	}
 	if msg.Leave {
 		m.dock.pending = ""
+		m.stripHandsBack()
 		m.dockOut()
 		return
 	}
@@ -265,6 +266,24 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		m.dockOut()
 	}
 	m.syncShow()
+}
+
+// stripHandsBack holds what the user types for a moment as the plugin takes the
+// keys out of its strip, which it also does by itself once nothing waits there.
+// They may have only just stepped in, or be about to press enter on what has
+// gone. A key that leaves or sends is them doing it, so the next are for Claude.
+func (m *Model) stripHandsBack() {
+	if !m.dockKeys() || !m.stoppedAt.IsZero() || m.midTyping() && endedIt(m.lastTyped.key) {
+		return
+	}
+	why, typing := "The strip gave the keys back", m.midTyping()
+	if p, ok := m.dockPanel(); ok && p.Plugin == decisionsPlugin {
+		why = "No decision is left here: the last was answered, or taken as the session's own call"
+	}
+	m.stopTyping(why)
+	if !typing {
+		m.notice = stoppedWhy(m.notice) // nobody is, unless a key comes
+	}
 }
 
 // finishDockJump runs after a server message. A goto queues space-hide before
