@@ -213,6 +213,7 @@ func TestStartupActivation(t *testing.T) {
 		"granted": []any{"tabs.read"}, "asks": []any{"claude/question"}, "pluginDir": paths.PluginDir("fake"),
 		"dataDir": paths.PluginData("fake"), "settings": map[string]any{"colour": "blue"},
 		"theme": map[string]any{"accent": "#a98bff"}, "tokenUse": "high",
+		"placed": true,
 	}
 	if !reflect.DeepEqual(init["params"], want) {
 		t.Errorf("initialize params\n got %v\nwant %v", init["params"], want)
