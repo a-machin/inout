@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Text given back as it is, is what cleaning it would have given.
@@ -30,10 +30,11 @@ func TestCleaningPlainTextChangesNothing(t *testing.T) {
 		if isPlain(s) {
 			plain++
 		}
-		if got, want := cleanLine(s), claude.OneLine(ansi.Strip(s)); got != want {
+		out, n := noneHidden(s)
+		if got, want := cleanLine(s), claude.OneLine(out)+unseen.Note(n); got != want {
 			t.Fatalf("cleanLine(%q) = %q, want %q", s, got, want)
 		}
-		if got, want := cleanWhole(s), claude.OneLineWhole(ansi.Strip(s)); got != want {
+		if got, want := cleanWhole(s), claude.OneLineWhole(out)+unseen.Note(n); got != want {
 			t.Fatalf("cleanWhole(%q) = %q, want %q", s, got, want)
 		}
 	}

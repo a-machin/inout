@@ -338,8 +338,8 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 		r, c := rows[i], choice
 		// They're the user's to close, whoever asked for them.
 		tab, err := s.tabs.Open(p.opener, Opening{Kind: "claude", Cwd: r.Dir, Name: goes.TabName(p.Name, r.Way, i+1),
-			Prompt: s.spend.Text(spend.Goes, goes.Prompt(p.Ask, i+1, r.Dir, r.Branch), ""),
-			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c, PlacedBy: p.by})
+			Prompt: s.spend.Text(spend.Goes, goes.Prompt(p.Ask, i+1, r.Dir, r.Branch), ""), Own: p.opener == "",
+			Group: p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c, PlacedBy: p.by})
 		if err != nil {
 			return s.goesCutShort(p, set.ID, rows, i, err)
 		}

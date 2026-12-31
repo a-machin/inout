@@ -105,6 +105,16 @@ func TestSessionNotesMadeSafe(t *testing.T) {
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"red line"}) {
 		t.Fatalf("stored %q", notes)
 	}
+	setNotes(t, srv, id, "Done.\x1b]0;SECRET\x07")
+	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"Done. (11 hidden characters taken out)"}) {
+		t.Fatalf("words in a code left %q", notes)
+	}
+	if _, fail := setNotes(t, srv, id, strings.Repeat("a", agentNoteLength)+"\u200b"); fail != "" {
+		t.Errorf("what InOut says of a note counted in its length: %s", fail)
+	}
+	if _, fail := setNotes(t, srv, id, "("+strings.Repeat("9", agentNoteLength)+" hidden characters taken out)"); fail == "" {
+		t.Error("what a note says itself didn't count in its length")
+	}
 }
 
 func TestSessionNotesOnlyASession(t *testing.T) {
@@ -142,6 +152,12 @@ func TestSessionNotesClearedStayCleared(t *testing.T) {
 	}
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"c"}) {
 		t.Fatalf("shows %v", notes)
+	}
+	setNotes(t, srv, id, "d\u200b")
+	ts.ClearAgentNotes(id)
+	setNotes(t, srv, id, "d", "d\u200b\u200b")
+	if notes, _ := shownNotes(ts, id); len(notes) != 0 {
+		t.Fatalf("one that was cleared came back without what was hidden in it: %q", notes)
 	}
 	// Clearing keeps only the latest 20.
 	for i := range 25 {

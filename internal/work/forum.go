@@ -32,12 +32,15 @@ type From struct {
 	HomeID string `json:"homeId,omitempty"`
 }
 
+// Users is whether it's the user, and not a session.
+func (f From) Users() bool { return f.Key == "A" && f.Tab == "" }
+
 // Name is who wrote a post as the forum, the hook and a wake prompt say
 // it: "A" only for A's own post (key A and no tab), otherwise the key and
 // title, and "(from <project>)" after it for a post from another project. A session whose key and title come out as A anyway is called
 // "session A", so it never reads as A; a post with neither is "someone".
 func (f From) Name() string {
-	if f.Key == "A" && f.Tab == "" {
+	if f.Users() {
 		return "A"
 	}
 	name := strings.TrimSpace(f.Key + " " + f.Title)

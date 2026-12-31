@@ -152,7 +152,7 @@ func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject, by
 		cwd = paths.ProjectDir(p.ID)
 	}
 	s.tidyRepoMemory(p)
-	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: s.firstMessage(e.Prompt), Key: "main", Title: p.Name,
+	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: s.firstMessage(e.Prompt), Own: true, Key: "main", Title: p.Name,
 		Project: p.ID, Root: true, Unowned: true, PlacedBy: by})
 	if err != nil {
 		return "", err

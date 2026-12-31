@@ -12,8 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -97,7 +95,7 @@ func (s *Server) notesLine(caller string, raw json.RawMessage) (any, error) {
 	if r, ok := s.tabs.listedRecord(caller); !ok || r.Kind != "notes" {
 		return nil, errors.New("only the notes can type a line")
 	}
-	text := claude.OneLineWhole(ansi.Strip(a.Text))
+	text := usersLine(a.Text) // the notes are the user's own
 	if text == "" {
 		return nil, errLineEmpty
 	}

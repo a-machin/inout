@@ -62,7 +62,7 @@ func (m *Model) post() (reader.Page, []link) {
 	st := m.st
 	affects := "all"
 	if len(p.Affects) > 0 {
-		affects = work.OneLine(strings.Join(p.Affects, ", "))
+		affects = work.OneLine(clean(strings.Join(p.Affects, ", ")))
 	} else if p.Corrects != "" {
 		affects = "whoever read it"
 	}

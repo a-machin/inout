@@ -216,7 +216,7 @@ func (m *Model) noteArrived(msg protocol.Message) tea.Cmd {
 	if msg.Tab == m.focused && m.nothingOpen() {
 		kind = toastFlagged
 	}
-	if !m.sayToast(&toast{tab: msg.Tab, kind: kind, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)}) {
+	if !m.sayToast(&toast{tab: msg.Tab, kind: kind, line: cleanLine(msg.Text), until: m.now().Add(noteFor)}) {
 		return nil
 	}
 	return toastTick(m.toast.seq, noteFor)
@@ -265,19 +265,19 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 			continue
 		}
 		tab := standsFor(&t)
-		line := claude.OneLine(t.Look)
+		line := cleanLine(t.Look)
 		var asked int64
 		if kind == toastNeedsYou {
-			line = claude.OneLine(t.NeedsYou)
+			line = cleanLine(t.NeedsYou)
 			if t.InChat && tab == t.ID { // not a plugin's space's, whose flag isn't on tab
 				asked = t.AskedAt
 			}
 		}
 		if kind == toastDone {
-			line = cmp.Or(claude.OneLine(t.OtherAgent), "Claude") + " has finished"
+			line = cmp.Or(cleanLine(t.OtherAgent), "Claude") + " has finished"
 		}
 		if kind == toastStopped {
-			line = cmp.Or(claude.OneLine(t.Stopped), "error")
+			line = cmp.Or(cleanLine(t.Stopped), "error")
 		}
 		if m.sayToast(&toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)}) {
 			m.toastNew = true

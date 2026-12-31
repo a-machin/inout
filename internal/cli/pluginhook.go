@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // hookKillWait is how long a hook's program gets, after it is killed at its
@@ -210,13 +211,13 @@ func writePluginHookOutput(w io.Writer, event string, replies []*hookReply) {
 		}
 		h := r.HookSpecificOutput
 		if h.AdditionalContext != "" {
-			contexts = append(contexts, h.AdditionalContext)
+			contexts = append(contexts, unseen.Said(h.AdditionalContext))
 		}
 		if !denied && h.PermissionDecision == "deny" {
-			denied, denyReason = true, h.PermissionDecisionReason
+			denied, denyReason = true, unseen.Said(h.PermissionDecisionReason)
 		}
 		if !blocked && r.Decision == "block" {
-			blocked, blockReason = true, r.Reason
+			blocked, blockReason = true, unseen.Said(r.Reason)
 		}
 	}
 	text := strings.Join(contexts, "\n\n")

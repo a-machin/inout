@@ -525,8 +525,12 @@ func claudeAtPrompt(tab *Tab) bool {
 // of it: one that ended the paste could press keys. The notes keep their
 // line breaks.
 func boardPrompt(c board.Card) string {
-	text, id := typedLine(c.Title), typedLine(c.ID)
-	if notes := typedWhole(c.Notes); notes != "" {
+	line, whole := typedLine, typedWhole
+	if c.By.Users() && c.Edited == 0 { // an edit could be anyone's
+		line, whole = usersLine, usersWhole
+	}
+	text, id := line(c.Title), typedLine(c.ID)
+	if notes := whole(c.Notes); notes != "" {
 		text += "\n" + notes
 	}
 	return fmt.Sprintf("The user sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+

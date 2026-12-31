@@ -150,6 +150,12 @@ func (m *Model) programHints() []Hint {
 			continue
 		}
 		for _, h := range list[i].Hints {
+			if key, _ := noneHidden(h.Key); strings.TrimSpace(key) == "" {
+				continue // or it would be only the note of what was hidden
+			}
+			if label, _ := noneHidden(h.Label); strings.TrimSpace(label) == "" {
+				continue
+			}
 			hint := Hint{Key: cleanLine(h.Key), Label: cleanLine(h.Label), Tab: id}
 			if hint.Key == "" || hint.Label == "" {
 				continue

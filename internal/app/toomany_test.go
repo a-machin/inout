@@ -149,7 +149,7 @@ func TestARunawayThatCouldBeEither(t *testing.T) {
 // The terminal is asked for the notification when the server may not be able
 // to start the program that shows one, and the text can't be a command to it.
 func TestTheTerminalShowsTheNotification(t *testing.T) {
-	if got := terminalNotice("Till has 5400 programs\x07\x1b]52;c;aGk=\x07 running"); got != "\x1b]9;Till has 5400 programs running\x07" {
+	if got := terminalNotice("Till has 5400 programs\x07\x1b]52;c;aGk=\x07 running"); got != "\x1b]9;Till has 5400 programs running (12 hidden characters taken out)\x07" {
 		t.Errorf("%q", got)
 	}
 }

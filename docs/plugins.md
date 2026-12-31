@@ -164,7 +164,7 @@ inputSchema = "schemas/tally_send.json"
 | `[[mcpTools]]` | array | no | Tools it adds to `inout mcp` |
 | `mcpTools.name` | string | yes | Starts with the plugin's id and `_` (`tally_get`), is made of `a-z`, `0-9`, `_` and `-`, and isn't one of `inout mcp`'s own tools |
 | `mcpTools.description` | string | yes | What Claude reads to decide when to use it |
-| `mcpTools.inputSchema` | string | yes | A JSON Schema file for its arguments, whose top level is `"type": "object"` (MCP requires it). Read at install and server start, so `inout mcp` can list the tool without starting the plugin |
+| `mcpTools.inputSchema` | string | yes | A JSON Schema file for its arguments, whose top level is `"type": "object"` (MCP requires it). Read at install and server start, so `inout mcp` can list the tool without starting the plugin. With a character that doesn't show in a property's name or an allowed value, the tool is listed as turned off |
 
 Anything else in the file is a mistake, and the manifest is refused with the unknown field named, so a typo (`permisions`) doesn't quietly do nothing. A manifest is also refused when its parts don't fit together:
 
@@ -551,7 +551,9 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `space/hide` hides a popover that shows and gives the keys back to the tab it was opened over. Its program keeps running, and gets a focus-out. It fails with `-32002` for a space that isn't the plugin's own popover, or a popover that isn't open on that tab.
 
-`claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
+`claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id`, `give some text`, or the text is a command, starting with `/` or `!`, with characters in it that don't show; `tab/open` refuses such a `prompt` too) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
+
+Characters that don't show are taken out of everything else a plugin says to a session, with a note of how many. What the person typed in the plugin's own box (`input/show`) goes as they typed it. The README's "Words that don't show" says which characters those are.
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 

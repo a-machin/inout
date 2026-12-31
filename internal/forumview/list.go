@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -247,10 +248,14 @@ func (m *Model) postRow(i int, reply bool, day string) row {
 func (m *Model) headline(i int) string {
 	for len(m.heads) <= i {
 		p := m.posts[len(m.heads)]
+		var hidden, more int
+		p.Summary, hidden = unseen.Text(p.Summary)
+		p.Text, more = unseen.Text(p.Text)
 		h := p.Headline()
 		if h == "" {
 			h = "(empty)"
 		}
+		h += unseen.Note(hidden + more) // of all of it, as opening it is what shows the rest
 		m.heads = append(m.heads, h)
 	}
 	return m.heads[i]
@@ -321,9 +326,9 @@ func poster(f work.From) string {
 	if own(f) {
 		return "you"
 	}
-	name := work.OneLine(f.Key + " " + f.Title)
+	name := work.OneLine(clean(f.Key + " " + f.Title))
 	if f.Home != "" {
-		name = work.OneLine(f.Home + ": " + name)
+		name = work.OneLine(clean(f.Home) + ": " + name)
 	}
 	if name == "" {
 		return "someone"
