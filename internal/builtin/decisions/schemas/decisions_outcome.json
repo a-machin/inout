@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Such as \"d3\"."
+    },
+    "repo": {
+      "type": "string"
+    },
+    "did": {
+      "type": "string",
+      "description": "What you did, in one line."
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "did"
+  ]
+}

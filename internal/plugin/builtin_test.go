@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/AaronMachin/inout/internal/paths"
 )
@@ -133,5 +134,39 @@ command = ["side", "--wide"]
 	}
 	if want := []string{"/opt/inout", "builtin", "echo"}; !reflect.DeepEqual(m.Run.Command, want) {
 		t.Errorf("run command %v, want %v", m.Run.Command, want)
+	}
+}
+
+// TestBuiltinHooksAndFiles: a built-in can have Claude hooks, each a program of its
+// own, and tool schemas and instructions that are in the binary with it.
+func TestBuiltinHooksAndFiles(t *testing.T) {
+	manifest := strings.Replace(echoManifest, `"ui.notify"]`, `"ui.notify", "claude.hooks", "claude.tools"]`+"\ninstructions = \"say.md\"", 1) + `
+[[claudeHooks]]
+event = "Stop"
+command = ["hook", "--stop"]
+
+[[mcpTools]]
+name = "echo_say"
+description = "Says it back"
+inputSchema = "schemas/say.json"
+`
+	t.Setenv("INOUT_BIN", "/opt/inout")
+	b := Builtin{ID: "echo", Manifest: []byte(manifest), Files: fstest.MapFS{
+		"say.md":           {Data: []byte("Say it back.")},
+		"schemas/say.json": {Data: []byte(`{"type":"object"}`)},
+	}}
+	m, err := BuiltinManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/opt/inout", "builtin", "echo", "hook", "--stop"}; !reflect.DeepEqual(m.ClaudeHooks[0].Command, want) {
+		t.Errorf("hook command %v, want %v", m.ClaudeHooks[0].Command, want)
+	}
+	if m.InstructionsText != "Say it back." || string(m.MCPTools[0].Schema) != `{"type":"object"}` {
+		t.Errorf("instructions %q, schema %s", m.InstructionsText, m.MCPTools[0].Schema)
+	}
+	b.Files = nil
+	if _, err := BuiltinManifest(b); err == nil {
+		t.Error("one that leaves its files out was taken")
 	}
 }

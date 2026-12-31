@@ -1062,8 +1062,9 @@ func (s *Server) pluginsChanged() {
 // closeStrayPanels closes every panel tab whose plugin isn't in the
 // catalogue (removed, turned off or refused), or no longer declares that
 // panel (an update dropped it, or changed whether it runs per window), and
-// every per-window panel tab whose window isn't open, once plugins have
-// been loaded.
+// every per-window panel tab whose window isn't open or that runs another
+// program than its plugin's (see closeStraySpaces), once plugins have been
+// loaded.
 func (s *Server) closeStrayPanels() {
 	if !s.pluginsLoaded.Load() {
 		return
@@ -1083,7 +1084,7 @@ func (s *Server) closeStrayPanels() {
 		}
 		id, panel, window := splitPanelOf(of)
 		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Panels, func(pn plugin.Panel) bool {
-			return pn.ID == panel && pn.PerWindow == (window != "")
+			return pn.ID == panel && pn.PerWindow == (window != "") && (!pn.PerWindow || slices.Equal(tab.Record.Argv, p.Manifest.Argv(pn.Command)))
 		}) && (window == "" || windows[window]) {
 			continue
 		}
