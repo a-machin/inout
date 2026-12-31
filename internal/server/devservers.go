@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
@@ -39,6 +40,7 @@ var (
 	devLookFor   = 2 * time.Minute // and for how long
 	devStopWait  = 6 * time.Second // a holder kills its program after 3
 	devDialWait  = 300 * time.Millisecond
+	devSlowFor   = 10 * time.Second // how long a port that didn't say is tried again
 )
 
 // devGroup is the group the servers' tabs are in.
@@ -151,6 +153,7 @@ type devList struct {
 	lists    map[string][]devservers.Entry // each project's, as last read
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
+	slow     map[string]bool               // tabs whose port didn't say and is being tried again
 	ports    map[int]bool                  // given out to servers that are being started
 	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
@@ -168,6 +171,7 @@ func (d *devList) load() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lists, d.watching, d.early, d.ports = map[string][]devservers.Entry{}, map[string]bool{}, map[string]devRun{}, map[int]bool{}
+	d.slow = map[string]bool{}
 	data, err := os.ReadFile(devStateFile())
 	if err == nil {
 		err = json.Unmarshal(data, &d.saved)
@@ -461,6 +465,7 @@ func (s *Server) devLive(r devRun) bool { return r.Tab != "" && !r.Ended && !s.t
 func (s *Server) devEnded(tab, how, last string, closed bool) {
 	d := &s.dev
 	d.mu.Lock()
+	delete(d.slow, tab)
 	var r *devRun
 	for _, runs := range d.saved.Runs {
 		for _, x := range runs {
@@ -481,34 +486,138 @@ func (s *Server) devEnded(tab, how, last string, closed bool) {
 	s.resendTabs()
 }
 
-// devAnswers is whether something accepts connections on port on this machine.
-func devAnswers(port int) bool {
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)), devDialWait)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
+// portSaid is what trying a port on this machine showed.
+type portSaid int
+
+const (
+	portUnsure  portSaid = iota // it didn't say in time, as on a busy computer
+	portFree                    // nothing has it: every connection was refused
+	portAnswers                 // something accepts connections there
+)
+
+// tryPort is whether something accepts connections on port on this machine. Its
+// two addresses are tried apart, as for "localhost" only one's error is given.
+func tryPort(port int) portSaid {
+	other := make(chan portSaid, 1)
+	go func() { other <- tryAddress("::1", port) }()
+	return bothSaid(tryAddress("127.0.0.1", port), <-other)
 }
 
-// lookAtDev tries r's port, notes the answer and gives it.
-func (s *Server) lookAtDev(project string, r devRun) bool {
-	if r.port() == 0 {
-		return true
+// bothSaid is what a port says whose two addresses say a and b.
+func bothSaid(a, b portSaid) portSaid {
+	switch {
+	case a == portAnswers || b == portAnswers:
+		return portAnswers
+	case a == portFree && b == portFree:
+		return portFree
 	}
-	up := devAnswers(r.port())
+	return portUnsure
+}
+
+func tryAddress(ip string, port int) portSaid {
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), devDialWait)
+	switch {
+	case err == nil:
+		c.Close()
+		return portAnswers
+	case errors.Is(err, syscall.ECONNREFUSED) || !hasAddress(ip):
+		return portFree
+	}
+	return portUnsure
+}
+
+// hasAddress is whether this machine has ip, as one with IPv6 turned off has no
+// ::1. It's true when that can't be told.
+func hasAddress(ip string) bool {
+	all, err := net.InterfaceAddrs()
+	return err != nil || slices.ContainsFunc(all, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(net.ParseIP(ip))
+	})
+}
+
+// lookAtDev tries r's port, notes the answer and gives it. When the port didn't
+// say, what was noted stands while it's tried again.
+func (s *Server) lookAtDev(project string, r devRun) portSaid {
+	if r.port() == 0 {
+		return portAnswers
+	}
+	said := tryPort(r.port())
+	if said == portUnsure {
+		s.lookAgain(project, r)
+	} else {
+		s.noteDevUp(project, r, said == portAnswers)
+	}
+	return said
+}
+
+// lookAgain tries the port of r, noted as up, until it says or devSlowFor is
+// over. Then r isn't up any more, as a hung program's port never says.
+func (s *Server) lookAgain(project string, r devRun) {
 	s.dev.mu.Lock()
+	now := s.dev.saved.Runs[project][r.key()]
+	if now == nil || now.Tab != r.Tab || !now.Up || s.dev.slow[r.Tab] {
+		s.dev.mu.Unlock()
+		return
+	}
+	s.dev.slow[r.Tab] = true
+	s.dev.mu.Unlock()
+	if !s.begin() {
+		return
+	}
+	go func() {
+		defer s.wg.Done()
+		tick, late := time.NewTicker(devLookEvery), time.NewTimer(devSlowFor)
+		defer tick.Stop()
+		defer late.Stop()
+		for {
+			select {
+			case <-s.done:
+				return
+			case <-late.C:
+				s.dev.mu.Lock()
+				still := s.dev.slow[r.Tab]
+				s.dev.mu.Unlock()
+				if still {
+					s.noteDevUp(project, r, false)
+				}
+				return
+			case <-tick.C:
+			}
+			s.dev.mu.Lock()
+			still := s.dev.slow[r.Tab] // another look may have had an answer
+			s.dev.mu.Unlock()
+			if !still {
+				return
+			}
+			if said := tryPort(r.port()); said != portUnsure {
+				s.noteDevUp(project, r, said == portAnswers)
+				return
+			}
+		}
+	}()
+}
+
+// noteDevUp notes whether r's port answers.
+func (s *Server) noteDevUp(project string, r devRun, up bool) {
+	s.dev.mu.Lock()
+	delete(s.dev.slow, r.Tab)
 	now := s.dev.saved.Runs[project][r.key()]
 	if now == nil || now.Tab != r.Tab || now.Ended || now.Up == up {
 		s.dev.mu.Unlock()
-		return up
+		return
 	}
 	now.Up = up
 	write := s.dev.saveLocked()
 	s.dev.mu.Unlock()
 	write()
 	s.resendTabs()
-	return up
+}
+
+// inAnother is whether a's caller may be in another checkout than the one the
+// shared server r runs from, for when git couldn't say.
+func (r devRun) inAnother(a devAsk) bool {
+	return !r.Entry.PerWorktree && r.Root != "" && checkoutOf(a.Cwd) != r.Root
 }
 
 // watchDev tries r's port until it answers, it ends or devLookFor is over.
@@ -530,7 +639,7 @@ func (s *Server) watchDev(project string, r devRun) {
 		tick, late := time.NewTicker(devLookEvery), time.NewTimer(devLookFor)
 		defer tick.Stop()
 		defer late.Stop()
-		for s.devLive(r) && !s.lookAtDev(project, r) {
+		for s.devLive(r) && s.lookAtDev(project, r) != portAnswers {
 			select {
 			case <-s.done:
 				return
@@ -636,6 +745,8 @@ type devArgs struct {
 type devReply struct {
 	State string `json:"state,omitempty"`
 	Text  string `json:"text"`
+	// unsure is that its port didn't say in time whether it answers.
+	unsure bool
 }
 
 // devAsk is one dev call: who makes it, about which project.
@@ -652,6 +763,7 @@ type devAsk struct {
 	away        bool             // the caller isn't in one, so tree is the project's own
 	window      bool             // from its row in the window, where one key does it
 	said        *devSeen         // what the user has said yes to there
+	unsure      bool             // its server's port didn't say in time whether it answers
 	noTree      bool             // there's none at all, as the project's repo isn't one any more
 }
 
@@ -1018,10 +1130,10 @@ func (s *Server) listDev(a devAsk) (devReply, error) {
 // getDev is how a's server is now, having looked.
 func (s *Server) getDev(a devAsk) (devReply, error) {
 	if r, ok := s.dev.run(a.project, a.key); ok && s.devLive(r) {
-		s.lookAtDev(a.project, r)
+		a.unsure = s.lookAtDev(a.project, r) == portUnsure
 	}
 	state, r := s.devState(a.project, a.key)
-	return devReply{State: state, Text: s.devText(a, state, r)}, nil
+	return devReply{State: state, Text: s.devText(a, state, r), unsure: a.unsure}, nil
 }
 
 // devText is how a's server is, in words.
@@ -1050,12 +1162,16 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	var b strings.Builder
 	at := r.address()
 	switch {
+	case a.unsure && state == devUp:
+		fmt.Fprintf(&b, "%s was up at %s when last tried, but InOut couldn't tell just now whether it still answers, as trying it didn't finish.", a.Name, at)
 	case state == devUp && at != "":
 		fmt.Fprintf(&b, "%s is up at %s.", a.Name, at)
 	case state == devUp:
 		fmt.Fprintf(&b, "%s is running.", a.Name)
 	case state == devStarting:
 		fmt.Fprintf(&b, "%s is starting, and will be at %s.", a.Name, at)
+	case a.unsure:
+		fmt.Fprintf(&b, "%s is running, but InOut couldn't tell whether it answers at port %d, as trying it didn't finish.", a.Name, r.port())
 	default:
 		fmt.Fprintf(&b, "%s is running, but nothing answers at port %d.", a.Name, r.port())
 		if r.Port != 0 && !r.Entry.SaysPort() {
@@ -1084,7 +1200,9 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		b.WriteString("\nIts entry on the list has changed since it started.")
 	}
 	others := s.devOthers(r, a.caller, a.user)
-	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root && a.entry.PerWorktree {
+	if root, known := s.devRoot(a); !known && r.inAnother(a) {
+		b.WriteString("\nInOut couldn't tell which checkout you're in, as git was too slow, so your changes may not be in it.")
+	} else if root != "" && r.Root != "" && root != r.Root && a.entry.PerWorktree {
 		fmt.Fprintf(&b, "\nThat's another worktree's. \"inout dev start %s\" gives you your own.", a.Name)
 	} else if a.away && r.Root == a.tree {
 		b.WriteString("\nThis folder isn't in one of the project's worktrees, so that's its main checkout's.")
@@ -1278,8 +1396,13 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 		return devReply{}, err
 	}
 	text := a.Name + " has stopped."
-	if port := r.port(); port != 0 && s.devTaken(port) {
-		text = fmt.Sprintf("%s's program has ended, but something still answers on port %d%s. It may be one it started.", a.Name, port, portHolder(port))
+	if port := r.port(); port != 0 {
+		switch s.devTaken(port) {
+		case portAnswers:
+			text = fmt.Sprintf("%s's program has ended, but something still answers on port %d%s. It may be one it started.", a.Name, port, portHolder(port))
+		case portUnsure:
+			text = fmt.Sprintf("%s has stopped. InOut couldn't tell whether something it started still answers on port %d, as trying it didn't finish.", a.Name, port)
+		}
 	}
 	return devReply{State: devOff, Text: text}, nil
 }
@@ -1400,16 +1523,28 @@ func (s *Server) devPortTaken(a devAsk) error {
 	s.dev.mu.Lock()
 	given := s.dev.ports[port]
 	s.dev.mu.Unlock()
-	// One starting on a port it was given doesn't answer yet.
-	given = given || slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool { return r.Port == port }), s.devLive)
-	if given || s.devTaken(port) {
-		if of := s.devOnPort(port); of != "" {
-			return fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
-		}
-		return fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
-			port, portHolder(port), a.Name)
+	// One that's starting doesn't answer yet, and one given its port has it
+	// from then on. Any other that's silent may not use the port it's listed with.
+	given = given || slices.ContainsFunc(s.dev.runsWhere(func(_ string, r *devRun) bool {
+		return r.Port == port || r.port() == port && s.dev.watching[r.Tab]
+	}), s.devLive)
+	said := portAnswers
+	if !given {
+		said = s.devTaken(port)
 	}
-	return nil
+	if said == portFree {
+		return nil
+	}
+	if of := s.devOnPort(port); of != "" {
+		return fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
+	}
+	holder := portHolder(port)
+	if said == portUnsure && holder == "" {
+		return fmt.Errorf("InOut couldn't tell whether port %d is free, as trying it didn't finish, so %s wasn't started: try again in a moment. If it goes on, a firewall may be holding up connections to this computer's own addresses, 127.0.0.1 and ::1", port, a.Name)
+	}
+	does := map[bool]string{true: "has", false: "answers on"}[said == portUnsure]
+	return fmt.Errorf("something else already %s port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
+		does, port, holder, a.Name)
 }
 
 // devPortKnown is whether a server that runs has port, or another than a's is
@@ -1429,8 +1564,8 @@ func (s *Server) devPortKnown(a devAsk, port int) bool {
 // devGivePort is the port a's server is to run on, in the checkout root: its
 // own, or for an entry with PerWorktree the first that's free of those it may
 // have, the one it had last coming first. One is passed over when anything
-// answers there, and when another server has it or is listed with it. done
-// lets go of it, once its run is noted.
+// answers there or that can't be told, and when another server has it or is
+// listed with it. done lets go of it, once its run is noted.
 func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err error) {
 	if !a.entry.PerWorktree {
 		return 0, func() {}, s.devPortTaken(a)
@@ -1442,6 +1577,7 @@ func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err 
 	for i := range devservers.Ports {
 		try = append(try, a.entry.Port+i)
 	}
+	unsure := false
 	for i, port := range try {
 		s.dev.mu.Lock()
 		free := !s.dev.ports[port]
@@ -1461,10 +1597,22 @@ func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err 
 		// go of it has noted its run by then. The one a had may take a moment to
 		// be let go of.
 		first := i == 0 && len(try) > devservers.Ports
-		if !s.devPortKnown(a, port) && (first && !s.devTaken(port) || !first && !devAnswers(port)) {
-			return port, done, nil
+		if !s.devPortKnown(a, port) {
+			look := tryPort
+			if first {
+				look = s.devTaken
+			}
+			said := look(port)
+			if said == portFree {
+				return port, done, nil
+			}
+			unsure = unsure || said == portUnsure
 		}
 		done()
+	}
+	if unsure {
+		return 0, func() {}, fmt.Errorf("InOut couldn't find a free port from %d to %d, as trying some of them didn't finish, so %s wasn't started: try again in a moment",
+			a.entry.Port, a.entry.Port+devservers.Ports-1, a.Name)
 	}
 	return 0, func() {}, fmt.Errorf("all %d ports it may have are taken, %d to %d, so %s wasn't started: stop another worktree's, or add it again with another --port",
 		devservers.Ports, a.entry.Port, a.entry.Port+devservers.Ports-1, a.Name)
@@ -1536,16 +1684,17 @@ func (s *Server) devOnPort(port int) string {
 	return ""
 }
 
-// devTaken is whether port still answers after the moment one that has just
-// been stopped may take to let go of it.
-func (s *Server) devTaken(port int) bool {
+// devTaken is what port says, tried again for the moment one that has just been
+// stopped may take to let go of it, or a busy computer to answer.
+func (s *Server) devTaken(port int) portSaid {
+	said := portUnsure
 	for range 10 {
-		if !devAnswers(port) {
-			return false
+		if said = tryPort(port); said == portFree {
+			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return true
+	return said
 }
 
 // devArgv is command run by the user's shell as a login one with its rc file

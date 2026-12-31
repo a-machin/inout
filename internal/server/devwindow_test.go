@@ -40,9 +40,7 @@ func (w *devWorld) press(win *testClient, op, key, choice string) (asked, told s
 
 func (w *devWorld) window() *testClient {
 	w.t.Helper()
-	was := rowAgain
-	rowAgain = 0
-	w.t.Cleanup(func() { rowAgain = was })
+	rowAgain = 0 // devWorldWith puts it back
 	win := pipeClient(w.t, w.srv)
 	win.greetAsking()
 	return win

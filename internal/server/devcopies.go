@@ -94,7 +94,7 @@ func (s *Server) devKnown(project string) []devservers.Known {
 
 // devCopy is what a's session is told instead of starting another copy of a's
 // server, and notes that it uses that one. It's "" when that isn't running
-// after all, or can't be reached and isn't known to answer, so a copy may be
+// after all, or can't be reached and is known not to answer, so a copy may be
 // all that would work.
 func (s *Server) devCopy(a devAsk) string {
 	got, err := s.getDev(a)
@@ -102,13 +102,16 @@ func (s *Server) devCopy(a devAsk) string {
 	if err != nil || got.State != devUp && got.State != devStarting && got.State != devSilent {
 		return ""
 	}
-	if s.tabs.isHeldAside(r.Tab) && (got.State == devSilent || r.port() == 0) {
+	if s.tabs.isHeldAside(r.Tab) && (got.State == devSilent && !got.unsure || r.port() == 0) {
 		return ""
 	}
+	if got.unsure && got.State != devStarting {
+		got.State = devUnsure
+	}
 	s.useDev(a)
-	root, _ := s.devRoot(a)
+	root, known := s.devRoot(a)
 	home, _ := os.UserHomeDir()
-	c := devCopyText{name: a.Name, state: got.State, at: r.address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
+	c := devCopyText{noCheckout: !known && r.inAnother(a), name: a.Name, state: got.State, at: r.address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
 		elsewhere: root != "" && r.Root != "" && root != r.Root && !r.Entry.PerWorktree, others: len(s.devOthers(r, a.caller, a.user))}
 	if c.at == "" {
 		c.at = "tab " + cmp.Or(s.numberOf(r.Tab), r.Tab)
@@ -118,10 +121,15 @@ func (s *Server) devCopy(a devAsk) string {
 	return s.spend.Text(spend.DevServerCopy, c.full(), c.short())
 }
 
+// devUnsure is the state, in these words only, of one whose port didn't say in
+// time whether it answers.
+const devUnsure = "unsure"
+
 // devCopyText is what goes in the words a session is told. Its long parts are
 // cut, which keeps full under 150 tokens and short under 50.
 type devCopyText struct {
 	name, state, at, from, branch, commit string
+	noCheckout                            bool // git was too slow to say which checkout the command is for
 	elsewhere                             bool // it runs from another checkout than the command would
 	others                                int  // how many others use it
 }
@@ -132,6 +140,8 @@ func (c devCopyText) is() string {
 		return "is starting already, at " + c.at
 	case devSilent:
 		return "is running already, but doesn't answer at " + c.at
+	case devUnsure:
+		return "is running already but may not answer, at " + c.at
 	}
 	return "is running already, at " + c.at
 }
@@ -154,6 +164,8 @@ func (c devCopyText) full() string {
 			text += fmt.Sprintf(", once the user agrees, as %d other%s using it", c.others, map[bool]string{true: " is", false: "s are"}[c.others == 1])
 		}
 		text += ". "
+	case c.noCheckout:
+		text += "InOut couldn't tell whether that's your checkout, as git was too slow, so your changes may not be in it: " + restart + ", from yours, runs it from there. "
 	case c.state == devSilent:
 		text += "To start it again: " + restart + ". "
 	default:
@@ -167,11 +179,16 @@ func (c devCopyText) short() string {
 	then := "Use it, or " + restart
 	if c.elsewhere {
 		then = restart + " there moves it"
+		if c.state == devUnsure {
+			then = restart + " moves it" // which leaves room for that
+		}
+	} else if c.noCheckout {
+		then = "Not yours? " + restart
 	} else if c.state == devSilent {
 		then = "Try " + restart
 	}
 	return fmt.Sprintf("Not run: %s %s. %s. For both: `%s <command>`.",
-		c.name, strings.NewReplacer(" already", "", "but doesn't answer", "silent").Replace(c.is()), then, ownCopy)
+		c.name, strings.NewReplacer(" already", "", "but doesn't answer", "silent", " but may not answer,", ", maybe silent").Replace(c.is()), then, ownCopy)
 }
 
 // endOf is text, or the end of it when it's longer than most.
