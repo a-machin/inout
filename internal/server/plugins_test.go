@@ -2950,6 +2950,33 @@ func TestTabUpdateNoteMovesIt(t *testing.T) {
 	}
 }
 
+// A plugin's program can miss its first change of size, coming just as it
+// starts, so it's told its size again. What the user opened isn't.
+func TestAPluginsTabIsToldItsSizeAgain(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	argv := []string{"sh", "-c", `trap 'n=$((n+1)); echo told $n: $(stty size)' WINCH; echo "ready [$INOUT_HOLDER_SIZE_AGAIN]"; while :; do sleep 0.05; done`}
+	plugins := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "command", "cwd": dir, "argv": argv}))
+	own, err := ts.New("command", dir, "", argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shows := func(id, text string) func() bool {
+		return func() bool { return strings.Contains(lastLines(ts.Get(id).Term, 10), text) }
+	}
+	for _, id := range []string{plugins, own.Record.ID} {
+		eventually(t, 10*time.Second, "the program", shows(id, "ready []"))
+		srv.resize(id, 68, 20, nil)
+		eventually(t, 10*time.Second, "the program told", shows(id, "told 1: 20 68"))
+	}
+	eventually(t, 10*time.Second, "the plugin's told again", shows(plugins, "told 2: 20 68"))
+	time.Sleep(time.Second)
+	if shows(plugins, "told 3")() || shows(own.Record.ID, "told 2")() {
+		t.Errorf("told too often:\n%s\n%s", lastLines(ts.Get(plugins).Term, 10), lastLines(own.Term, 10))
+	}
+}
+
 // tab/open with resume and prompt resumes the session and gives it the
 // prompt after --.
 func TestTabOpenResumeWithPrompt(t *testing.T) {
@@ -3107,7 +3134,7 @@ func TestTabSendNeverRunsAHalfTypedLine(t *testing.T) {
 	for _, c := range []struct {
 		text  string
 		enter bool
-	}{{"", true}, {"; true", true}, {"; true\n", false}} {
+	}{{"", true}, {"; true", true}, {"; true\n", false}, {"\x0f", false}} {
 		_, err := send(c.text, c.enter)
 		wantCode(t, err, plugin.CodeRefused, "tab 1 has something typed and not sent, and enter would run it")
 	}
@@ -3135,6 +3162,12 @@ func TestTabSendNeverRunsAHalfTypedLine(t *testing.T) {
 		t.Fatalf("answered %q", got)
 	}
 	eventually(t, 10*time.Second, "what the plugin's line printed", func() bool { return strings.Contains(lastLines(shell.Term, 10), "then-42") })
+
+	// The start of a line that goes on has been sent, but not run.
+	w.typeText(id, "echo ran-\\\r")
+	eventually(t, 10*time.Second, "the shell waiting for the rest", func() bool { return shellWaits(shell.Term) })
+	_, err = send("43", true)
+	wantCode(t, err, plugin.CodeRefused, "tab 1 is waiting for the rest of a command or for an answer, and enter would send it")
 }
 
 // A question up in the tab is the user's to answer, and Enter would.
