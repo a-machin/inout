@@ -137,13 +137,13 @@ func (k *stepKeeper) Start() {
 	// One known only by an event of its Claude's says nothing of where it is.
 	tabs = slices.DeleteFunc(tabs, func(t tabRecord) bool { return t.Kind == "" })
 	for _, t := range tabs {
-		k.steps.Seen(t.ID, t.ProjectID, t.Project, t.Placed.At != 0)
+		k.steps.Seen(t.ID, t.ProjectID, t.Project, !k.steps.ByPerson(t.Placed))
 	}
 	k.steps.TakeIn(func() {
 		// Twice, as a starter that was moved after comes after.
 		for range 2 {
 			for _, t := range tabs {
-				k.steps.Place(t.ID, t.ProjectID, t.Placed, t.Reopened)
+				k.place(t)
 			}
 		}
 	})
@@ -164,14 +164,14 @@ func (k *stepKeeper) Seen(t tabRecord) {
 	if t.Kind == "" {
 		return
 	}
-	moved := k.steps.Seen(t.ID, t.ProjectID, t.Project, t.Placed.At != 0)
-	moved = k.steps.Place(t.ID, t.ProjectID, t.Placed, t.Reopened) || moved
+	moved := k.steps.Seen(t.ID, t.ProjectID, t.Project, !k.steps.ByPerson(t.Placed))
+	moved = k.place(t) || moved
 	// Those it started may have come first, and those they started.
 	tabs, by := k.tabs(), []string{t.ID}
 	for i := 0; i < len(by) && i <= len(tabs); i++ {
 		for _, o := range tabs {
 			if o.Kind != "" && o.Placed.How == "started" && o.Placed.By == by[i] {
-				moved = k.steps.Place(o.ID, o.ProjectID, o.Placed, o.Reopened) || moved
+				moved = k.place(o) || moved
 				by = append(by, o.ID)
 			}
 		}
@@ -181,6 +181,14 @@ func (k *stepKeeper) Seen(t tabRecord) {
 		go k.push()
 	}
 	k.soon(t.ID)
+}
+
+// place takes in where t is.
+func (k *stepKeeper) place(t tabRecord) bool {
+	if t.Kind == "shell" || t.Kind == "command" {
+		return k.steps.PlaceShell(t.ID, t.ProjectID, t.Placed, t.Reopened)
+	}
+	return k.steps.Place(t.ID, t.ProjectID, t.Placed, t.Reopened)
 }
 
 // Closed forgets a tab that closed.

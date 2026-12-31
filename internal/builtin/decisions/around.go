@@ -214,8 +214,8 @@ type tabRecord struct {
 	Role  string `json:"role"`
 	State string `json:"state"`
 	Since int64  `json:"since"`
-	// Placed is an agent having put the tab where it is, and Reopened the
-	// closed tab it was.
+	// Placed is who put the tab where it is, and Reopened the closed tab it
+	// was.
 	Placed   threshold.Placed `json:"placed"`
 	Reopened string           `json:"reopened"`
 }
