@@ -118,12 +118,15 @@ func TestAShellIsOrdinaryOnceItsCommandIsEntered(t *testing.T) {
 	}
 }
 
-// Neither runs the command, and both can leave it at the prompt: ctrl+c in a
-// history search, and an enter that only adds a line.
+// None of these runs the command, and it can still be at the prompt after: ctrl+c
+// in a history search, an enter that only adds a line, and two that a shell is
+// sent nothing for.
 func TestWhatLeavesACommandAtThePromptLeavesItUnread(t *testing.T) {
 	for name, keys := range map[string][]protocol.Key{
 		"ctrl+c in a search": {{Code: 'r', Mod: int(uv.ModCtrl)}, ctrlC},
 		"alt+enter":          {{Code: uv.KeyEnter, Mod: int(uv.ModAlt)}},
+		"cmd+enter":          {{Code: uv.KeyEnter, Mod: int(uv.ModSuper)}},
+		"ctrl+keypad enter":  {{Code: uv.KeyKpEnter, Mod: int(uv.ModCtrl)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, ts, _, other, id, made := commandToRead(t)
@@ -137,6 +140,18 @@ func TestWhatLeavesACommandAtThePromptLeavesItUnread(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The shell may have been started again, or the window away, since it was told.
+func TestAWindowThatGoesToAnOrdinaryShellIsTold(t *testing.T) {
+	_, ts, _, other, id, _ := commandToRead(t)
+	other.pick(id, 80, 24, id)
+	other.next("the command", isTyped(id, "touch made"))
+	on := ts.List()[0].Record.ID
+	other.pick(on, 80, 24, on)
+	ts.setToRead(id, false, "") // as a new start does
+	other.pick(id, 80, 24, id)
+	other.next("that there's none", func(m protocol.Message) bool { return m.Type == protocol.TypeTypedOver && m.Tab == id })
 }
 
 // ctrl+c never runs anything, so it needn't wait for the command to be read.

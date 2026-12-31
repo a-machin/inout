@@ -355,6 +355,17 @@ func TestALineAddedToTheCommand(t *testing.T) {
 	}
 }
 
+// Told that there's none as it goes to the shell, a window still keeps back what
+// would come before one on its way.
+func TestACommandOnItsWayIsntOver(t *testing.T) {
+	h, _ := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
+	h.server(protocol.Message{Type: protocol.TypeTypedOver, Tab: "o"})
+	if keySent(h, "x") {
+		t.Error("a key went in before it")
+	}
+}
+
 // Entered in another window, there's nothing left to read.
 func TestACommandEnteredElsewhere(t *testing.T) {
 	h, _ := commandEntered(t)

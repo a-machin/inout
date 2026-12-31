@@ -52,13 +52,19 @@ func (ts *Tabs) commandToRead(id string) (command string, ok bool) {
 	return "", false
 }
 
-// tellToRead tells the window of a command in tab id that's still to be read, so
-// that it can say which keys come after that.
+// tellToRead tells the window whether tab id, a shell, has a command that's still
+// to be read, so that it can say which keys come after that, or forget one it
+// was told of before.
 func (c *client) tellToRead(id string) {
+	if t := c.srv.tabs.Get(id); t == nil || t.Record.Kind != "shell" || !c.marks() {
+		return
+	}
 	c.srv.toRead.Lock()
 	defer c.srv.toRead.Unlock()
-	if command, ok := c.srv.tabs.commandToRead(id); ok && c.marks() {
+	if command, ok := c.srv.tabs.commandToRead(id); ok {
 		c.send(protocol.Message{Type: protocol.TypeTyped, Tab: id, Text: command})
+	} else {
+		c.send(protocol.Message{Type: protocol.TypeTypedOver, Tab: id})
 	}
 }
 

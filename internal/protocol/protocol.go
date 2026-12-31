@@ -380,7 +380,8 @@ const (
 	// While nobody has entered it, a window that goes to the tab, or whose key
 	// there was dropped (Read), gets a TypeTyped too, with no ID, and no Text when
 	// the server has restarted since. TypeTypedOver says that Tab's has been
-	// entered, to every window whose hello has MarksRead.
+	// entered, to every window whose hello has MarksRead, or that it has none, to
+	// one that goes to it.
 	TypeTyping    = "typing"
 	TypeTyped     = "typed"
 	TypeTypedOver = "typed-over"
@@ -1930,9 +1931,12 @@ func (k Key) Enters() bool {
 	return k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter || mod == uv.ModCtrl && (k.Code == 'j' || k.Code == 'm')
 }
 
-// RunsLine reports whether k enters a line that's whole. With alt, enter only
-// adds a line in zsh.
-func (k Key) RunsLine() bool { return k.Enters() && uv.KeyMod(k.Mod)&uv.ModAlt == 0 }
+// RunsLine reports whether k is sure to enter a shell's line. With alt, enter only
+// adds a line in zsh, and for one with cmd, or from the keypad, a shell may be
+// sent nothing.
+func (k Key) RunsLine() bool {
+	return k.Enters() && k.Code != uv.KeyKpEnter && uv.KeyMod(k.Mod)&(uv.ModAlt|uv.ModSuper|uv.ModMeta|uv.ModHyper) == 0
+}
 
 // Interrupts reports whether k is ctrl+c. In a shell's history search it leaves
 // what was at the prompt before, so it doesn't always clear that.
