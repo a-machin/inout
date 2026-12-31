@@ -25,7 +25,7 @@ var updateFlags = []flagDoc{
 }
 
 var updateUsage = usage{
-	what:     "Fetches release tags into InOut's own clone (<state folder>/source), builds the newest release if it's newer than this build, installs it beside the current one and swaps the running server for it. Tabs keep running.",
+	what:     "Fetches InOut's releases into its own copy of the source (~/.local/share/inout/source) and builds the newest, if it's newer than this one. It takes this one's place, with this one kept as inout.old, and the server restarts as it. Tabs keep running.",
 	forms:    []string{"inout update [--check | --undo]"},
 	flags:    updateFlags,
 	examples: []string{"inout update", "inout update --check"},

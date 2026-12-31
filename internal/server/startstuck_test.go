@@ -233,7 +233,7 @@ func TestAStuckNewTabDoesntHoldUpTheWindow(t *testing.T) {
 	c.next("another, now that it's there", func(m protocol.Message) bool { return m.Type == protocol.TypeNew && m.ID == "n3" })
 }
 
-// What Ash types straight after asking for a new tab that is stuck waits for
+// What the user types straight after asking for a new tab that is stuck waits for
 // it, in order, and never reaches the tab they were on.
 func TestTypingForAStuckNewTabWaitsForIt(t *testing.T) {
 	if testing.Short() {
@@ -250,13 +250,13 @@ func TestTypingForAStuckNewTabWaitsForIt(t *testing.T) {
 	j.typed("34zq")
 	j.settle(100 * time.Millisecond)
 	if in := j.typedInto("zq"); len(in) != 0 {
-		t.Errorf("before it's there, what Ash typed is in %v", in)
+		t.Errorf("before it's there, what the user typed is in %v", in)
 	}
 	stuck.free()
-	eventually(t, busy, "what Ash typed to show", func() bool { return len(j.typedInto("zq1234zq")) > 0 })
+	eventually(t, busy, "what the user typed to show", func() bool { return len(j.typedInto("zq1234zq")) > 0 })
 	in := j.typedInto("zq")
 	if len(in) != 1 || slices.Contains(before, in[0]) {
-		t.Errorf("what Ash typed is in %v, want only the new tab", in)
+		t.Errorf("what the user typed is in %v, want only the new tab", in)
 	}
 	j.tidy()
 }

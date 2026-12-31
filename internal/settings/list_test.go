@@ -78,9 +78,9 @@ func TestCommandsAreNeverAProjects(t *testing.T) {
 	}
 }
 
-// The README's table has every setting with its default.
+// The guide's table has every setting with its default.
 func TestReadmeHasEverySetting(t *testing.T) {
-	data, err := os.ReadFile("../../README.md")
+	data, err := os.ReadFile("../../docs/settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,18 +101,18 @@ func TestReadmeHasEverySetting(t *testing.T) {
 			want = "`" + strings.TrimSpace(b.String()) + "`"
 		}
 		if got, ok := rows[s.Name]; !ok || got != want {
-			t.Errorf("the README says %s is %q, want %q", s.Name, got, want)
+			t.Errorf("the guide says %s is %q, want %q", s.Name, got, want)
 		}
 		if labels[s.Name] != s.Label {
-			t.Errorf("the README calls %s %q, want %q", s.Name, labels[s.Name], s.Label)
+			t.Errorf("the guide calls %s %q, want %q", s.Name, labels[s.Name], s.Label)
 		}
 		if applies[s.Name] != string(s.Applies) {
-			t.Errorf("the README says %s applies %q, want %q", s.Name, applies[s.Name], s.Applies)
+			t.Errorf("the guide says %s applies %q, want %q", s.Name, applies[s.Name], s.Applies)
 		}
 		delete(rows, s.Name)
 	}
 	for name := range rows {
-		t.Errorf("the README has %s, which isn't a setting", name)
+		t.Errorf("the guide has %s, which isn't a setting", name)
 	}
 }
 

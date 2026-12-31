@@ -4,7 +4,7 @@ package app
 // draws at once, and says what InOut is waiting for when that takes long
 // enough to notice. The window itself takes over with its first list of tabs.
 //
-// Ash can't see yet which tab they'll land on, so of what they type only the text is
+// The user can't see yet which tab they'll land on, so of what they type only the text is
 // kept, and put in that tab in one go. Enter isn't passed on: it could answer
 // a question they haven't seen, or run something.
 
@@ -61,7 +61,7 @@ type Opening struct {
 	err    error
 }
 
-// openingTyped is what Ash has typed before the window shows.
+// openingTyped is what the user has typed before the window shows.
 type openingTyped struct {
 	text  string
 	keys  bool // and keys that aren't text, enter among them
@@ -79,7 +79,7 @@ type (
 )
 
 // NewOpening is a window made with o that reaches its server with connect,
-// drawing meanwhile. It's told to stop trying when Ash leaves.
+// drawing meanwhile. It's told to stop trying when the user leaves.
 func NewOpening(o Options, connect func(context.Context, Say) (Server, error)) *Opening {
 	m := New(nil, o)
 	p := &Opening{m: m, window: NewPaced(m), connect: connect, now: m.now, said: make(chan openingSaysMsg, 8)}
@@ -90,7 +90,7 @@ func NewOpening(o Options, connect func(context.Context, Say) (Server, error)) *
 	return p
 }
 
-// Err is why the window never opened, nil when it did or Ash left first.
+// Err is why the window never opened, nil when it did or the user left first.
 func (o *Opening) Err() error { return o.err }
 
 // Left is the window's Left, once the program has ended.
@@ -155,7 +155,7 @@ func (o *Opening) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			o.err = msg.err
 			if errors.Is(o.ctx.Err(), context.Canceled) {
-				o.err = nil // Ash left
+				o.err = nil // the user left
 			}
 			return o, tea.Quit
 		}
@@ -224,7 +224,7 @@ func (o *Opening) join(srv Server) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// give puts what Ash typed in the tab the window has opened on, or says why
+// give puts what the user typed in the tab the window has opened on, or says why
 // it isn't there.
 func (o *Opening) give() tea.Cmd {
 	t, m := o.typed, o.m

@@ -73,10 +73,10 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatal(why)
 	}
 	// Whichever project A asks from, the global float has the one.
-	if again, why := c.askTab("q2", "ab-616", "fake.all"); again != all {
+	if again, why := c.askTab("q2", "ab-642", "fake.all"); again != all {
 		t.Fatalf("asked again: %q %q, want %q", again, why, all)
 	}
-	here, why := c.askTab("q3", "ab-616", "fake.here")
+	here, why := c.askTab("q3", "ab-642", "fake.here")
 	other, _ := c.askTab("q4", "ab-700", "fake.here")
 	if here == "" || other == "" || here == other || here == all {
 		t.Fatalf("the projects' tabs are %q and %q (%s)", here, other, why)
@@ -85,7 +85,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatalf("%d tabs, want 3", n)
 	}
 	r := ts.Get(here).Record
-	if r.Space != "fake/fake.here" || r.ProjectID != "ab-616" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
+	if r.Space != "fake/fake.here" || r.ProjectID != "ab-642" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
 		t.Fatalf("the project's tab: %+v", r)
 	}
 	for _, bad := range [][2]string{{"", "fake.here"}, {"nope", "fake.here"}, {"", "fake.notes"}, {"", "fake.none"}} {
@@ -124,7 +124,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 	shownAt(2, map[string]any{"space": "fake.all", "tab": ids["main"]})
 	c.show(all, 100, 24, ids["main"], all) // a new size is no new showing
 	c.show(here, 80, 24, ids["main"], here)
-	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "ab-616"})
+	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "ab-642"})
 	if n := len(heard(msgs, "window/focus")); n != 1 {
 		t.Errorf("%d window/focus, want 1", n)
 	}
@@ -310,7 +310,7 @@ func TestSpaceTabStrays(t *testing.T) {
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	x, _, _ := threeTabs(t, ts, dir)
-	sp := plugin.Space{Title: "T", Kind: "tab", Scope: "global", Command: []string{"sleep", "60"}}
+	sp := plugin.Space{Title: "T", Kind: "tab", Scope: "global", Command: []string{"sh", "-c", `env > "$INOUT_PLUGIN_DATA/env-all"; exec sleep 60`}}
 	open := func(owned bool, id string) string {
 		t.Helper()
 		sp := sp
@@ -337,6 +337,40 @@ func TestSpaceTabStrays(t *testing.T) {
 		if ts.Get(id) == nil {
 			t.Errorf("%s closed too", id)
 		}
+	}
+}
+
+// A plugin that has become a built-in, or moved, runs another program for the
+// same tab: one still running the old is closed, so the next is the new. A tab's
+// own space is left, as an editor may be open in it.
+func TestASpaceTabRunningAnotherProgramCloses(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, tabsManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	old := []string{"sleep", "60"}
+	tab, err := ts.OpenSpaceTab("", "fake", dir, plugin.Space{ID: "fake.all", Title: "All", Kind: "tab", Scope: "global", Command: old}, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := ts.OpenSpace(x, "fake", dir, plugin.Space{ID: "fake.notes", Title: "Notes", Command: old}, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.closeStraySpaces()
+	eventually(t, 5*time.Second, "the tab running the old program to close", func() bool { return ts.Get(tab.Record.ID) == nil })
+	if ts.Get(own.Record.ID) == nil {
+		t.Error("the tab's own space closed too")
+	}
+	now, err := srv.openSpaceTab("", "fake.all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.closeStraySpaces()
+	time.Sleep(300 * time.Millisecond)
+	if ts.Get(now.Record.ID) == nil {
+		t.Error("the one running the plugin's own program closed")
 	}
 }
 

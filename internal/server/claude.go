@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -196,12 +196,18 @@ func startedAsClaude(argv []string) bool {
 // tab's program, or, in a tab not started as claude, a child of it (a claude
 // typed in a shell). A claude -p that Claude runs is further down, so isn't.
 // A program the user said is in the tab counts as the tab's program does.
-func (o claudeOwner) startedIn(pid int) bool {
+func (o claudeOwner) startedIn(pid int) bool { return o.startedInBy(pid, proc.Parent) }
+
+// startedInBy is startedIn, asking parentOf for a process's parent.
+func (o claudeOwner) startedInBy(pid int, parentOf func(int) int) bool {
 	if o.other || pid <= 0 || o.program == 0 || !proc.Alive(pid) {
 		return false
 	}
-	parent := proc.Parent(pid)
-	return pid == o.program || (!o.asClaude && parent == o.program) ||
+	if pid == o.program {
+		return true // whatever started it: every tab's Claude is asked about every few seconds
+	}
+	parent := parentOf(pid)
+	return !o.asClaude && parent == o.program ||
 		o.tab != "" && (o.apart.tab(pid) == o.tab || o.apart.tab(parent) == o.tab)
 }
 
@@ -1141,11 +1147,7 @@ func (c *client) pick(m protocol.Message) {
 	default:
 		return
 	}
-	argv := slices.Clone(program)
-	if f.Line > 0 {
-		argv = append(argv, "+"+strconv.Itoa(f.Line))
-	}
-	argv = append(argv, f.Path)
+	argv := append(settings.AtLine(program, f.Line), f.Path)
 	tab, err := c.srv.tabs.NewAfter(m.Tab, "command", filepath.Dir(f.Path), "", argv)
 	if err != nil {
 		// Nothing opened, so the offer waits again.

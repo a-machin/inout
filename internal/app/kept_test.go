@@ -247,7 +247,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 	for i := range 3 {
 		tabs = append(tabs, protocol.TabInfo{ID: "f" + strconv.Itoa(i), Name: "shell", Kind: "shell", ProjectID: "p" + strconv.Itoa(i), FloatShell: true, State: "done"})
 	}
-	// The settings are in a file, as Ash's are, and taken when the server says
+	// The settings are in a file, as the user's are, and taken when the server says
 	// they changed.
 	file := filepath.Join(t.TempDir(), "settings.json")
 	themed := []string{"dark", "light"}

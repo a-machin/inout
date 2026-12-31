@@ -402,7 +402,7 @@ func (m *Model) placePick(r settingRow, i int) {
 }
 
 // soundChosen plays v when it's the sound chosen for notifications, so that
-// Ash hears it.
+// the user hears it.
 func soundChosen(r settingRow, v any) {
 	if name, _ := v.(string); r.key == "notifications.sound" && name != "" && name != "off" {
 		playSound(name)

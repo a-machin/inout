@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -634,6 +635,33 @@ func TestATabsNoteOfAConversationThatMovedStaysOut(t *testing.T) {
 		all, _ := encoded(g.Folder)
 		if len(g.Sessions) != 1 || strings.Contains(all, "The tab's note") != want {
 			t.Errorf("of %q: %d sessions, has the note: %v", of, len(g.Sessions), !want)
+		}
+	}
+}
+
+// A tab's file is in InOut's own folder, or in the repo when that has the folder.
+func TestATabsNoteIsFoundWhereInOutKeepsIt(t *testing.T) {
+	for _, inRepo := range []bool{false, true} {
+		s := recipe(t, "")
+		repo := t.TempDir()
+		if inRepo {
+			if err := os.MkdirAll(filepath.Join(repo, ".nvim", "fterm", "notes"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		notes := paths.NotesIn(s.State, repo)
+		if strings.HasPrefix(notes, s.State) == inRepo {
+			t.Fatalf("notes are in %s", notes)
+		}
+		put(t, filepath.Join(notes, "n1.claude.json"), `{"summary":"The tab's note","session":"c0"}`)
+		put(t, filepath.Join(s.State, "tabs.json"), `[]`)
+		put(t, filepath.Join(s.State, "tab-record.jsonl"), `{"at":1798000400000,"event":"opened","record":{"id":"t1","kind":"claude","claudeSession":"c0","projectId":"recipe-app","project":"`+repo+`","noteId":"n1","created":5}}`+"\n")
+		g, err := s.Gather("recipe-app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if all, _ := encoded(g.Folder); !strings.Contains(all, "The tab's note") {
+			t.Errorf("in the repo %v: it isn't in the folder", inRepo)
 		}
 	}
 }

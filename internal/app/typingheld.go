@@ -1,12 +1,12 @@
 package app
 
-// This file is what Ash types while it has nowhere to go. While typing is
+// This file is what the user types while it has nowhere to go. While typing is
 // stopped (typing.go) it's held and the bottom bar says how much, and after a pause
 // it's sent if the program it was for has the keys again, and else dropped:
 // never sent to another. While the link to the server is down it's held for the
 // tab with the keys, like typing for a tab that's coming back (tabreturning.go).
 // And a float with a line half typed in it stays up while an agent moves the
-// window, however long Ash stops to think.
+// window, however long the user stops to think.
 
 import (
 	"strconv"
@@ -20,7 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// stoppedKeys is what Ash has typed while it has nowhere to go: for tab, the
+// stoppedKeys is what the user has typed while it has nowhere to go: for tab, the
 // one they were typing in, "" when it can't be sent to any. The bottom bar only
 // ever says how much there is, as it may be a password.
 type stoppedKeys struct {
@@ -98,40 +98,92 @@ func (m *Model) stopTick() tea.Cmd {
 	return tea.Tick(max(left, 0)+time.Millisecond, func(time.Time) tea.Msg { return stopOverMsg{} })
 }
 
-// stopOver ends the wait once Ash has paused: what's held is sent if the
+// stopOver ends the wait once the user has paused: what's held is sent if the
 // program it's for has the keys again, and else dropped, saying so.
 func (m *Model) stopOver() {
 	m.stopTicking = false
 	if m.stoppedAt.IsZero() || m.now().Sub(m.stoppedAt) < typingPause {
 		return
 	}
-	held, says := m.stopped, strings.HasSuffix(m.notice, typeAgain)
-	m.typeAnew()
-	if len(held.msgs) > 0 && held.tab != "" && m.programKeys() == held.tab {
-		for _, msg := range held.msgs {
-			m.sendTyped(held.tab, msg)
-			m.drafts(msg)
-		}
-		m.nowTyping("")
-		if says {
-			m.notice = ""
-		}
+	if m.sendStopped() {
 		return
 	}
-	if !says {
-		return // the notice is about something else by now
+	if strings.HasSuffix(m.notice, typeAgain) {
+		m.notice = stoppedWhy(m.notice)
 	}
-	m.notice = stoppedWhy(m.notice)
-	if n := held.count(); n != "" {
-		m.notice = strings.TrimSuffix(n+" not sent. "+m.notice, ". ")
+	m.lose(m.stopped.chars)
+	m.typeAnew()
+}
+
+// sendStopped sends what's held to the program it's for and has the keys work
+// again, if that program has them now, and reports whether it did.
+func (m *Model) sendStopped() bool {
+	held := m.stopped
+	if len(held.msgs) == 0 || held.tab == "" || m.programKeys() != held.tab {
+		return false
 	}
+	m.typeAnew()
+	for _, msg := range held.msgs {
+		m.sendTyped(held.tab, msg)
+		m.drafts(msg)
+	}
+	m.nowTyping("")
+	if strings.HasSuffix(m.notice, typeAgain) {
+		m.notice = ""
+	}
+	return true
+}
+
+// lose counts n characters that were held as going nowhere, for sayLost.
+func (m *Model) lose(n int) { m.lost += n }
+
+// sayLost has the bottom bar say how many characters have just been lost, before
+// what it says already and with those it says were lost before. It comes at the
+// end of an update, as what loses them often goes on to say why.
+func (m *Model) sayLost() {
+	if m.lost == 0 {
+		return
+	}
+	says := func(n int) string { return characters(n) + " not sent" }
+	n := m.lost
+	if was := says(m.lostSaid); m.lostSaid > 0 && strings.HasPrefix(m.notice, was) {
+		n += m.lostSaid
+		m.notice = strings.TrimPrefix(strings.TrimPrefix(m.notice, was), ". ")
+	}
+	m.lost, m.lostSaid = 0, n
+	m.notice = strings.TrimSuffix(says(n)+". "+m.notice, ". ")
+}
+
+// typedChars is how many characters msgs, keys and pastes, come to, less what's
+// been rubbed out.
+func typedChars(msgs ...tea.Msg) int {
+	var held stoppedKeys
+	for _, msg := range msgs {
+		held.add(msg)
+	}
+	return held.chars
+}
+
+// heldChars is how many characters msgs, keys and pastes, come to, less what's
+// been rubbed out.
+func heldChars(msgs []protocol.Message) int {
+	var held stoppedKeys
+	for _, msg := range msgs {
+		if msg.Key != nil {
+			held.add(tea.KeyPressMsg(msg.Key.UV()))
+		} else {
+			held.add(tea.PasteMsg{Content: msg.Text})
+		}
+	}
+	return held.chars
 }
 
 // dropStopped is typeAnew for one of InOut's own keys or a click, which the
 // bottom bar follows with how much is dropped.
 func (m *Model) dropStopped() {
-	if n := m.stopped.count(); n != "" {
-		m.notice = n + " not sent"
+	if n := m.stopped.chars; n > 0 {
+		m.notice = ""
+		m.lose(n)
 	}
 	m.typeAnew()
 }
@@ -239,6 +291,10 @@ func (m *Model) typedOffline(msg tea.Msg) {
 		return
 	}
 	id := m.programKeys()
+	if f := m.openTabFloat(); m.forTab() || f != nil && f.Tab() == "" {
+		m.lose(typedChars(msg)) // for a tab the old server was to make
+		return
+	}
 	if id == "" || tabIndex(m.panelTabs, id) >= 0 || !m.listed(id) {
 		return
 	}
@@ -359,7 +415,7 @@ func (m *Model) keepFloatHeld() {
 }
 
 // openedItself follows something that nobody pressed a key for taking the keys:
-// for offerArm, as on a pop-up, a key isn't for it when Ash was typing before.
+// for offerArm, as on a pop-up, a key isn't for it when the user was typing before.
 // asked is that they did ask, with a key in something of the plugin's.
 func (m *Model) openedItself(name string, asked bool) {
 	if m.lastTyped.at.IsZero() || !m.stoppedAt.IsZero() || asked {
@@ -381,7 +437,7 @@ func (m *Model) keysOf() string {
 	return m.spacePlugin(m.focused)
 }
 
-// boxWaits reports whether a pop-up or input of plugin's waits for Ash to stop
+// boxWaits reports whether a pop-up or input of plugin's waits for the user to stop
 // typing. One of the plugin whose strip or float has the keys was asked for by
 // them.
 func (m *Model) boxWaits(plugin string) bool {

@@ -403,8 +403,47 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// notes-path makes the tab's notes file under the main checkout (for a tab
-// in a worktree) with its heading, once, and gives the same path after.
+// A repo with notes in it from before keeps getting them there, for a tab in a
+// worktree too.
+func TestNotesPathInARepoWithOldNotes(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(setup(t))
+	must(t, err)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	main, worktree := filepath.Join(dir, "main"), filepath.Join(dir, "wt")
+	old := filepath.Join(main, ".nvim", "fterm", "notes")
+	must(t, os.MkdirAll(old, 0o700))
+	must(t, os.WriteFile(filepath.Join(old, "20261203-ab12.md"), []byte("# Till\nmine\n"), 0o600))
+	git(t, main, "init", "-q")
+	git(t, main, "commit", "-q", "--allow-empty", "-m", "first")
+	git(t, main, "worktree", "add", "-q", worktree)
+	for _, cwd := range []string{main, worktree} {
+		tab, err := ts.New("command", cwd, "Deploy notes", []string{"sleep", "60"})
+		must(t, err)
+		if path, fail := opCall(t, srv, "notes-path", tab.Record.ID, nil); fail != "" || filepath.Dir(path) != old {
+			t.Errorf("a tab in %s got %q %s, want one in %s", cwd, path, fail, old)
+		}
+	}
+	// A worktree cut off from its main checkout, as on a disk that's away,
+	// doesn't start notes of its own.
+	if worktreeCutOff(worktree) || worktreeCutOff(main) || worktreeCutOff(dir) {
+		t.Error("cut off with everything there")
+	}
+	must(t, os.Rename(main, main+"-away"))
+	must(t, os.MkdirAll(filepath.Join(worktree, "sub"), 0o700))
+	if !worktreeCutOff(worktree) || !worktreeCutOff(filepath.Join(worktree, "sub")) {
+		t.Error("not cut off with its main checkout away")
+	}
+	must(t, os.Rename(main+"-away", main))
+	if b, _ := os.ReadFile(filepath.Join(old, "20261203-ab12.md")); string(b) != "# Till\nmine\n" {
+		t.Errorf("the old note holds %q", b)
+	}
+}
+
+// notes-path makes the tab's notes file in its main checkout's folder (for a
+// tab in a worktree) with its heading, once, and gives the same path after.
 func TestNotesPath(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
@@ -430,8 +469,13 @@ func TestNotesPath(t *testing.T) {
 	if fail != "" {
 		t.Fatalf("notes-path failed: %s", fail)
 	}
-	if filepath.Dir(path) != filepath.Join(main, ".nvim", "fterm", "notes") || !noteName.MatchString(filepath.Base(path)) {
-		t.Fatalf("notes at %s, want <id>.md under %s/.nvim/fterm/notes", path, main)
+	if filepath.Dir(path) != paths.Notes(main) || strings.HasPrefix(path, main) || !noteName.MatchString(filepath.Base(path)) {
+		t.Fatalf("notes at %s, want <id>.md in %s", path, paths.Notes(main))
+	}
+	for _, repo := range []string{main, worktree} {
+		if _, err := os.Lstat(filepath.Join(repo, ".nvim")); err == nil {
+			t.Fatalf("a folder was made in %s", repo)
+		}
 	}
 	if !strings.HasPrefix(filepath.Base(path), time.Now().Format("20060102")+"-") {
 		t.Fatalf("note id %s doesn't start with today", filepath.Base(path))
@@ -673,7 +717,7 @@ func TestListAndWhoami(t *testing.T) {
 // whole list, and one at the top level every tab.
 func TestListOwnProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "top", "one", "two", "other")
-	for name, project := range map[string]string{"one": "ab-616", "two": "ab-616", "other": "ab-430"} {
+	for name, project := range map[string]string{"one": "ab-642", "two": "ab-642", "other": "ab-412"} {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID = project; return true })
 	}
 	names := func(caller string, args any) (out []string) {
@@ -726,7 +770,7 @@ func TestListGivesNeedsYouAndNotes(t *testing.T) {
 	})
 	var list []listedTab
 	opAnswer(t, srv, "list", caller, nil, &list)
-	want := filepath.Join(ts.repoOf(ts.Get(caller).Record), ".nvim", "fterm", "notes", "20261208-abcd.md")
+	want := filepath.Join(paths.Notes(ts.repoOf(ts.Get(caller).Record)), "20261208-abcd.md")
 	if list[0].NeedsYou != "Which region?" || list[0].Notes != want {
 		t.Fatalf("listed %+v, want needsYou and notes %s", list[0], want)
 	}
@@ -943,7 +987,7 @@ func TestStartSessionUnderCaller(t *testing.T) {
 	role, argvFile := builderRole(t, dir)
 	caller := ids["caller"]
 	withSession(ts, caller, "sess-1")
-	inProject(ts, caller, "ab-616", "", "main", "AB-616")
+	inProject(ts, caller, "ab-642", "", "main", "AB-642")
 
 	id, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "prompt": "Build 1B.",
 		"key": "1B1", "title": "Expired sign-in", "projectId": "other", "parent": "x"})
@@ -955,7 +999,7 @@ func TestStartSessionUnderCaller(t *testing.T) {
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
-	if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Parent != caller || rec.ProjectID != "ab-616" ||
+	if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Parent != caller || rec.ProjectID != "ab-642" ||
 		rec.Role != "builder" || rec.Key != "1B1" || rec.Title != "Expired sign-in" || rec.Name != "1B1 Expired sign-in" ||
 		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: caller, Session: "sess-1"}) {
 		t.Fatalf("record %+v", rec)
@@ -1162,7 +1206,7 @@ func TestForumPostSaysWhoItNamedNobody(t *testing.T) {
 	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], forumProject, "planner", "main", "AB-616")
+	inProject(ts, ids["main"], forumProject, "planner", "main", "AB-642")
 	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "Expired sign-in")
 	got, fail := opCall(t, srv, "forum-post", ids["worker"], map[string]any{"kind": "note", "text": "x", "affects": []string{"all", "main", "1B", "1B1"}})
 	if fail != "" || got != "p1" {
@@ -1238,7 +1282,7 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 func TestWhoamiHasProjectAndRole(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "main", "worker")
 	projects := srv.work
-	p, err := projects.Create("AB-616 Sign-in", "AB-616", time.Now())
+	p, err := projects.Create("AB-642 Sign-in", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1256,7 +1300,7 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 	repoKnown(t, ts, ids["worker"])
 	var me listedTab
 	opAnswer(t, srv, "whoami", ids["worker"], nil, &me)
-	if me.Project != p.ID || me.ProjectName != "AB-616 Sign-in" || me.Role != "builder" || me.Key != "1B1" ||
+	if me.Project != p.ID || me.ProjectName != "AB-642 Sign-in" || me.Role != "builder" || me.Key != "1B1" ||
 		me.Title != "Expired sign-in" || me.Main != ids["main"] || me.Repo != ts.Get(ids["worker"]).Record.Repo {
 		t.Fatalf("whoami gave %+v", me)
 	}

@@ -85,7 +85,7 @@ If your agent uses `inout report`, have it say `working` when it starts on a pro
 
 ## Carrying on after a restart
 
-Most of the time the agent never stops: closing the window, updating InOut and most reloads leave it running. When its program has gone (the Mac restarted, or you closed the tab and reopened it), InOut starts it again on the same conversation if two things are true:
+Most of the time the agent never stops: closing the window, updating InOut and most reloads leave it running. When its program has gone (the computer restarted, or you closed the tab and reopened it), InOut starts it again on the same conversation if two things are true:
 
 1. Its file has `resume`.
 2. It has told InOut the conversation's id with `inout report --session <id>`, from a hook of its own.
@@ -126,7 +126,7 @@ With the first prompt "Fix the login page" and the model `some-model`, that runs
 codex --model some-model -- "Fix the login page"
 ```
 
-The flags were checked against the help of Codex 0.178.0. No real session has been started with this file. Its help calls `-c` deprecated. What it suggests instead is a flag of its own, which these don't have, or a file in Codex's own folder, which InOut leaves alone.
+The flags were checked against the help of Codex 0.178.0. This hasn't been tried with a real Codex session yet, so please say what doesn't work. Its help calls `-c` deprecated. What it suggests instead is a flag of its own, which these don't have, or a file in Codex's own folder, which InOut leaves alone.
 
 ### Letting InOut know the conversation
 

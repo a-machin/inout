@@ -100,7 +100,7 @@ func sentSplits(t *testing.T, c *client) protocol.Message {
 	return protocol.Message{}
 }
 
-// Ash's splits are there after a restart, sizes and all, and a new window has
+// The user's splits are there after a restart, sizes and all, and a new window has
 // them before its first tab list, though no tab is back yet.
 func TestSplitsSurviveARestart(t *testing.T) {
 	dir := setup(t)
@@ -212,7 +212,7 @@ func TestSplitsWithTabsThatHaveGone(t *testing.T) {
 }
 
 // A tab whose program can't be spoken to isn't sent, and has its place again
-// at the next start, unless Ash changes its own split.
+// at the next start, unless the user changes its own split.
 func TestSplitsKeepATabHeldAside(t *testing.T) {
 	setup(t)
 	a, b, c, d, held := newID(), newID(), newID(), newID(), newID()
@@ -243,7 +243,7 @@ func TestSplitsKeepATabHeldAside(t *testing.T) {
 			}
 			srv.takeSplits(w, protocol.Message{Splits: []layout.Panes{pair(b, a)}, Asked: 2})
 			if got := srv.splits.get(); !reflect.DeepEqual(got, []layout.Panes{pair(b, a)}) {
-				t.Errorf("Ash changed that split, and now there's %+v", got)
+				t.Errorf("the user changed that split, and now there's %+v", got)
 			}
 		})
 	}
@@ -478,7 +478,7 @@ func TestSplitsSentAgainStayBeforeTheFirstList(t *testing.T) {
 }
 
 // Two tabs closed while they're coming back go from the split then, in the
-// order Ash closed them, and not when a start gets to them.
+// order the user closed them, and not when a start gets to them.
 func TestTabsClosedWhileComingBackLeaveTheirSplit(t *testing.T) {
 	setup(t)
 	a, b, c, d := newID(), newID(), newID(), newID()

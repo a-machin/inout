@@ -12,13 +12,12 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
-// theDocs is the README and the docs people read, by name. The roadmap is a
-// record of what was planned, with the names it had then.
+// theDocs is the guide, the README and the docs people read, by name.
 func theDocs(t *testing.T) map[string]string {
 	t.Helper()
-	docs := map[string]string{"README.md": inout.Readme}
-	for _, name := range []string{"plugins.md", "agents.md"} {
-		text, err := os.ReadFile("../../docs/" + name)
+	docs := map[string]string{"the guide": inout.Guide}
+	for _, name := range []string{"README.md", "docs/plugins.md", "docs/agents.md"} {
+		text, err := os.ReadFile("../../" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +81,7 @@ func TestTheDocsUseTheNamesOnScreen(t *testing.T) {
 	}
 }
 
-// ownKeys is the keys the README gives that aren't InOut's own shortcuts: a
+// ownKeys is the keys the guide gives that aren't InOut's own shortcuts: a
 // program's, or ones only one screen has.
 var ownKeys = map[string]string{
 	"ctrl+g": "Claude's editor", "ctrl+l": "the shell's clear", "ctrl+_": "Claude's undo", "ctrl+c": "a program's",
@@ -95,13 +94,13 @@ var ownKeys = map[string]string{
 	"shift+enter": "a new line", "shift+tab": "the field before", "ctrl+enter": "saves",
 }
 
-// Every key the README's sentences name does something in InOut: one after the
+// Every key the guide's sentences name does something in InOut: one after the
 // prefix has an action, and so has any other with ctrl, alt or cmd.
 func TestEveryKeyTheReadmeNamesHasAnAction(t *testing.T) {
 	km := menuWindow(t, 200, 50, "", builtinsOn(t)).m.keymap
 	after := regexp.MustCompile("(?:[Tt]he prefix|`ctrl\\+b`),? then `([^` ]+)`")
 	n := 0
-	for _, m := range after.FindAllStringSubmatch(inout.Readme, -1) {
+	for _, m := range after.FindAllStringSubmatch(inout.Guide, -1) {
 		n++
 		if _, ok := km.AfterPrefix(keys.CanonKey(m[1])); !ok && m[1] != "D" { // the decisions plugin's
 			t.Errorf("the prefix then %s does nothing", m[1])
@@ -111,7 +110,7 @@ func TestEveryKeyTheReadmeNamesHasAnAction(t *testing.T) {
 	for _, a := range keys.ListActions() {
 		list = append(list, km.ListKeys(a)...)
 	}
-	for _, m := range regexp.MustCompile("`((?:ctrl|alt|cmd|shift)\\+[^` ]+)`").FindAllStringSubmatch(inout.Readme, -1) {
+	for _, m := range regexp.MustCompile("`((?:ctrl|alt|cmd|shift)\\+[^` ]+)`").FindAllStringSubmatch(inout.Guide, -1) {
 		if m[1] == "ctrl+alt" || m[1] == "ctrl+option" || m[1] == "ctrl+shift" {
 			continue // keys to hold, with others
 		}

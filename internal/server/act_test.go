@@ -129,7 +129,7 @@ func TestActRefusesWhatIsntAnAgents(t *testing.T) {
 	}
 }
 
-// The window Ash last typed in is the one that does it.
+// The window the user last typed in is the one that does it.
 func TestActGoesToTheWindowLastTypedIn(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "one")
 	first, askedFirst := actWindow(t, srv, did("done", ""))
@@ -143,7 +143,152 @@ func TestActGoesToTheWindowLastTypedIn(t *testing.T) {
 	}
 }
 
-func TestActWaitsWhileAshIsTyping(t *testing.T) {
+// The window is told of a line half typed where its keys are, however long ago,
+// when it's asked to go somewhere: the rest would go to another Claude.
+func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 50*time.Millisecond, 5*time.Millisecond
+	srv, ts, ids, _ := callServer(t, "one", "two")
+	w, _ := actWindow(t, srv, func(a protocol.Act) protocol.Act {
+		if a.Unsent {
+			return protocol.Act{Busy: true, Unsent: true}
+		}
+		return protocol.Act{Said: "done"}
+	})
+	w.mu.Lock()
+	w.focused = ids["one"]
+	w.mu.Unlock()
+	does := func(name string) string {
+		_, why := opCall(t, srv, "act", ids["two"], actArgs{"action": name})
+		return why
+	}
+	ts.setDraft(ids["one"], true)
+	if why := does("previous-session"); !strings.Contains(why, "half typed") {
+		t.Errorf("going with a line half typed: %q", why)
+	}
+	if why := does("zoom"); why != "" {
+		t.Errorf("zoom: %s", why)
+	}
+	ts.setDraft(ids["one"], false)
+	if why := does("previous-session"); why != "" {
+		t.Errorf("once it's sent: %s", why)
+	}
+	ts.leaveDraft(ids["one"]) // a command for the user to read and send
+	if why := does("previous-session"); !strings.Contains(why, "waiting to be sent") {
+		t.Errorf("with a command left there: %q", why)
+	}
+}
+
+// An agent's goto waits as its other moves do. The user's own doesn't, nor one
+// to the tab the window is on, and an older window is still taken there.
+func TestAnAgentsGotoWaitsForAHalfTypedLine(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 50*time.Millisecond, 5*time.Millisecond
+	srv, ts, ids, _ := callServer(t, "one", "two", "agent", "user")
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
+	knows := true
+	w, asked := actWindow(t, srv, func(a protocol.Act) protocol.Act {
+		switch {
+		case !knows:
+			return protocol.Act{Why: "this window doesn't know the action " + a.Name}
+		case a.Unsent:
+			return protocol.Act{Busy: true, Unsent: true}
+		}
+		return protocol.Act{Said: "yes"}
+	})
+	on := func() string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.focused
+	}
+	goes := func(by, to string) string {
+		_, why := opCall(t, srv, "goto", ids[by], map[string]string{"id": ids[to]})
+		return why
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], true)
+	if why := goes("agent", "two"); !strings.Contains(why, "half typed") || on() != ids["one"] {
+		t.Errorf("with a line half typed: %q, on %s", why, on())
+	}
+	page := func(space string) {
+		ts.mu.Lock()
+		ts.tabs[ids["user"]].tab.Record.Space = space
+		ts.mu.Unlock()
+	}
+	page("fake.all")
+	if why := goes("user", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("a plugin's page: %q, on %s", why, on())
+	}
+	page("")
+	w.goTo(ids["one"])
+	asked()
+	if why := goes("agent", "one"); why != "" || len(asked()) != 0 {
+		t.Errorf("to the tab it's on: %q", why)
+	}
+	if why := goes("user", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("the user's own: %q, on %s", why, on())
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], false)
+	if why := goes("agent", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("once it's sent: %q, on %s", why, on())
+	}
+	w.goTo(ids["one"])
+	ts.setDraft(ids["one"], true)
+	knows = false
+	if why := goes("agent", "two"); why != "" || on() != ids["two"] {
+		t.Errorf("an older window: %q, on %s", why, on())
+	}
+}
+
+// The tab may close while the goto waits.
+func TestAnAgentsGotoToATabThatClosesMeanwhile(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two", "agent")
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
+	w, _ := actWindow(t, srv, func(protocol.Act) protocol.Act {
+		ts.Close(ids["two"])
+		for end := time.Now().Add(5 * time.Second); ts.Get(ids["two"]) != nil && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		return protocol.Act{Said: "yes"}
+	})
+	w.goTo(ids["one"])
+	if got, why := opCall(t, srv, "goto", ids["agent"], map[string]string{"id": ids["two"]}); !strings.Contains(why, "no tab has the id") {
+		t.Errorf("answered %q, %q", got, why)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.focused != ids["one"] {
+		t.Errorf("the window is on %s", w.focused)
+	}
+}
+
+// In a plugin's float a letter may be a command, so nothing there counts, but for
+// an agent's own prompt there.
+func TestHalfTypedInAPluginsFloat(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two")
+	ts.mu.Lock()
+	r := &ts.tabs[ids["one"]].tab.Record
+	r.Kind, r.Space = "claude", "fake.all"
+	ts.mu.Unlock()
+	ts.setDraft(ids["one"], true)
+	w := splitsWindow(t, srv)
+	w.mu.Lock()
+	w.focused = ids["one"]
+	w.mu.Unlock()
+	if in := srv.halfTypedIn(w, ids["one"]); in == "" {
+		t.Error("a line to the agent that asks isn't seen")
+	}
+	if in := srv.halfTypedIn(w, ids["two"]); in != "" {
+		t.Errorf("another agent's: %q", in)
+	}
+}
+
+func TestActWaitsWhileTheUserIsTyping(t *testing.T) {
 	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
 	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond
 	srv, _, ids, _ := callServer(t, "one")

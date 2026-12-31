@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "since": {
+      "type": "string",
+      "description": "An ISO time. 24 hours ago by default."
+    },
+    "project": {
+      "type": "string",
+      "description": "Only this project's."
+    },
+    "limit": {
+      "type": "number",
+      "description": "50 by default, at most 200."
+    }
+  }
+}

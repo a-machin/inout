@@ -502,7 +502,7 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	if _, fail = opCall(t, srv, "send-tab", ids["main"], map[string]any{"id": id, "text": " more", "enter": true}); fail != "" {
 		t.Errorf("a main agent's text failed with %q", fail)
 	}
-	// The way a plugin's text goes in once Ash has said yes to it.
+	// The way a plugin's text goes in once the user has said yes to it.
 	must(t, srv.typeInto(id, "!", true))
 	eventually(t, 10*time.Second, "all the text", func() bool { return typedAt(dir, id) == paste("hello")+paste(" more")+paste("!") })
 	if err := srv.typeInto(id, "a\rb", false); err != nil {

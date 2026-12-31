@@ -62,12 +62,12 @@ func TestEndedShellLeavesAOnTheTabUnderIt(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			srv, ts, ids, c := projectWindow(t)
 			c.show(ids["a2"], 80, 24, ids["a2"])
-			c.inProjectNow("ab-616")
+			c.inProjectNow("ab-642")
 			shell := shellOf(t, ts, ids[owner])
 			c.over(srv, shell, ids["a2"])
 			c.typeText(shell, "exit\r")
 			c.focusedOn(ids["a2"])
-			wantOn(t, srv, "after exit", ids["a2"], 80, 24, "ab-616")
+			wantOn(t, srv, "after exit", ids["a2"], 80, 24, "ab-642")
 		})
 	}
 }
@@ -103,12 +103,12 @@ func TestEndedFloatsLeaveAOnTheTabUnderThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	for _, id := range []string{panel.Record.ID, space.Record.ID, ids["b2"], ids["harness"]} {
 		c.over(srv, id, ids["a2"])
 		ts.Close(id)
 		c.focusedOn(ids["a2"])
-		wantOn(t, srv, id+" ended", ids["a2"], 80, 24, "ab-616")
+		wantOn(t, srv, id+" ended", ids["a2"], 80, 24, "ab-642")
 		c.show(ids["a2"], 80, 24, ids["a2"])
 	}
 }
@@ -121,7 +121,7 @@ func TestFloatOverNothingLeavesTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"}) // which has no tabs
 	c.inProjectNow("ab-800")
 	for _, owner := range []string{"harness", "b1"} {
@@ -145,7 +145,7 @@ func TestFloatOverNothingLeavesTheProject(t *testing.T) {
 func TestEndedShellWithItsTabGoneStaysInTheProject(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	shell := shellOf(t, ts, ids["harness"])
 	c.over(srv, shell, ids["a2"])
 	ts.Close(ids["a2"])
@@ -154,8 +154,8 @@ func TestEndedShellWithItsTabGoneStaysInTheProject(t *testing.T) {
 	})
 	ts.Close(shell)
 	c.focusedOn(ids["main"])
-	if got := window(srv).projectNow(); got != "ab-616" {
-		t.Fatalf("in project %q, want ab-616", got)
+	if got := window(srv).projectNow(); got != "ab-642" {
+		t.Fatalf("in project %q, want ab-642", got)
 	}
 }
 
@@ -164,10 +164,10 @@ func TestEndedShellWithItsTabGoneStaysInTheProject(t *testing.T) {
 func TestShellOfAnotherProjectKeepsTheWindowsProject(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	shell := shellOf(t, ts, ids["b1"])
 	c.over(srv, shell, ids["main"])
-	if got := window(srv).projectNow(); got != "ab-616" {
+	if got := window(srv).projectNow(); got != "ab-642" {
 		t.Fatalf("the shell took the window to %q", got)
 	}
 	// Nor does its owner moving project.
@@ -176,12 +176,12 @@ func TestShellOfAnotherProjectKeepsTheWindowsProject(t *testing.T) {
 		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == ids["b1"] && i.ProjectID == "" })
 	})
 	time.Sleep(100 * time.Millisecond)
-	if got := window(srv).projectNow(); got != "ab-616" {
+	if got := window(srv).projectNow(); got != "ab-642" {
 		t.Fatalf("the shell's owner moving took the window to %q", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypeNext})
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "next", ids["a2"], 80, 24, "ab-616")
+	wantOn(t, srv, "next", ids["a2"], 80, 24, "ab-642")
 
 	// The tab under it moving does.
 	c.over(srv, shell, ids["a2"])
@@ -197,7 +197,7 @@ func TestShellOfTheHarnessIsNotTheHarness(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	h := ids["harness"]
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	if _, fail := lookCall(t, srv, h, "Needs your OK"); fail != "" {
 		t.Fatal(fail)
 	}
@@ -235,7 +235,7 @@ func TestShellOfTheHarnessIsNotTheHarness(t *testing.T) {
 	if !srv.shownInWindow(h) || len(srv.windowsOn(h)) != 1 {
 		t.Error("the harness dropped down doesn't count as on screen")
 	}
-	if got := window(srv).projectNow(); got != "ab-616" {
+	if got := window(srv).projectNow(); got != "ab-642" {
 		t.Errorf("the harness took the window to %q", got)
 	}
 }
@@ -246,7 +246,7 @@ func TestNewTabFromAShellGoesUnderTheTabUnderIt(t *testing.T) {
 	shell := shellOf(t, ts, ids["harness"])
 	c.over(srv, shell, ids["a2"])
 	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}})
-	if r := ts.Get(added).Record; r.Parent != ids["a2"] || r.ProjectID != "ab-616" {
+	if r := ts.Get(added).Record; r.Parent != ids["a2"] || r.ProjectID != "ab-642" {
 		t.Errorf("the new tab %+v, want it under a2", r)
 	}
 }
@@ -281,7 +281,7 @@ func TestLookInAShellFlagsTheShell(t *testing.T) {
 	b1 := ids["b1"]
 	shell := shellOf(t, ts, b1)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	for id, line := range map[string]string{b1: "Which region?", shell: "Run it?"} {
 		if got, fail := lookCall(t, srv, id, line); got != "flagged" || fail != "" {
 			t.Fatalf("look from %s answered %q, %q", id, got, fail)
@@ -347,7 +347,7 @@ func TestLookInAnotherShellOrASpace(t *testing.T) {
 		t.Errorf("look from b1's space, with A on b1, answered %q", got)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	if got, _ := lookCall(t, srv, space.Record.ID, "Notes"); got != "flagged" {
 		t.Errorf("look from b1's space answered %q", got)
 	}

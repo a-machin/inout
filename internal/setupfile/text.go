@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // takenOut is what stands where a password was.
@@ -50,44 +51,49 @@ var yamlBlock = onUse(`^[|>][+-]?[0-9]?[+-]?[ \t]*(?:#.*)?$`)
 // looks like a password, key or token, and the lines of text that had one. It's
 // record.Redact with what else inout config save goes by, and it can miss one.
 func WithoutSecrets(text string) (safe string, lines []int) {
-	safe = withoutNamed(withoutHeld(text))
-	was, before := strings.Split(text, "\n"), strings.Split(safe, "\n") // the same number of lines
+	// What's left once the lines that went are out, and for each the line it was, and
+	// what it was without what went from its start. Redact would take goneLine for
+	// something hidden.
+	var left, was []string
+	var from []int
+	raw := strings.Split(text, "\n")
+	for i, line := range strings.Split(withoutNamed(withoutHeld(text)), "\n") { // the same number of lines
+		before := raw[i]
+		if strings.TrimSuffix(line, "\r") == goneLine {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, goneLine); ok {
+			line, before = rest, rest
+		}
+		left, was, from = append(left, line), append(was, before), append(from, i)
+	}
 	var out []string
 	// Redact leaves one line for a private key of several, and otherwise as many as
 	// there were. So each key is looked at from the line it starts on, to know which
 	// line comes after it.
-	for from := 0; from < len(before); {
-		to := from + 1
-		for to < len(before) && !strings.Contains(before[to], "-----BEGIN") {
-			to++
+	for start := 0; start < len(left); {
+		end := start + 1
+		for end < len(left) && !strings.Contains(left[end], "-----BEGIN") {
+			end++
 		}
-		now := strings.Split(record.Redact(strings.Join(before[from:to], "\n")), "\n")
-		fewer := max(to-from-len(now), 0)
+		now := strings.Split(record.Redact(strings.Join(left[start:end], "\n")), "\n")
+		fewer := max(end-start-len(now), 0)
 		for i, line := range now {
-			at := from + i
+			at := start + i
 			if i > 0 {
-				at = min(at+fewer, to-1)
-			}
-			if strings.TrimSuffix(line, "\r") == goneLine {
-				continue
-			}
-			before := was[at]
-			if rest, ok := strings.CutPrefix(line, goneLine); ok {
-				line, before = rest, rest
-			}
-			if !strings.Contains(was[at], goneLine) { // Redact can join one to the line above
-				line = strings.ReplaceAll(line, goneLine, "")
+				at = min(at+fewer, end-1)
 			}
 			// The last word is with what saving a setup goes by. {} is none to it.
 			if secretArg(strings.ReplaceAll(line, takenOut, "{}")) && secretArg(saysNone().ReplaceAllString(line, "{}")) {
 				line = takenOut
 			}
-			if line != before {
-				lines = append(lines, at+1)
+			// Redact takes out what's hidden too, near a secret, and that isn't one.
+			if line != was[at] && line != unseen.Seen(was[at]) {
+				lines = append(lines, from[at]+1)
 			}
 			out = append(out, line)
 		}
-		from = to
+		start = end
 	}
 	return strings.Join(out, "\n"), slices.Compact(lines)
 }

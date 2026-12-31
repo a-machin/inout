@@ -212,8 +212,11 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 		case r.Kind == col1Harness:
 			return m.GoToFixed("", "harness"), true
 		case r.Kind == col1Top, r.isProject():
+			if sh.Columns() {
+				return m.intoProject(r.Project), true
+			}
 			cmd := m.SelectProject(r.Project)
-			m.Focus(BlockList)
+			m.Focus(BlockList) // it slides out, as nothing else on screen has its sessions
 			return cmd, true
 		}
 	}

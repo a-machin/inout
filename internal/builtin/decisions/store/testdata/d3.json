@@ -1,0 +1,47 @@
+{
+  "group": "Made-up group 91",
+  "kind": "finding",
+  "title": "Made-up title 92",
+  "scenario": "Made-up scenario 93",
+  "options": [
+    {
+      "id": 1,
+      "label": "Made-up label 94",
+      "changes": "Made-up changes 95"
+    },
+    {
+      "id": 2,
+      "label": "Made-up label 96",
+      "changes": "Made-up changes 97"
+    },
+    {
+      "id": 3,
+      "label": "Made-up label 98",
+      "changes": "Made-up changes 99"
+    },
+    {
+      "id": 4,
+      "label": "Made-up label 100",
+      "changes": "Made-up changes 101"
+    }
+  ],
+  "sources": [
+    {
+      "label": "Made-up label 102",
+      "path": "Made-up path 103"
+    }
+  ],
+  "dependsOn": [],
+  "session": "11111111-2222-3333-4444-555555555555",
+  "version": 1,
+  "id": "d3",
+  "number": 3,
+  "section": "needs-you",
+  "state": "open",
+  "thread": [],
+  "revisions": [],
+  "createdAt": "2026-12-03T09:00:00.000Z",
+  "updatedAt": "2026-12-03T09:01:00.000Z",
+  "problem": "Made-up problem 104",
+  "problemBy": "model"
+}

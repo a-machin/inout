@@ -226,7 +226,7 @@ func (s *Server) sendListAndSplitsLocked() {
 	s.sendSplitsLocked(clients)
 }
 
-// takeSplits is Ash having changed a split in window c: m has them all. When two
+// takeSplits is the user having changed a split in window c: m has them all. When two
 // windows change them at the same moment the last to arrive wins, and every
 // window is sent that.
 func (s *Server) takeSplits(c *client, m protocol.Message) {

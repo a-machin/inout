@@ -108,7 +108,7 @@ func TestCarryOnAtAfterARestart(t *testing.T) {
 	if at != noon.Add(6*time.Hour).Unix() {
 		t.Fatalf("the next server has it for %v", time.Unix(at, 0))
 	}
-	if got := srv.runCarry(project, at, srv.now(), in); got != "Recipe app: Carrying on 1 session. Late: it was set for 18:00, when InOut was closed or the Mac asleep" {
+	if got := srv.runCarry(project, at, srv.now(), in); got != "Recipe app: Carrying on 1 session. Late: it was set for 18:00, when InOut was closed or the computer asleep" {
 		t.Errorf("it says %q", got)
 	}
 	wantTyped(t, out)

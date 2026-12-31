@@ -425,3 +425,43 @@ func TestPluginHookSurvivesACommandThatWontStart(t *testing.T) {
 		t.Errorf("context %q", h.HookSpecificOutput.AdditionalContext)
 	}
 }
+
+// A built-in's hooks run as any plugin's do, first, unless it's turned off. One that
+// was installed before it was built in is never run beside it.
+func TestPluginHookRunsABuiltIns(t *testing.T) {
+	hook := "[[claudeHooks]]\nevent = \"SessionStart\"\ncommand = [\"./h.sh\"]\n"
+	say := map[string]string{"h.sh": `echo '{"hookSpecificOutput":{"additionalContext":"installed"}}'` + "\n"}
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "pane", Manifest: []byte(`schema = 1
+id = "pane"
+name = "Pane"
+version = "0.1.0"
+api = 1
+permissions = ["claude.hooks"]
+[[claudeHooks]]
+event = "SessionStart"
+command = ["hook"]
+`)})
+	t.Cleanup(func() { plugin.ForgetBuiltin("pane") })
+	bin := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '{\"hookSpecificOutput\":{\"additionalContext\":\"'\"$*\"' for '\"$INOUT_PLUGIN_ID\"'\"}}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	other := hookPlugin{id: "alpha", hooks: hook, scripts: say}
+	for _, c := range []struct {
+		name    string
+		plugins []hookPlugin
+		want    string
+	}{
+		{"a new install", nil, "builtin pane hook for pane"},
+		{"beside another", []hookPlugin{other}, "builtin pane hook for pane\n\ninstalled"},
+		{"installed before", []hookPlugin{{id: "pane", hooks: hook, scripts: say}}, "builtin pane hook for pane"},
+		{"turned off", []hookPlugin{{id: "pane", hooks: hook, scripts: say, off: true}, other}, "installed"},
+	} {
+		installHookPlugins(t, c.plugins...)
+		h := parseHookOutput(t, runPluginHook(t, `{"hook_event_name":"SessionStart","source":"startup"}`, hookTab))
+		if got := h.HookSpecificOutput.AdditionalContext; got != c.want {
+			t.Errorf("%s: context %q, want %q", c.name, got, c.want)
+		}
+	}
+}

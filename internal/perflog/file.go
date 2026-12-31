@@ -42,7 +42,7 @@ type Entry struct {
 	CPU      float64 `json:"cpu,omitempty"`
 	PageIns  int64   `json:"pageIns,omitempty"`
 	Measured bool    `json:"measured,omitempty"`
-	// The parts of what Ash felt: handling it, waiting for the server or the
+	// The parts of what the user felt: handling it, waiting for the server or the
 	// program to answer, waiting to draw, drawing, and the terminal taking it.
 	Handle float64 `json:"handle,omitempty"`
 	Answer float64 `json:"answer,omitempty"`
@@ -57,7 +57,7 @@ type Entry struct {
 	Wheels int `json:"wheels,omitempty"`
 	Clicks int `json:"clicks,omitempty"`
 	Pastes int `json:"pastes,omitempty"`
-	// Tab is what sort of tab something Ash did went to, when a program there
+	// Tab is what sort of tab something the user did went to, when a program there
 	// had to answer it: claude, codex, shell or other. Never which tab.
 	Tab string `json:"tab,omitempty"`
 	// Blank is how much of InOut opening had nothing on screen, and Steps where

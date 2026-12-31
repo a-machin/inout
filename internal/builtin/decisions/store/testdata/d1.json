@@ -1,0 +1,75 @@
+{
+  "group": "Made-up group 1",
+  "kind": "choice",
+  "title": "Made-up title 2",
+  "scenario": "Made-up scenario 3",
+  "options": [
+    {
+      "id": 1,
+      "label": "Made-up label 4",
+      "changes": "Made-up changes 5",
+      "pros": [
+        "Made-up pro 6",
+        "Made-up pro 7"
+      ],
+      "cons": [
+        "Made-up con 8"
+      ]
+    },
+    {
+      "id": 2,
+      "label": "Made-up label 9",
+      "changes": "Made-up changes 10",
+      "pros": [
+        "Made-up pro 11"
+      ],
+      "cons": [
+        "Made-up con 12"
+      ],
+      "notChosen": "Made-up notChosen 13"
+    },
+    {
+      "id": 3,
+      "label": "Made-up label 14",
+      "changes": "Made-up changes 15",
+      "pros": [
+        "Made-up pro 16"
+      ],
+      "cons": [
+        "Made-up con 17"
+      ],
+      "notChosen": "Made-up notChosen 18"
+    }
+  ],
+  "recommendation": {
+    "option": 1,
+    "reason": "Made-up reason 19"
+  },
+  "sources": [],
+  "dependsOn": [],
+  "blocks": "Made-up blocks 20",
+  "session": "11111111-2222-3333-4444-555555555555",
+  "version": 1,
+  "id": "d1",
+  "number": 1,
+  "section": "needs-you",
+  "state": "sent",
+  "thread": [
+    {
+      "who": "receipt",
+      "text": "Made-up text 21",
+      "at": "2026-12-03T09:03:00.000Z",
+      "seenByMain": true
+    }
+  ],
+  "revisions": [],
+  "createdAt": "2026-12-03T09:00:00.000Z",
+  "updatedAt": "2026-12-03T09:04:00.000Z",
+  "problem": "Made-up problem 22",
+  "problemBy": "model",
+  "answer": {
+    "option": 1,
+    "answeredAt": "2026-12-03T09:01:00.000Z"
+  },
+  "sentAt": "2026-12-03T09:02:00.000Z"
+}

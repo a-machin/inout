@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -333,7 +334,7 @@ func (s Source) session(c *checker, one Session, t *tab, written map[string]stri
 	// What a conversation that's elsewhere now was for goes with it.
 	one.Moved = t.moved && len(t.talks) == 0
 	if a.Summary == "" && !one.Moved && t.r.NoteID != "" && t.r.Repo != "" {
-		if got, ok := read(filepath.Join(t.r.Repo, ".nvim", "fterm", "notes", t.r.NoteID+".claude.json")); ok {
+		if got, ok := read(filepath.Join(paths.NotesIn(s.State, t.r.Repo), t.r.NoteID+".claude.json")); ok {
 			// The tab's file is of the last conversation it had, which may be
 			// in another tab since.
 			if got.Session == "" && !t.moved || slices.Contains(t.talks, got.Session) {

@@ -230,10 +230,15 @@ func TestNotesAskGitAgainForAFolderItCouldNotSay(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	ts.rootOf = func(string) (string, bool) { return "/shop", true }
-	if got := ts.repoForNotes(store.TabRecord{Cwd: "/shop/tree", Repo: "/shop/tree"}); got != "/shop" {
+	if got, _ := ts.repoForNotes(store.TabRecord{Cwd: "/shop/tree", Repo: "/shop/tree"}); got != "/shop" {
 		t.Errorf("notes would go in %q, want /shop", got)
 	}
-	if got := ts.repoForNotes(store.TabRecord{Cwd: "/other", Repo: "/known"}); got != "/known" {
+	if got, _ := ts.repoForNotes(store.TabRecord{Cwd: "/other", Repo: "/known"}); got != "/known" {
 		t.Errorf("notes would go in %q, want the repo already known", got)
+	}
+	ts = newTabs(t)
+	ts.rootOf = func(string) (string, bool) { return "", false }
+	if got, known := ts.repoForNotes(store.TabRecord{Cwd: "/shop/tree"}); known {
+		t.Errorf("notes would go in %q before git has said", got)
 	}
 }

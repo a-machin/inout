@@ -87,3 +87,48 @@ func TestBuiltinRolesSayWhoDoesTheWork(t *testing.T) {
 		}
 	}
 }
+
+// A role that names Claude Code skills says what to do without them: nothing
+// InOut installs brings them.
+func TestBuiltinRolesDoWithoutSkills(t *testing.T) {
+	files, err := fs.Glob(builtins, "builtin/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	named := 0
+	for _, f := range files {
+		data, _ := builtins.ReadFile(f)
+		text := string(data)
+		skill := strings.Index(text, "`superpowers:")
+		if other := strings.Index(text, "`workstream-planning:decision-records"); skill < 0 || other >= 0 && other < skill {
+			skill = other
+		}
+		if skill < 0 {
+			continue
+		}
+		named++
+		if without := strings.Index(text, "installed"); without < 0 || without > skill {
+			t.Errorf("%s names a skill before it says it may not be installed", f)
+		}
+	}
+	if named == 0 {
+		t.Error("no role names a skill, so this checks nothing")
+	}
+}
+
+// Everyone who installs InOut gets these roles, so how to spell and punctuate
+// is for each person's own instructions to say.
+func TestBuiltinRolesLeaveTheSpellingToTheUser(t *testing.T) {
+	files, err := fs.Glob(builtins, "builtin/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, f := range files {
+		data, _ := builtins.ReadFile(f)
+		for _, own := range []string{"UK English", "em-dash", "Writing in my voice"} {
+			if strings.Contains(string(data), own) {
+				t.Errorf("%s says %q", f, own)
+			}
+		}
+	}
+}

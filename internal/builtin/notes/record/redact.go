@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // The floatterm's redaction (claude_notes.lua), ported pattern for pattern. Lua's %w,
@@ -236,6 +238,191 @@ func redactValues(text string) (cuts []span) {
 		}
 	}
 	return cuts
+}
+
+// secretBlocks are the blocks in ``` that are under a secret name. redactValues
+// often takes only the first line of one, or nothing: it looks only a little way past
+// a name at first, and knows only blocks that aren't indented or quoted. These are
+// found before anything is taken and taken after all else is, so what's in a block,
+// or after one that never closes, is found as if this weren't here. All it does is
+// take more.
+func secretBlocks(text string) (blocks []span) {
+	fences, balanced := fencesIn(text)
+	from := 0
+	for i, f := range fences {
+		if f.line < from {
+			continue // it closes the one before
+		}
+		above := lineAbove(text, f.line)
+		var m []int
+		if strings.ContainsAny(above, ":=>→") {
+			for _, one := range nameAndSeparator().FindAllStringSubmatchIndex(above, -1) {
+				if one[1] == len(above) {
+					m = one
+				}
+			}
+		}
+		if m == nil {
+			continue
+		}
+		name, separator := strings.TrimLeft(above[m[2]:m[3]], "-"), above[m[3]:m[1]]
+		sure := hasSecret(name, "", false)
+		if !sure && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
+			strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
+			continue
+		}
+		if f.closes {
+			// A sample that ends in DB_PASS= has what's written about it below. But
+			// in a text that starts inside a block it's the other way round.
+			ranOut.Add(1) // balanced is about the whole text
+			if balanced {
+				continue
+			}
+		}
+		start, end, next := f.after, len(text), -1
+		for _, other := range fences[i+1:] {
+			if f.endsAt(other) {
+				end, next = max(start, other.line-1), other.after
+				if other.opens {
+					next = other.line
+				}
+				break
+			}
+		}
+		for start < end && emptyLine(text[start:lineEnd(text, start)]) {
+			start = lineAfter(text, start)
+		}
+		if next < 0 { // it never closes, so only its first line that isn't empty is taken
+			ranOut.Add(1)
+			end = lineEnd(text, start)
+			next = end
+		}
+		if start >= end {
+			continue
+		}
+		it := text[start:min(end, start+5*weakLine)] // that says enough, and blocks can be inside one another
+		if f.quotes > 0 {
+			it = quoteMarks().ReplaceAllString(it, "")
+		}
+		it = strings.TrimLeft(it, " \t")
+		if start > f.after {
+			it = "\n" + it // one under an empty line isn't just a path or a variable
+		}
+		left := strings.TrimSpace(strings.ReplaceAll(it, redacted, "")) // it may have been through here before
+		if left == "" || isPlaceholder(left) || sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, true, false) {
+			continue
+		}
+		blocks = append(blocks, span{from: start, to: end})
+		from = next
+	}
+	return blocks
+}
+
+// quoteMarks are what Markdown puts before each line of a quote.
+var quoteMarks = onUse(`(?m)^[ \t]*(?:>[ \t]?)+`)
+
+// emptyLine says whether a line has nothing in it, in a quote or not.
+func emptyLine(line string) bool { return strings.Trim(line, " \t\n\v\f\r>") == "" }
+
+// lineAbove is the end of the last line before at that isn't empty, at being where
+// a line starts. It has the line's own end, and is "" when there's none.
+func lineAbove(text string, at int) string {
+	for at > 0 {
+		start := lineStart(text, at-1)
+		if line := text[start:at]; !emptyLine(line) {
+			return line[max(0, len(strings.TrimRight(line, " \t\n\v\f\r"))-weakLine):]
+		}
+		at = start
+	}
+	return ""
+}
+
+// fence is a line that starts with ``` or more, in a list or a quote or not.
+type fence struct {
+	line, after   int  // where it starts, and the next line does
+	quotes, width int  // how many > are before it, and how far in it is after those
+	ticks         int  // how many ` it has
+	opens         bool // it can only open a block, as ```go and - ``` do
+	closes        bool // it closes one, going by the fences before it
+}
+
+// endsAt says whether other can close the block f opens: it's no deeper in, and has
+// as many `. One that only opens a block can too, as f's end may be missing.
+func (f fence) endsAt(other fence) bool {
+	return other.ticks >= f.ticks && (other.quotes < f.quotes || other.quotes == f.quotes && other.width <= f.width+3)
+}
+
+// beforeFence is what a line can have before its fence: spaces, a quote's marks and
+// a list's.
+var beforeFence = onUse(`^[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+[ \t>]*)*$`)
+
+// fencesIn is text's fences, and whether each block in it closes. One that can only
+// open a block, and is in one, says that text started inside another, and that those
+// before it were read the wrong way round.
+func fencesIn(text string) (fences []fence, balanced bool) {
+	var last, inner fence // the ones that opened the block, and the one in it
+	open, inside, wrong := false, false, false
+	for from := 0; ; {
+		n := strings.Index(text[from:], "```")
+		if n < 0 {
+			return fences, !open && !wrong
+		}
+		at := from + n
+		from = at + len("```")
+		f := fence{line: at}
+		for f.line > 0 && strings.IndexByte(" \t>-*+.)0123456789", text[f.line-1]) >= 0 {
+			f.line--
+		}
+		before := text[f.line:at]
+		if f.line > 0 && text[f.line-1] != '\n' || !beforeFence().MatchString(before) {
+			continue
+		}
+		f.after = lineAfter(text, at)
+		from = f.after
+		after := text[at:lineEnd(text, at)]
+		what := strings.TrimLeft(after, "`")
+		if strings.Contains(what, "`") {
+			continue // ```x``` on one line
+		}
+		f.ticks = len(after) - len(what)
+		f.opens = strings.TrimSpace(what) != "" || strings.Trim(before, " \t>") != ""
+		for _, c := range before {
+			switch c {
+			case '>':
+				f.quotes, f.width = f.quotes+1, 0
+			case '\t':
+				f.width += 4
+			default:
+				f.width++
+			}
+		}
+		switch {
+		case !open:
+			open, last = true, f
+		case f.ticks < last.ticks: // ``` in a block that opened with ````
+			switch {
+			case !inside || f.opens:
+				wrong = wrong || inside
+				inside, inner = true, f
+			case inner.endsAt(f):
+				inside, f.closes = false, true
+			}
+		case f.opens:
+			wrong, last, inside = true, f, false
+		case last.endsAt(f):
+			wrong = wrong || inside
+			open, inside, f.closes = false, false, true
+		}
+		fences = append(fences, f)
+	}
+}
+
+// lineAfter is where the line after at's starts, or the end of text.
+func lineAfter(text string, at int) int {
+	if n := strings.IndexByte(text[at:], '\n'); n >= 0 {
+		return at + n + 1
+	}
+	return len(text)
 }
 
 // emptyAt says whether "" or ” is all that's given at at.
@@ -602,8 +789,11 @@ func longBearer(m []int) (from, to int, ok bool) { return m[4], m[5], m[5]-m[4] 
 //
 // Two checks look for them in the same text, and what either finds goes: the one
 // InOut had first (first.go), so that nothing it hid is ever shown, and this one,
-// which knows more ways to write one and where it ends.
-func Redact(text string) string {
+// which knows more ways to write one and where it ends. Both go over the text as it's
+// seen as well, without the characters that don't show.
+func Redact(text string) string { return unseen.Through(text, redacted, redactAsIs) }
+
+func redactAsIs(text string) string {
 	text, urls := setLinksAside(text)
 	first, now := firstRedact(text), redact(text)
 	if first.was == nil && now.was == nil {
@@ -616,10 +806,13 @@ func Redact(text string) string {
 
 func setLinksAside(text string) (string, []string) {
 	var urls []string
-	text = link().ReplaceAllStringFunc(text, func(url string) string {
-		urls = append(urls, redactURL(url))
+	aside := func(what string) string {
+		urls = append(urls, what)
 		return "\x01" + strconv.Itoa(len(urls)) + "\x02"
-	})
+	}
+	// What looks like a link's place already goes aside too, or a link would be put there.
+	text = linkHeld().ReplaceAllStringFunc(text, aside)
+	text = link().ReplaceAllStringFunc(text, func(url string) string { return aside(redactURL(putLinksBack(url, urls))) })
 	return text, urls
 }
 
@@ -645,7 +838,7 @@ func (w *working) takePrivateKeys() {
 
 // redact is what the newer check leaves of text, whose links are set aside.
 func redact(text string) *working {
-	w := workingOn(text)
+	w, blocks := workingOn(text), secretBlocks(text)
 	w.takePrivateKeys()
 	always := func(string, bool) bool { return true }
 	w.pass(strings.Contains(w.text, "uthorization"), func(text string) []span { return redactAt(text, authorization(), toLine, always) })
@@ -680,5 +873,6 @@ func redact(text string) *working {
 	w.takeSaid()
 	w.pass(strings.Contains(w.text, "|") && hasAny(w.small(), "pass", "pw", "pin", "login", "credential", "secret", "token", "key"), redactTables)
 	w.takeKeys()
+	w.takeOf(blocks)
 	return w
 }

@@ -192,7 +192,7 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
 			from := &catchupBehind{page: p, tab: m.focused, scope: m.shell.scope}
-			cmd := m.goToChanges(t.ProjectID)
+			cmd := m.goToChanges(t.ProjectID, t.ClaudeSession)
 			if f, ok := m.shell.float.(*changesFloat); ok {
 				f.from = from
 			}
@@ -215,7 +215,7 @@ func (p *catchupPage) Hints(m *Model) []Hint {
 }
 
 // catchupTop is the lines of the page above its rows: the headline, and the
-// way to what happened while Ash was away.
+// way to what happened while the user was away.
 const catchupTop = 2
 
 func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {

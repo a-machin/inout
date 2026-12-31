@@ -1,7 +1,7 @@
 package app
 
 // This file is help: every key grouped by block (S10), as the keymap has
-// them (so rebinds show), then the README's sections on using InOut. It's a
+// them (so rebinds show), then the guide's sections on using InOut. It's a
 // float the size of the palette, scrolls like a list and searches with /.
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// helpSkips is the README sections the help page leaves out: building and
+// helpSkips is the guide sections the help page leaves out: building and
 // installing, the key tables (the page lists the live keys instead) and
 // the roadmap pointer.
 var helpSkips = map[string]bool{"Install": true, "Keys": true, "What's coming": true}
@@ -241,6 +241,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
 		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group, or peek at a session"},
 		helpRow{Keys: numbered, What: "go to the row with that number"},
+		helpRow{Keys: "pick a project", What: "your keys go to what it opens"},
 		helpRow{Keys: list(keys.Search), What: "search"},
 		helpRow{Keys: list(keys.NewProject), What: "new project (projects list)"},
 		helpRow{Keys: list(keys.ProjectSettings), What: "the project's settings"},
@@ -391,7 +392,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	return out
 }
 
-// cmdNames is a row's keys with super written as cmd, first as the README
+// cmdNames is a row's keys with super written as cmd, first as the guide
 // has it: ctrl+shift+super+n / p is cmd+ctrl+shift+n / p.
 func cmdNames(ks string) string {
 	words := strings.Split(ks, " ")
@@ -523,7 +524,7 @@ func (m *Model) helpLines() *helpPage {
 		}
 	}
 	add("")
-	add(title.Render("…then the README"))
+	add(title.Render("…then the guide"))
 	add("")
 	for _, l := range readmeLines(m.readme(), heading, keyStyle, text) {
 		add(l)
@@ -546,7 +547,7 @@ var (
 	readmeNumbered = regexp.MustCompile(`^\d+\. `)
 )
 
-// readmeLines turns the README's markdown into styled lines, one per
+// readmeLines turns the guide's markdown into styled lines, one per
 // paragraph, heading, list item, table row or line of a fenced block:
 // headings in the heading style, `code` in the key style, **bold** bold, a
 // link as its text, tables as aligned columns. The title, its intro and the

@@ -57,7 +57,7 @@ func loadActivity(h *harness, cmd tea.Cmd) {
 		for _, c := range msg {
 			loadActivity(h, c)
 		}
-	case changesGit: // the next checkout is asked once this one has answered
+	case changesGit, changesRead: // the next checkout or session is read once this one has been
 		loadActivity(h, h.update(msg))
 	default:
 		h.update(msg)
@@ -141,7 +141,7 @@ func TestSessionTimelineRetry(t *testing.T) {
 }
 
 // Changes is a page, not a float: it takes the panel the session is in,
-// with the columns and the bottom bar still showing (Ash, 22 Dec).
+// with the columns and the bottom bar still showing (the user, 22 Dec).
 func TestChangesFillsTheSessionPanel(t *testing.T) {
 	h := activityWindow(t)
 	loadActivity(h, h.press("ctrl+b", "V"))

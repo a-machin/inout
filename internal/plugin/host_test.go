@@ -955,3 +955,73 @@ func TestAPluginReplacedWhileItStartsIsEnded(t *testing.T) {
 		t.Errorf("it took %v", took)
 	}
 }
+
+// The older Decisions add-on for Claude Code does nothing in a tab where
+// <state>/plugins/decisions is there, so a built-in can keep a folder by its
+// own id while it's on.
+func TestABuiltinKeepsAFolderByItsIDWhileItIsOn(t *testing.T) {
+	r := newHostRig(t, nil)
+	bin := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec cat >/dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	RegisterBuiltin(Builtin{ID: "echo", Manifest: []byte(echoManifest), KeepsFolder: true})
+	t.Cleanup(func() { ForgetBuiltin("echo") })
+	dir := paths.PluginDir("echo")
+	load := func(on bool) {
+		reg := registryOf()
+		reg.Put("echo", Installed{Enabled: on})
+		r.host.Reload(reg)
+	}
+	there := func(want bool, when string) {
+		t.Helper()
+		if _, err := os.Stat(dir); (err == nil) != want {
+			t.Errorf("%s: the folder is there: %v, want %v", when, err == nil, want)
+		}
+	}
+
+	r.host.Load(registryOf()) // a new install, which lists nothing
+	there(true, "a new install")
+	load(true)
+	there(true, "on")
+	load(true)
+	there(true, "on again")
+	load(false)
+	there(false, "off")
+
+	// The link an install by hand left, which an older InOut still runs from.
+	code := t.TempDir()
+	if err := os.Symlink(code, dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		load(on)
+		if to, err := os.Readlink(dir); err != nil || to != code {
+			t.Errorf("on %v: the link goes to %q, %v", on, to, err)
+		}
+	}
+
+	// Its folder has gone, so the link leads nowhere.
+	if err := os.Remove(code); err != nil {
+		t.Fatal(err)
+	}
+	load(true)
+	there(true, "on with a link to nothing")
+
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	load(false)
+	there(true, "off with something in it")
+}
+
+func TestABuiltinKeepsNoFolderByItsIDUnlessItAsks(t *testing.T) {
+	r := newHostRig(t, nil)
+	registerEcho(t)
+	t.Setenv("INOUT_BIN", "/usr/bin/false")
+	r.host.Load(registryOf())
+	if _, err := os.Lstat(paths.PluginDir("echo")); err == nil {
+		t.Error("it made one")
+	}
+}

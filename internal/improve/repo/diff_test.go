@@ -317,7 +317,7 @@ func TestDiffShowsVerdictsByContent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Ash asks for something else, above it: what was change 1 is now 2.
+	// The user asks for something else, above it: what was change 1 is now 2.
 	r.propose(".claude/CLAUDE.md", numbered(40, map[int]string{2: "two\nand more\n", 20: "twenty\n"}))
 	r.save()
 	hunks := r.diff().Files[0].Hunks

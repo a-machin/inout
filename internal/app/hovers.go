@@ -168,7 +168,7 @@ func (f *changesFloat) HoverAt(m *Model, _, y int) hoverSpot {
 	w, page := f.size(m)
 	lines := f.list(m, w)
 	i := f.top + y - 2
-	if f.busy || y != 1 && (y < 2 || y-2 >= page || i >= len(lines) || !lines[i].head) {
+	if f.busy() || y != 1 && (y < 2 || y-2 >= page || i < 0 || i >= len(lines) || !lines[i].head) {
 		return hoverSpot{}
 	}
 	return rowSpot(1, y, m.slotRect(f).W-2)

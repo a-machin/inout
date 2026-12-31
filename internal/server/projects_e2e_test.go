@@ -27,8 +27,8 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 
 	// The harness makes a planned project: its main agent is the planner.
 	var made projectCreated
-	opAnswer(t, srv, "project-create", harness, map[string]any{"name": "AB-616 Sign-in", "ticket": "AB-616",
-		"shape": "planned", "prompt": "A wants AB-616 planned and built."}, &made)
+	opAnswer(t, srv, "project-create", harness, map[string]any{"name": "AB-642 Sign-in", "ticket": "AB-642",
+		"shape": "planned", "prompt": "A wants AB-642 planned and built."}, &made)
 	project, main := made.Project, made.Tab
 	mainRec := ts.Get(main).Record
 	if mainRec.Role != "planner" || mainRec.Key != "main" || mainRec.ProjectID != project || mainRec.Parent != "" {
@@ -38,7 +38,7 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantArgv := append(roleArgv(t, planner, "")[1:], "--session-id", mainRec.ClaudeSession, "--name=main AB-616 Sign-in", "--", "A wants AB-616 planned and built.")
+	wantArgv := append(roleArgv(t, planner, "")[1:], "--session-id", mainRec.ClaudeSession, "--name=main AB-642 Sign-in", "--", "A wants AB-642 planned and built.")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, wantArgv) {
 		t.Fatalf("the main agent's claude got %q\nwant %q", got, wantArgv)
 	}
@@ -59,7 +59,7 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 		return id
 	}
 	b1 := start("1B1", "Expired sign-in")
-	c1 := start("1C1", "Session policy")
+	c1 := start("1C1", "Picnic weekend")
 
 	// A's window shows the harness, so 1B1, done, is shown in no window;
 	// 1C1 works on, and posts a contract affecting workstream 1B.
@@ -117,9 +117,9 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	}
 	want := []string{
 		"0 Forum||||",
-		"0 main AB-616 Sign-in|main|AB-616 Sign-in|planner|done",
+		"0 main AB-642 Sign-in|main|AB-642 Sign-in|planner|done",
 		"1 1B1 Expired sign-in|1B1|Expired sign-in|builder|working",
-		"1 1C1 Session policy|1C1|Session policy|builder|done",
+		"1 1C1 Picnic weekend|1C1|Picnic weekend|builder|done",
 	}
 	if st.ID != project || st.Main != main || !slices.Equal(lines, want) {
 		t.Fatalf("project-status %s\n%s\nwant\n%s", st.ID, strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -159,8 +159,8 @@ func TestProjectPostsReachTheirSessions(t *testing.T) {
 	srv, ts, ids, dir, _ := harnessServer(t)
 	harness := ids["harness"]
 	var made projectCreated
-	opAnswer(t, srv, "project-create", harness, map[string]any{"name": "AB-616 Sign-in", "ticket": "AB-616",
-		"shape": "planned", "prompt": "A wants AB-616 planned and built."}, &made)
+	opAnswer(t, srv, "project-create", harness, map[string]any{"name": "AB-642 Sign-in", "ticket": "AB-642",
+		"shape": "planned", "prompt": "A wants AB-642 planned and built."}, &made)
 	project, main := made.Project, made.Tab
 	startClaude(t, srv, main)
 	start := func(key string) string {

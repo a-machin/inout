@@ -349,7 +349,7 @@ func TestUndoingALowerBudgetAsks(t *testing.T) {
 	}
 }
 
-// One the user asked by hand, and that the budget then paused, is still his:
+// One the user asked by hand, and that the budget then paused, is still theirs:
 // raising the budget doesn't start it.
 func TestABudgetLeavesWhatWasAskedByHand(t *testing.T) {
 	srv, ts, project, one, out := budgetServer(t, "85", "now")
@@ -410,7 +410,7 @@ func TestAskingNobodyHoldsNoOtherProject(t *testing.T) {
 }
 
 // One the user pauses, or starts again and lets finish, after a budget asked it
-// is his: raising the budget types nothing into it.
+// is theirs: raising the budget types nothing into it.
 func TestABudgetLeavesWhatTheUserTookOver(t *testing.T) {
 	for name, takes := range map[string]func(srv *Server, ts *Tabs, one string){
 		"paused": func(srv *Server, ts *Tabs, one string) {

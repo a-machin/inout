@@ -23,7 +23,7 @@ const (
 	samePane   = "A tab can't go beside itself"
 )
 
-// splitWith is which split shows when Ash goes to tab, as an index in
+// splitWith is which split shows when the user goes to tab, as an index in
 // m.splits, -1 for the tab alone. A split stays together: going to any of its
 // tabs shows all of it, and going to one outside shows that one alone.
 func (m *Model) splitWith(tab string) int {
@@ -39,7 +39,7 @@ func (m *Model) panesWith(tab string) []layout.Pane {
 	}
 	area := m.splitArea()
 	if shown, ok := m.shownSplit(); ok && shown.Has(tab) {
-		area, _ = m.dockSplit(m.shellLayout().Term) // Ash may be in the strip
+		area, _ = m.dockSplit(m.shellLayout().Term) // the user may be in the strip
 	}
 	panes, _ := m.splits[i].Rects(area)
 	return panes
@@ -261,7 +261,7 @@ func withoutPane(splits []layout.Panes, tab string) []layout.Panes {
 }
 
 // changeSplits makes splits the window's: tells the server, which keeps them
-// and tells the other windows, then shows what changed. Every change Ash makes
+// and tells the other windows, then shows what changed. Every change the user makes
 // to a split goes through here, once per change.
 func (m *Model) changeSplits(splits []layout.Panes) {
 	m.splits = splits
@@ -282,7 +282,7 @@ func (m *Model) sendSplits() {
 
 // splitsArrived is the server's splits, as another window or this one left
 // them, unless they're from before the last change made here. The first ever
-// to come are added to what Ash split on an older server, which kept none.
+// to come are added to what the user split on an older server, which kept none.
 func (m *Model) splitsArrived(msg protocol.Message) {
 	if m.splitsSeen && msg.Asked < m.splitsAsked {
 		return

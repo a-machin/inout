@@ -176,6 +176,25 @@ func TestWithoutSecretsTakesAllLinesOfOneInQuotes(t *testing.T) {
 	}
 }
 
+// The shared check takes out what's hidden, and lines that went leave no gap.
+func TestWithoutSecretsBesideWhatIsHidden(t *testing.T) {
+	for text, want := range map[string]string{
+		"passphrase: \"correct horse\nbattery staple\"\npassword: hunter22\nEnd": "passphrase: [redacted]\npassword: [redacted]\nEnd",
+		"One\u200b two\npassword: hunter22\nEnd":                                 "One two\npassword: [redacted]\nEnd",
+	} {
+		lines := []int{2}
+		if strings.HasPrefix(text, "pass") {
+			lines = []int{1, 3}
+		}
+		if got, at := WithoutSecrets(text); got != want || !slices.Equal(at, lines) {
+			t.Errorf("%q became %q, lines %v", text, got, at)
+		}
+	}
+	if got, at := WithoutSecrets("One\u200b two"); got != "One\u200b two" || len(at) > 0 {
+		t.Errorf("it became %q, lines %v", got, at)
+	}
+}
+
 func TestWithoutSecretsKeepsWhatIsAfterOne(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"private_key": [12, 44, 201], "port": 80}`:     `{"private_key": [redacted], "port": 80}`,

@@ -95,7 +95,7 @@ type finishGiving struct {
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
 	Main, Quiet, Held, CutOff, Left  bool
-	His                              bool // A has started it again himself since it stopped, or paused it himself
+	His                              bool // A has started it again themselves since it stopped, or paused it themselves
 	Budget, AtOnce                   bool // a project's budget asked it, and by pausing it
 	Hand                             bool // and A has asked by hand since
 	Asked, Told, Stopped             time.Time
@@ -259,7 +259,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	// carry on.
 	f.drop(func(r *finishRow) bool { return r.info().Old(now) && r.Does == protocol.FinishClosed })
 	ask := func(r store.TabRecord, quiet bool) {
-		// One A asked by hand and that hasn't stopped yet stays his.
+		// One A asked by hand and that hasn't stopped yet stays theirs.
 		old := f.row(r.ID)
 		his := old != nil && !old.Budget && !old.Quiet && old.Stopped.IsZero()
 		hand := old != nil && old.Hand && old.Stopped.IsZero()
@@ -501,7 +501,7 @@ func (s *Server) finishEnter(tab string) {
 	}
 	if _, on := f.on[tab]; on {
 		// Another agent can only be told to carry on in a turn of its own, after
-		// what he has just sent it. A Claude is told along with that.
+		// what they have just sent it. A Claude is told along with that.
 		if t := s.tabs.Get(tab); t != nil && t.Record.Kind == agentKind && (t.Record.Said == nil || t.Record.Said.State != claude.NeedsYou) {
 			delete(f.on, tab)
 			saves = true
@@ -655,7 +655,7 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 // holds is stopsNow for one row. Asked by hand, it's every project that stops,
 // and its own once a budget had. What a budget alone asked is budgetStopped's to
 // say, as that ends with its week.
-// One that has closed, that A started again himself, or that was never told and
+// One that has closed, that A started again themselves, or that was never told and
 // now won't be, no longer holds the others.
 func (r *finishRow) holds(project string, now time.Time) bool {
 	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= r.reach())
