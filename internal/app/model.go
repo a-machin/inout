@@ -265,7 +265,7 @@ type Model struct {
 	notice      string
 	holding     string              // what closing something waits for (closingHeld), said until it's over
 	tourWaits   map[string]tourWait // tours asked for from here, by tab
-	tourCan     string              // the ask whether a session can be asked for one, "" once it's answered
+	tourCan     *tourCan            // the ask whether a session can be asked for one, nil once it's answered
 	holdEsc     bool                // esc still closes it at once: nothing has been typed since
 
 	scroll scrollback // how far the focused tab is scrolled back

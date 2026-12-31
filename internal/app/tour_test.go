@@ -288,15 +288,24 @@ func TestTourSaysFirstThatItCantBeAsked(t *testing.T) {
 	h.m.Focus(BlockTerminal)
 	h.press("h", "i")
 	h.server(protocol.Message{Type: protocol.TypeTour, ID: can.ID, Tab: "f", Name: can.Name})
+	if h.m.confirm != nil || !strings.Contains(h.m.notice, "ask again") {
+		t.Errorf("in the middle of a word it asked %v, and says %q", h.m.confirm != nil, h.m.notice)
+	}
+	// Nor over a page opened meanwhile.
+	h = sessionWindow(t, "f", tourTabs(nil))
+	h.press("ctrl+b", "*")
+	can = h.srv.last(t, protocol.TypeTour)
+	h.press("ctrl+b", "w")
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: can.ID, Tab: "f", Name: can.Name})
 	if h.m.confirm != nil {
-		t.Error("it asked in the middle of a word")
+		t.Error("it asked over the overview")
 	}
 }
 
 // Keys about the session a page covers say why they do nothing.
 func TestKeysAboutTheSessionUnderAPage(t *testing.T) {
 	for _, page := range []string{"w", "y"} {
-		for _, k := range []string{"q", "*"} {
+		for _, k := range []string{"q", "*", "&"} {
 			h := sessionWindow(t, "f", tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 3}))
 			h.press("ctrl+b", page)
 			up := h.m.shell.float

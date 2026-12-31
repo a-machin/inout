@@ -360,6 +360,21 @@ func (m *Model) atPromptOrClaude(id string) bool {
 // closePageFirst is said when a key is about the session that a page covers.
 const closePageFirst = "Close this page first"
 
+// underPage reports whether a page covers the open session, so that the user
+// can't see which one a key would be about, and says so. Claude's record and the
+// floats about one session say which it is.
+func (m *Model) underPage() bool {
+	switch m.shell.float.(type) {
+	case *tourFloat, *looseFloat, *recordFloat:
+		return false
+	}
+	if !isPage(m.bottomFloat()) {
+		return false
+	}
+	m.notice = closePageFirst
+	return true
+}
+
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
 	if a == keys.Rewind {
@@ -396,7 +411,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		case (a == keys.CopyMode || a == keys.Grab || a == keys.CopyMenu || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
-			if isPage(f) {
+			if isPage(m.bottomFloat()) {
 				m.notice = closePageFirst
 			}
 			return nil
@@ -497,14 +512,19 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.UsageBudget:
 		m.askBudget()
 	case keys.Tour:
-		if isPage(m.shell.float) { // which session it would be of can't be seen
-			m.notice = closePageFirst
+		if m.underPage() {
 			return nil
 		}
 		return m.toggleTour(m.aboutTab())
 	case keys.LooseEnds:
+		if m.underPage() {
+			return nil
+		}
 		return m.toggleLoose(m.aboutTab())
 	case keys.ClosingQuestions:
+		if m.underPage() {
+			return nil
+		}
 		m.askClosing(m.aboutTab())
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does

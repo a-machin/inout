@@ -32,6 +32,13 @@ type tourWait struct {
 	seen bool  // the session has started on it
 }
 
+// tourCan is an ask whether a session can be asked for a tour, and where the user
+// was as they pressed the key.
+type tourCan struct {
+	id, about string
+	in        Float
+}
+
 // toggleTour opens the tour of tab's change, or closes it. With none it asks
 // whether to have one written.
 func (m *Model) toggleTour(tab string) tea.Cmd {
@@ -63,21 +70,25 @@ func (m *Model) offerTour(t protocol.TabInfo) {
 	}
 	m.typedAway() // the key that asked isn't the start of a word
 	m.reqSeq++
-	m.tourCan = "tour-can-" + strconv.Itoa(m.reqSeq)
-	m.send(protocol.Message{Type: protocol.TypeTour, ID: m.tourCan, Tab: t.ID, Name: protocol.TourCan})
+	m.tourCan = &tourCan{id: "tour-can-" + strconv.Itoa(m.reqSeq), about: m.aboutTab(), in: m.shell.float}
+	m.send(protocol.Message{Type: protocol.TypeTour, ID: m.tourCan.id, Tab: t.ID, Name: protocol.TourCan})
 }
 
 // tourCanCome is the server's answer to that: why the session can't be asked, or
-// the question, with what a tour costs. The user may have gone on to something
-// else meanwhile, which a question would be in the way of.
+// the question, with what a tour costs. Gone somewhere else meanwhile, the user
+// isn't asked. Under a box, or as they type, the bar says how to be.
 func (m *Model) tourCanCome(msg protocol.Message) {
-	m.tourCan = ""
+	from := m.tourCan
+	m.tourCan = nil
 	t, ok := m.tabInfo(msg.Tab)
 	switch {
 	case msg.Text != "":
 		m.notice = cleanWhole(msg.Text)
 		return
-	case !ok || m.mode != modeTab || m.midTyping():
+	case !ok || m.aboutTab() != from.about || m.shell.float != from.in:
+		return
+	case m.mode != modeTab || m.typing() || m.midTyping():
+		m.notice = "It can write a tour: ask again to have one"
 		return
 	}
 	body := "It writes up to six stops: what changed, why, and what to check. " + tourCost(t, m.now())
@@ -148,7 +159,7 @@ func (m *Model) tourTabs() {
 
 // tourArrived is the server's answer: the stops, with the code as it is now.
 func (m *Model) tourArrived(msg protocol.Message) {
-	if m.tourCan != "" && m.tourCan == msg.ID {
+	if m.tourCan != nil && m.tourCan.id == msg.ID {
 		m.tourCanCome(msg)
 		return
 	}
@@ -160,6 +171,9 @@ func (m *Model) tourArrived(msg protocol.Message) {
 
 // tourReconnected asks again for what the old connection never answered.
 func (m *Model) tourReconnected() {
+	if m.tourCan != nil {
+		m.tourCan, m.notice = nil, "The window lost touch with InOut: ask for the tour again"
+	}
 	if f, ok := m.shell.float.(*tourFloat); ok && f.ask != "" {
 		f.load(m)
 	}
