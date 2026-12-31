@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
@@ -24,9 +25,12 @@ var (
 	placeholder = regexp.MustCompile(`^["']?(?:<[^>]*|` + somewhere + `)["']?[.,;)]?$`)
 	saysNone    = onUse(`\[redacted\]|` + somewhere)
 	// noneFirst is a value that's none, or gone already, with more after it.
-	noneFirst = onUse(`(?i)^(?:\[redacted\]|\{\s*\}|\[\s*\]|""|''|null|true|false)(?:[\s,}\]]|$)`)
+	noneFirst = onUse(`(?i)^(?:\[redacted\]\s*(?:[,}\]]|$)|(?:\{\s*\}|\[\s*\]|""|''|null|true|false)(?:[\s,}\]]|$))`)
+	// heldNote is what withoutHeld says of a bracket nobody closed.
+	heldNote = onUse(`^\[redacted\] \(and \d+ more lines?, up to an empty one\)$`)
+	fenceEnd = onUse("\n[ \t]*```")
 	// keyStart is where a private key starts. Redact knows where one ends.
-	keyStart = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY`)
+	keyStart = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
 	numberIn = onUse(`^-?[0-9.]+\s*[,}]`)
 )
 
@@ -34,7 +38,7 @@ var (
 // starts, or all of it when it's in quotes. It goes whatever it is, as record.Redact
 // leaves some of one that's only words: credentials: swordfish. It can start on the
 // next line, and in JSON be a list or an object.
-var named = onUse(`(?i)(\bpassphrase:\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
+var named = onUse(`(?i)(\bpassphrase:\*{0,2}\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
 
 // namedWord is in all that named finds, and is much quicker to look for.
 var namedWord = onUse(`(?i)passphrase|credential|private[_-]?key`)
@@ -122,7 +126,7 @@ func withoutHeld(text string) string {
 		closed := quote != ""
 		if closed {
 			var ok bool
-			if n, ok = h.closed(at); !ok || !strings.HasPrefix(text[at+n:], quote) {
+			if n, ok = h.closed(at); !ok || !strings.HasPrefix(strings.TrimLeft(text[at+n:], " \t\r\n"), quote) {
 				n = quoteEnd(text[at:], quote[0])
 			}
 		} else {
@@ -155,7 +159,7 @@ func quoteEnd(text string, quote byte) int {
 			continue
 		}
 		if text[i] == quote {
-			if i+1 < len(text) && (unicode.IsLetter(rune(text[i+1])) || unicode.IsDigit(rune(text[i+1]))) {
+			if r, _ := utf8.DecodeRuneInString(text[i+1:]); unicode.IsLetter(r) || unicode.IsDigit(r) {
 				break
 			}
 			return i
@@ -303,33 +307,37 @@ func withoutNamed(text string) string {
 			to -= len(text[from:to]) - len(strings.TrimSuffix(text[from:to], "\r"))
 		}
 		value := text[from:to]
-		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{")) {
+		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{") && !strings.HasPrefix(value, takenOut)) {
 			to = from + max(1, n[1]-1)
 			value = ""
 		} else if n := numberIn().FindStringIndex(value); n != nil && json {
 			value = value[:n[1]-1]
 			to = from + len(value)
-		} else if key := keyStart().FindStringIndex(value); key != nil && !whole && !strings.Contains(value[key[1]:], "-----END") {
-			value = strings.TrimRight(value[:key[0]], " \t")
-			to = from + key[0]
-			if strings.Trim(value, "\"'`") == "" {
-				value = ""
-			}
+		} else if heldNote().MatchString(value) {
+			value = ""
 		} else if !whole {
 			n := 0
+			block := yamlBlock().MatchString(value)
 			if strings.HasPrefix(value, "```") && !strings.Contains(value[3:], "```") {
 				n = fenced(text[to:])
-			} else if yamlBlock().MatchString(value) {
+			} else if block {
 				name := text[1+strings.LastIndexByte(text[:start+m[2]], '\n'):]
-				n = furtherIn(text[to:], len(name)-len(strings.TrimLeft(name, " \t")), strings.ContainsAny(value, "123456789"))
-			} else if value[0] == '"' || value[0] == '\'' {
+				marker, _, _ := strings.Cut(value, "#")
+				n = furtherIn(text[to:], len(name)-len(strings.TrimLeft(name, " \t")), strings.ContainsAny(marker, "123456789"))
+			} else if strings.ContainsAny(value[:1], "\"'`") {
 				n = quotedOn(text[from:], len(value), !json)
 			}
 			if n > 0 {
 				value = text[from : to+n]
 				to += n
-			} else if yamlBlock().MatchString(value) {
+			} else if block {
 				value = ""
+			} else if key := keyStart().FindStringIndex(value); key != nil && !strings.Contains(value[key[1]:min(len(value), key[1]+8000)], "-----END") {
+				value = strings.TrimRight(value[:key[0]], " \t")
+				to = from + key[0]
+				if strings.Trim(value, "\"'`") == "" {
+					value = ""
+				}
 			}
 		}
 		if noSecret(value) {
@@ -348,28 +356,42 @@ func fenced(text string) int {
 	if at == len(text) {
 		return 0
 	}
-	if n := strings.Index(text[at:min(len(text), at+4000)], "\n```"); n >= 0 {
-		return at + n + 4
+	if m := fenceEnd().FindStringIndex(text[at:min(len(text), at+4000)]); m != nil {
+		return at + m[1]
 	}
 	return at + 1 + lineEnd(text[at+1:])
 }
 
 // quotedOn is how much further than the first n bytes of text, which starts with a
-// quote, that quote closes: 0 when it's in those, or doesn't before an empty line.
-// In words it's to the end of the line it closes on.
+// quote or three, that closes: 0 when it's in those or doesn't soon. Past an empty
+// line it has to close at the end of one. In words it's to the end of the line it
+// closes on.
 func quotedOn(text string, n int, words bool) int {
-	near := text[1:min(len(text), 4000)]
-	if empty := strings.Index(near, "\n\n"); empty >= 0 {
-		near = near[:empty]
+	near := text[:min(len(text), 4000)]
+	end := 0
+	if three := strings.Repeat(text[:1], 3); strings.HasPrefix(text, three) {
+		at := strings.Index(near[3:], three)
+		if at < 0 {
+			return 0
+		}
+		end = at + 6
+	} else {
+		if len(near) == 1 {
+			return 0
+		}
+		at := 1 + quoteEnd(near[1:], text[0])
+		if at >= len(near) || near[at] != text[0] {
+			return 0
+		}
+		end = at + 1
+		inside := strings.ReplaceAll(near[:at], "\r", "")
+		if strings.Contains(inside, "\n\n") && strings.Trim(text[end:end+lineEnd(text[end:])], " \t\r") != "" {
+			return 0
+		}
 	}
-	if near == "" {
+	if end <= n {
 		return 0
 	}
-	at := quoteEnd(near, text[0])
-	if at >= len(near) || near[at] != text[0] || at+1 < n {
-		return 0
-	}
-	end := at + 2
 	if words {
 		end += lineEnd(text[end:])
 	}
