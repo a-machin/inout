@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Such as \"d3\"."
+    },
+    "repo": {
+      "type": "string"
+    },
+    "option": {
+      "type": "number",
+      "description": "The number they chose. Give this or text."
+    },
+    "text": {
+      "type": "string",
+      "description": "Their answer, when it's none of the options. For an edit, the whole corrected text or \"as written\"; for an order, its items one a line."
+    },
+    "condition": {
+      "type": "string",
+      "description": "One they put on it (\"only if ...\")."
+    },
+    "quote": {
+      "type": "string",
+      "description": "Their message, verbatim."
+    }
+  },
+  "required": [
+    "id",
+    "quote"
+  ]
+}

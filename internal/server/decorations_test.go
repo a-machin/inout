@@ -103,6 +103,27 @@ permissions = ["ui.notify"]
 	}
 }
 
+// Decisions is a built-in with a name of its own: its toasts are titled with it,
+// which is how a window gives them their ◆ and leaves out one that says what a
+// stuck session's card does.
+func TestDecisionsToastKeepsItsName(t *testing.T) {
+	dir := setup(t)
+	srv, ts, _ := decisionsServer(t)
+	x, y, _ := threeTabs(t, ts, dir)
+	onY := windowOn(t, srv, y)
+	for _, tab := range []string{x, ""} {
+		if _, err := callAs(t, srv, "decisions", "toast/show", map[string]any{"tab": tab, "text": "Claude is waiting"}); err != nil {
+			t.Fatal(err)
+		}
+		if m := onY.next("the toast", isType(protocol.TypeToast)); m.Tab != tab || m.Name != "Decisions" {
+			t.Errorf("about %q: toast %+v", tab, m)
+		}
+		if n := srv.history.list()[0]; n.Kind != protocol.NotifyPlugin || n.Plugin != "Decisions" {
+			t.Errorf("about %q: kept as %+v", tab, n)
+		}
+	}
+}
+
 // strip/say is InOut's own one-off line in the strip, shown in the windows
 // on the tab and gone at their next key, as "Pinned 1 line" is.
 func TestStripSay(t *testing.T) {

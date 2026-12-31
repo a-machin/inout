@@ -202,7 +202,10 @@ func (s *Server) closeOldSpaceTabs(ids []string) {
 // closeStraySpaces closes every space tab whose plugin isn't in the
 // catalogue (removed, turned off or refused), or no longer declares that
 // space, or declares it as a tab of a float and this one is a tab's own, or
-// the other way round, once the host has built its catalogue.
+// the other way round, once the host has built its catalogue. So is a tab of
+// a float that runs another program than its plugin's: the plugin has become a
+// built-in, or its folder has moved. A tab's own space is left on it, as an
+// editor may be open there.
 func (s *Server) closeStraySpaces() {
 	if !s.catalogueLoaded.Load() {
 		return
@@ -215,7 +218,8 @@ func (s *Server) closeStraySpaces() {
 		}
 		id, sp, _ := strings.Cut(space, "/")
 		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Spaces, func(x plugin.Space) bool {
-			return x.ID == sp && x.Tab() == tab.Record.SpaceTab() && (!x.Tab() || (x.Scope == plugin.ScopeProject) == (tab.Record.ProjectID != ""))
+			return x.ID == sp && x.Tab() == tab.Record.SpaceTab() && (!x.Tab() ||
+				(x.Scope == plugin.ScopeProject) == (tab.Record.ProjectID != "") && slices.Equal(tab.Record.Argv, p.Manifest.Argv(x.Command)))
 		}) {
 			continue
 		}

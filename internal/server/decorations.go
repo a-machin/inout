@@ -286,9 +286,11 @@ func (s *Server) registerDecorationMethods() {
 		}
 		// A plugin's toast is titled with its name; a built-in's is InOut's
 		// own, titled as InOut's are: about a tab, with the tab's emoji and
-		// name alone, and about no tab, "InOut".
+		// name alone, and about no tab, "InOut". Not Decisions': a window goes
+		// by its name to give it its ◆, and to leave out a toast that says what a
+		// stuck session's card does.
 		name, kind := s.pluginName(c.Plugin), protocol.NotifyPlugin
-		if cp := s.host.Catalogue().Find(c.Plugin); cp != nil && cp.Builtin {
+		if cp := s.host.Catalogue().Find(c.Plugin); cp != nil && cp.Builtin && c.Plugin != decisionsPlugin {
 			name = ""
 			if p.Tab == "" {
 				name, kind = "InOut", protocol.NotifyInOut
