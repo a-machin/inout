@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -291,6 +292,88 @@ func TestPointsDismissed(t *testing.T) {
 	srv.tabs.dismissPoint(id, l[1].ID, 0)
 	if got := lists(); len(got) != 0 {
 		t.Fatalf("a whole list dismissed: %+v", got)
+	}
+}
+
+// Taking the secrets out of a long reply takes long enough to be felt in every
+// tab, if they all wait for it.
+func TestPointsHoldNoTabUpWhileSecretsAreTakenOut(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	cleaned := 0
+	srv.beforeClean = func() {
+		cleaned++
+		free := make(chan struct{})
+		go func() { srv.tabs.Get(id); close(free) }()
+		select {
+		case <-free:
+		case <-time.After(5 * time.Second):
+			t.Error("the tabs were held up")
+		}
+	}
+	hook(hisPrompt(threeThings))
+	if cleaned == 0 {
+		t.Error("nothing was taken out of the message, so this shows nothing about it")
+	}
+	cleaned = 0
+	hook(itsReply("1. Done\n2. Doing\n3. Done"))
+	if l := lists(); cleaned != 3 || len(l) != 1 || statesOf(l[0]) != "done doing done" {
+		t.Errorf("%d answers cleaned: %+v", cleaned, l)
+	}
+}
+
+// While a reply is read the lists can change. Each answer still goes to the
+// list it was about, and undoes nothing that came meanwhile.
+func TestPointsListsThatChangeWhileAReplyIsRead(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		meanwhile func(srv *Server, id string, lists []protocol.PointList)
+		want      string // "*" for the list of his last message
+	}{
+		{"nothing", func(*Server, string, []protocol.PointList) {}, "A - done - | B* done - -"},
+		{"the older list dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[0].ID, 0) }, "B* done - -"},
+		{"both dismissed", func(srv *Server, id string, l []protocol.PointList) {
+			srv.tabs.dismissPoint(id, l[0].ID, 0)
+			srv.tabs.dismissPoint(id, l[1].ID, 0)
+		}, ""},
+		{"another point dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[1].ID, 3) }, "A - done - | B* done - x"},
+		{"his next message", func(srv *Server, id string, _ []protocol.PointList) { srv.points(id, hisPrompt("thanks"), false) }, "A - done - | B done - -"},
+		{"another list of his", func(srv *Server, id string, _ []protocol.PointList) {
+			srv.points(id, hisPrompt("1. the menu\n2. the icon\n3. the name"), false)
+		}, "A - done - | B done - - | C* - - -"},
+		{"/clear", func(srv *Server, id string, _ []protocol.PointList) {
+			srv.points(id, claude.Event{Name: "SessionStart", Source: "clear"}, false)
+		}, "A - done - | B* done - -"},
+		{"a later reply", func(srv *Server, id string, _ []protocol.PointList) {
+			srv.points(id, itsReply("Point B1: not done\nPoint B2: done"), false)
+		}, "A - done - | B* not-done done -"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, hook, lists := pointsTab(t, false)
+			id := srv.tabs.List()[0].Record.ID
+			hook(hisPrompt(threeThings))
+			hook(itsReply("nothing yet"))
+			hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+			ran := false
+			srv.beforeClean = func() {
+				if !ran {
+					ran = true
+					c.meanwhile(srv, id, lists())
+				}
+			}
+			hook(itsReply("Point A2: done\n\n1. Done"))
+			var got []string
+			for _, l := range lists() {
+				now := ""
+				if l.Current {
+					now = "*"
+				}
+				got = append(got, l.Tag+now+" "+statesOf(l))
+			}
+			if got := strings.Join(got, " | "); !ran || got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
