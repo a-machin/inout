@@ -24,11 +24,11 @@ func keysShell(t *testing.T) (srv *Server, ts *Tabs, caller, id, dir string) {
 	caller = ids["caller"]
 	withSession(ts, caller, "sess-1")
 	id, _ = startID(t, srv, "new-tab", caller, map[string]any{"kind": "shell"})
-	atPrompt(t, ts, id)
+	waitPrompt(t, ts, id)
 	return srv, ts, caller, id, dir
 }
 
-func atPrompt(t *testing.T, ts *Tabs, id string) {
+func waitPrompt(t *testing.T, ts *Tabs, id string) {
 	t.Helper()
 	eventually(t, busy, "the shell to be at its prompt", func() bool {
 		tab := ts.Get(id)
@@ -131,19 +131,27 @@ func TestNoKeyGoesWhereTheUserHasPressedOne(t *testing.T) {
 	runIn(t, srv, caller, id, dir, "editor", takesKeys, "ready")
 	w := readingWindow(t, srv, caller)
 	pressed(w, id, protocol.Key{Code: 'k', Text: "k"})
-	waitScreen(t, ts.Get(id), "k")
+	eventually(t, busy, "the user's key to be noted", func() bool { return ts.Get(id).Record.UserIn })
 	for _, key := range []string{"y", "ctrl+c"} {
 		if fail := press(t, srv, caller, id, key); !strings.Contains(fail, "by the user") {
 			t.Errorf("%s gave %q", key, fail)
 		}
 	}
-	if !ts.Get(id).Record.UserIn {
-		t.Error("it isn't saved for after a restart")
+	// Stopped and brought back by the session, it's still the user's.
+	must(t, syscall.Kill(proc.Front(ts.Get(id).Term.ProgramPID()), syscall.SIGTSTP))
+	waitPrompt(t, ts, id)
+	srv.drafting(id, false)
+	if _, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": "fg", "enter": true}); fail != "" {
+		t.Fatal(fail)
+	}
+	eventually(t, busy, "it to be back", func() bool { return !shellInFront(ts.Get(id)) })
+	if fail := press(t, srv, caller, id, "y"); !strings.Contains(fail, "by the user") {
+		t.Errorf("after fg, y gave %q", fail)
 	}
 	// The program ends, and the session runs another.
 	must(t, syscall.Kill(proc.Front(ts.Get(id).Term.ProgramPID()), syscall.SIGKILL))
 	srv.drafting(id, false)
-	atPrompt(t, ts, id)
+	waitPrompt(t, ts, id)
 	runIn(t, srv, caller, id, dir, "another", strings.Replace(takesKeys, "ready", "again", 1), "again")
 	if fail := press(t, srv, caller, id, "z"); fail != "" {
 		t.Errorf("in the session's next program: %q", fail)
@@ -165,6 +173,18 @@ func TestAListOfKeysGoesWholeOrSaysWhatWent(t *testing.T) {
 	if !strings.Contains(fail, "first 2 of 4") || !strings.Contains(fail, "(c d), not e") || !strings.Contains(fail, "Read it with read_tab before") {
 		t.Errorf("stopped partway it gave %q", fail)
 	}
+	asked = 0
+	waitsForLine = func(int) (bool, bool) { // the user presses one as h goes
+		if asked++; asked == 2 {
+			srv.userCame(id, 1)
+		}
+		return false, true
+	}
+	fail = press(t, srv, caller, id, "h", "i")
+	waitsForLine = real
+	if !strings.Contains(fail, "nothing was pressed") || !strings.Contains(fail, "by the user") {
+		t.Errorf("with a key of the user's waiting it gave %q", fail)
+	}
 	if fail := press(t, srv, caller, id, "g"); fail != "" {
 		t.Fatal(fail)
 	}
@@ -176,7 +196,7 @@ func TestAListOfKeysGoesWholeOrSaysWhatWent(t *testing.T) {
 
 func TestKeysCalled(t *testing.T) {
 	for _, names := range [][]string{
-		{"ctrl+z"}, {"ctrl+Z"}, {"ctrl+shift+a"}, {"alt+x"}, {"f1"}, {"wq"}, {""}, {"\x1b"}, {"\r"}, {"\u200b"}, {"\u0301"},
+		{"ctrl+z"}, {"ctrl+s"}, {"ctrl+y"}, {"ctrl+Z"}, {"ctrl+shift+a"}, {"alt+x"}, {"f1"}, {"wq"}, {""}, {"\x1b"}, {"\r"}, {"\u200b"}, {"\u0301"},
 		strings.Split(strings.Repeat("x", mostKeys+1), ""),
 		strings.Fields(strings.Repeat("escape enter ", mostSlow/2+1)),
 	} {

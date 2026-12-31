@@ -38,14 +38,15 @@ const (
 )
 
 // pressable is the keys with a name. A character is its own name, and ctrl+ goes with
-// any letter but z, which would leave the program stopped in the background.
+// any letter but z and y, which would leave the program stopped in the background, and
+// s and q, which can stop what it shows from reaching the screen.
 var pressable = map[string]rune{
 	"escape": uv.KeyEscape, "enter": uv.KeyEnter, "tab": uv.KeyTab, "backspace": uv.KeyBackspace, "delete": uv.KeyDelete,
 	"up": uv.KeyUp, "down": uv.KeyDown, "left": uv.KeyLeft, "right": uv.KeyRight,
 	"home": uv.KeyHome, "end": uv.KeyEnd, "pageup": uv.KeyPgUp, "pagedown": uv.KeyPgDown, "space": uv.KeySpace,
 }
 
-const pressableSaid = "one character, escape, enter, tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, or ctrl+ and a letter other than z"
+const pressableSaid = "one character, escape, enter, tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, or ctrl+ and a letter other than q, s, y or z"
 
 // keyCalled is the key with that name.
 func keyCalled(name string) (k uv.Key, ok bool) {
@@ -61,7 +62,7 @@ func keyCalled(name string) (k uv.Key, ok bool) {
 	}
 	name = strings.ToLower(name)
 	if letter, ctrl := strings.CutPrefix(name, "ctrl+"); ctrl {
-		if len(letter) != 1 || letter[0] < 'a' || letter[0] > 'y' {
+		if len(letter) != 1 || letter[0] < 'a' || letter[0] > 'x' || letter == "q" || letter == "s" {
 			return uv.Key{}, false
 		}
 		return uv.Key{Code: rune(letter[0]), Mod: uv.ModCtrl}, true
@@ -132,11 +133,12 @@ func (s *Server) pressFor(caller, id string, names []string) error {
 	agents := agentPrograms() // read from files, so once
 	var settled atomic.Bool   // begun or given up on
 	done := make(chan error, 1)
+	came := s.userCame(id, 0)
 	if !s.input(id, "keys from Claude", func(in *tabInput) {
 		if !settled.CompareAndSwap(false, true) {
 			return
 		}
-		done <- in.press(s, caller, names, keys, agents)
+		done <- in.press(s, caller, names, keys, agents, came)
 	}) {
 		return errors.New(notTakingInput)
 	}
@@ -151,8 +153,21 @@ func (s *Server) pressFor(caller, id string, names []string) error {
 	return err
 }
 
+// userCame counts n more keys, pastes or clicks of the user's for tab id as they arrive,
+// and gives the count. One waits in the queue behind a session's keys, which stop for it.
+func (s *Server) userCame(id string, n int64) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if in := s.inputs[id]; in != nil {
+		in.came += n
+		return in.came
+	}
+	return 0
+}
+
 // press presses keys, or none of them when one couldn't be pressed as things are now.
-func (in *tabInput) press(s *Server, caller string, names []string, keys []uv.Key, agents []string) error {
+// came is userCame from before they were queued.
+func (in *tabInput) press(s *Server, caller string, names []string, keys []uv.Key, agents []string, came int64) error {
 	hardest := keys[0]
 	if i := slices.IndexFunc(keys, func(k uv.Key) bool { return !stops(k) }); i >= 0 {
 		hardest = keys[i]
@@ -173,6 +188,9 @@ func (in *tabInput) press(s *Server, caller string, names []string, keys []uv.Ke
 			}
 		}
 		tm, why := s.pressHeld(caller, in.id, k, agents)
+		if s.userCame(in.id, 0) != came {
+			why = errUserIn
+		}
 		if why == nil {
 			tm.SendKey(k)
 			if tab := s.tabs.Get(in.id); stops(k) && tab != nil && shellAtPrompt(tab.Record, tab.Term) {
@@ -196,7 +214,7 @@ var (
 	errAtPrompt    = errors.New("is at a shell's prompt, where only ctrl+c can be pressed: send a command as text")
 	errToRead      = errors.New("has a command typed for the user to read and enter")
 	errWaitsLine   = errors.New("has a program that waits for a whole line, which can be a password or a yes or no that's the user's to give: only ctrl+c can be pressed")
-	errCantTell    = errors.New("has a program in it, and InOut can't tell what it waits for: only ctrl+c can be pressed")
+	errUnknownWait = errors.New("has a program in it, and InOut can't tell what it waits for: only ctrl+c can be pressed")
 	errShowsAsk    = errors.New("seems to show a question, which is the user's to answer: only ctrl+c can be pressed")
 	errCantLook    = errors.New("has a program in it that InOut can't look into: only ctrl+c can be pressed")
 	errProgramGone = errors.New("has gone, or its program has")
@@ -249,7 +267,7 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 	}
 	switch waits, ok := waitsForLine(tm.ProgramPID()); {
 	case !ok:
-		return nil, errCantTell
+		return nil, errUnknownWait
 	case waits:
 		return nil, errWaitsLine
 	case !tm.Modes().AltScreen && showsAsk(tm.SolidLines()):
@@ -316,9 +334,34 @@ var allPrograms = machine.Processes
 // InOut's asks the user things too. unsure is that there's one it can't tell of, such as
 // another user's.
 func agentUnder(top int, agents []string) (name string, unsure bool) {
-	list, err := allPrograms()
+	list, err := programsUnder(top)
 	if err != nil {
 		return "", true
+	}
+	for _, p := range list {
+		args := processArgs(p.PID)
+		if name := agentNamed(p.FullName(), args, agents); name != "" {
+			return name, false
+		}
+		if len(args) == 0 && proc.Alive(p.PID) {
+			unsure = true
+		}
+	}
+	return "", unsure
+}
+
+// onlyShell is whether nothing but its shell runs in tab, so there's nothing of the
+// user's for fg to bring back.
+func onlyShell(tab *Tab) bool {
+	list, err := programsUnder(tab.Term.ProgramPID())
+	return err == nil && len(list) <= 1
+}
+
+// programsUnder is program top, those it has started and those that share its terminal.
+func programsUnder(top int) (in []machine.Process, err error) {
+	list, err := allPrograms()
+	if err != nil {
+		return nil, err
 	}
 	parent, session := parents(list), proc.Session(top)
 	under := func(pid int) bool {
@@ -333,18 +376,11 @@ func agentUnder(top int, agents []string) (name string, unsure bool) {
 		return false
 	}
 	for _, p := range list {
-		if !under(p.PID) && (session == 0 || proc.Session(p.PID) != session) {
-			continue
-		}
-		args := processArgs(p.PID)
-		if name := agentNamed(p.FullName(), args, agents); name != "" {
-			return name, false
-		}
-		if len(args) == 0 && proc.Alive(p.PID) {
-			unsure = true
+		if under(p.PID) || session != 0 && proc.Session(p.PID) == session {
+			in = append(in, p)
 		}
 	}
-	return "", unsure
+	return in, nil
 }
 
 // agentNamed is what the program with that name and arguments is called, when it's one
@@ -353,12 +389,12 @@ func agentNamed(name string, args, agents []string) string {
 	ran := []string{name}
 	if len(args) > 0 {
 		ran = append(ran, args[0])
-		if by := called(args[0]); slices.Contains(runners, by) || strings.HasPrefix(by, "python") {
+		if by := programCalled(args[0]); slices.Contains(runners, by) || strings.HasPrefix(by, "python") {
 			ran = append(ran, args[1:]...) // "node --require x /usr/bin/codex"
 		}
 	}
 	for _, path := range ran {
-		is := called(path)
+		is := programCalled(path)
 		switch {
 		case slices.Contains(agents, is), slices.Contains(outOfSight, is):
 			return is
@@ -375,8 +411,8 @@ func agentNamed(name string, args, agents []string) string {
 	return ""
 }
 
-// called is the name of the program at path, as people say it.
-func called(path string) string {
+// programCalled is the name of the program at path, as people say it.
+func programCalled(path string) string {
 	name := strings.ToLower(filepath.Base(strings.TrimPrefix(path, "-")))
 	for _, end := range []string{".js", ".mjs", ".cjs", ".py", ".exe"} {
 		name = strings.TrimSuffix(name, end)
@@ -402,9 +438,10 @@ func knownAgents() (programs []string) {
 }
 
 // pasteTakesKeys is why text with a key in it can't be typed into tab: its program
-// takes what's typed there as a paste, so Escape or ctrl+c would only be more text.
+// takes what's typed there as a paste, so Escape or ctrl+c would only be more text. A
+// shell at its prompt is left as it was, as no key but ctrl+c could be pressed instead.
 func pasteTakesKeys(tab *Tab, text string) error {
-	if tab == nil || tab.Term == nil || runsClaude(tab) || otherAgent(tab) || !tab.Term.Modes().BracketedPaste ||
+	if tab == nil || tab.Term == nil || runsClaude(tab) || otherAgent(tab) || shellInFront(tab) || !tab.Term.Modes().BracketedPaste ||
 		!strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && r != '\r' && r != '\t' && unicode.IsControl(r) }) {
 		return nil
 	}

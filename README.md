@@ -1304,7 +1304,7 @@ Which tabs a session may touch:
 
 - `read_tab` reads any tab in the same project or the same repo.
 - `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included. `update_tab` works on its own tab too.
-- `send_to_tab` can also press keys, such as Escape in vim, but only in a shell tab that same session opened, main agents included. It presses none when an agent, InOut, tmux, ssh or Docker runs in the tab, or once you've pressed a key there yourself, until the shell is back at its prompt. At a prompt, a password or a question it only presses Ctrl+C.
+- `send_to_tab` can also press keys, such as Escape in vim, but only in a shell tab that same session opened, main agents included. It presses none when an agent, InOut, tmux, ssh or Docker runs in the tab, or once you've pressed a key, pasted or clicked there yourself, until the session runs something else at the shell's prompt. At a prompt, a password or a question it only presses Ctrl+C. This is about keys: text and the Enter after it aren't held back this way.
 - `sessions_find`, `session_open` and `notifications_list` go by the same sessions `read_tab` can read. They give short extracts with passwords and tokens taken out, never a whole record.
 - The harness and main agents aren't held to any of these: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs).
 

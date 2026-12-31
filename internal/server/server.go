@@ -745,6 +745,7 @@ type tabInput struct {
 	id   string
 	ops  chan func(*tabInput)
 	stop chan struct{} // closed when the tab goes
+	came int64         // userCame, under Server.mu
 
 	// Only the goroutine touches these.
 	term       *term.Term // the Term the size is for

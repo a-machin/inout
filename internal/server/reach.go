@@ -132,7 +132,7 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		if err := pasteTakesKeys(tab, text); err != nil { // its program may have turned that on since
 			return fmt.Errorf("%s %w", s.calledTab(id), err)
 		}
-		if (enter || runsALine(text)) && openedBy(from, tab.Record) && !(tab.Record.Draft && !tab.Record.DraftLeft) && shellAtPrompt(tab.Record, tab.Term) {
+		if (enter || runsALine(text)) && openedBy(from, tab.Record) && !(tab.Record.Draft && !tab.Record.DraftLeft) && tab.Record.UserIn && shellAtPrompt(tab.Record, tab.Term) && onlyShell(tab) {
 			s.tabs.userIn(id, false) // what runs next is the session's own
 		}
 		return nil

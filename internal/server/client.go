@@ -1230,6 +1230,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		}
 		return ""
 	}
+	if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste || m.Mouse != nil && m.Mouse.Kind == protocol.MousePress {
+		c.srv.userCame(id, 1)
+	}
 	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
 		if !in.untilStarted(c.srv, typed) {
