@@ -1,0 +1,195 @@
+{
+  "type": "object",
+  "properties": {
+    "group": {
+      "type": "string",
+      "description": "Always give one: the piece of work, such as \"Search review\", in the same words each time."
+    },
+    "kind": {
+      "type": "string",
+      "description": "choice: pick between your options, including the simplest, and doing nothing where that's real. go-ahead: yes or no to an action; 2 options, going ahead first. assumption: something you're carrying on with; 2 options, carrying on first. finding: one problem from a review; options are what you could do about it, not agree or disagree, and \"Not sure, explain more\" is added for you. question: only the person knows; no options, and the person types the answer in the pane's answer box. edit: you've drafted text the person should correct; put it in draft. order: the person ranks 2 to 9 items; put them in items, your order first.",
+      "enum": [
+        "choice",
+        "go-ahead",
+        "assumption",
+        "finding",
+        "question",
+        "edit",
+        "order"
+      ]
+    },
+    "draft": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "impact": {
+      "type": "string",
+      "description": "What it would take to undo, honestly, as it's checked. easy-to-undo: can be changed later without anyone noticing. changes-outcome: changes what gets built or how it behaves. hard-to-undo: deleting things, spending, a migration on real data. leaves-machine: a push, a PR, a deploy, a message to people or a ticket update.",
+      "enum": [
+        "easy-to-undo",
+        "changes-outcome",
+        "hard-to-undo",
+        "leaves-machine"
+      ]
+    },
+    "section": {
+      "type": "string",
+      "description": "needs-you is the default. claudes-call: you would decide it yourself; it waits for the person until a check passes its impact. already-decided: an earlier answer or the code settles it. For these two, recommendation.reason says what you decided or what settles it. In a large review, only what needs the person goes in needs-you.",
+      "enum": [
+        "needs-you",
+        "claudes-call",
+        "already-decided"
+      ]
+    },
+    "isTask": {
+      "type": "boolean",
+      "description": "True for something only the person can do, such as signing in. kind is go-ahead, with no options or recommendation; the scenario gives the steps."
+    },
+    "title": {
+      "type": "string",
+      "description": "One question in plain words, such as \"Where the config file lives\": no ticket, PR or decision number, function or class names, or shorthand. A finding's starts with the area it is about: \"Image uploads: one user can use another's quota\"."
+    },
+    "short": {
+      "type": "string",
+      "description": "The title in at most 28 characters."
+    },
+    "problem": {
+      "type": "string",
+      "description": "What it is about, in one line of at most 140 characters."
+    },
+    "scenario": {
+      "type": "string",
+      "description": "One concrete walk-through of what someone sees or does today: \"run from a subfolder, it takes eight seconds walking up to the root\"."
+    },
+    "checked": {
+      "type": "string",
+      "description": "What you read or ran before asking, and what it showed."
+    },
+    "ifNothing": {
+      "type": "string",
+      "description": "Required but for a task: what breaks or stays broken if nobody acts, in the person's terms, such as \"anyone with a space in their home folder can't install plugins\"."
+    },
+    "forWhom": {
+      "type": "string",
+      "description": "Who it's really for, such as a colleague who gets a PR comment."
+    },
+    "followsUp": {
+      "type": "string",
+      "description": "The earlier decision this moves on from, such as \"d12\"."
+    },
+    "options": {
+      "type": "array",
+      "description": "Numbered from 1. Required but for a question, edit, order or task. Give every option pros and cons, and each one you don't recommend notChosen, in short phrases.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string",
+            "description": "What you will do next if it's picked, and the command where you'd run one."
+          },
+          "pros": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notChosen": {
+            "type": "string",
+            "description": "Why you don't recommend it."
+          },
+          "run": {
+            "type": "string",
+            "description": "On hard-to-undo and leaves-machine options: the command or action, on one line."
+          }
+        },
+        "required": [
+          "label",
+          "changes"
+        ]
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "description": "The option you'd pick, even when it's close. Required with options.",
+      "properties": {
+        "option": {
+          "type": "number",
+          "description": "Its number."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "option",
+        "reason"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "path"
+        ]
+      }
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Decisions to answer first."
+    },
+    "blocks": {
+      "type": "string",
+      "description": "What can't go on until this is answered."
+    },
+    "waiting": {
+      "type": "string",
+      "description": "blocked (say what in blocks), or carrying-on with your recommendation meanwhile.",
+      "enum": [
+        "blocked",
+        "carrying-on"
+      ]
+    },
+    "askStep": {
+      "type": "number",
+      "description": "On a go-ahead: the higher step it asks for, 2 to 4."
+    },
+    "supersedes": {
+      "type": "string",
+      "description": "The decision of this session that this replaces."
+    }
+  },
+  "required": [
+    "kind",
+    "title",
+    "scenario",
+    "impact",
+    "checked"
+  ]
+}

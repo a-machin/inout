@@ -107,8 +107,8 @@ func TestSidesFor(t *testing.T) {
 func TestPaneNames(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	for id, want := range map[string]string{
-		"h": "Main harness", "loose": "scratch shell · Top level", "sdf": "Forum · AB-616",
-		"sdm": "Project harness · Session policy", "ab1b": "Expired sign-in prompt 1B · AB-616",
+		"h": "Main harness", "loose": "scratch shell · Top level", "sdf": "Forum · AB-642",
+		"sdm": "Project harness · Picnic weekend", "ab1b": "Expired sign-in prompt 1B · AB-642",
 	} {
 		tab, _ := h.m.tabInfo(id)
 		if got := h.m.paneName(tab); got != want {
@@ -172,7 +172,7 @@ func TestSplitListHasEveryOtherOpenTab(t *testing.T) {
 		t.Fatalf("something but tabs is listed:\n%s", h.plain())
 	}
 	rows := rowsOf(h)
-	if !strings.Contains(rows[1], "Pick a tab to put beside 1C Session policy prompt") || indexOfRow(rows, "MAIN AGENTS AND PAGES") < 0 {
+	if !strings.Contains(rows[1], "Pick a tab to put beside 1C Picnic weekend prompt") || indexOfRow(rows, "MAIN AGENTS AND PAGES") < 0 {
 		t.Fatalf("the list:\n%s", h.plain())
 	}
 	// This project's own come first, its main agent before its pages.
@@ -197,7 +197,7 @@ func TestSplitListTakesOut(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
 	h.m.openSplitPicker()
-	if got := h.listed(palTakeOut); !slices.Equal(got, []string{"ab1b", "ab1c"}) { // the one Ash is in last
+	if got := h.listed(palTakeOut); !slices.Equal(got, []string{"ab1b", "ab1c"}) { // the one the user is in last
 		t.Fatalf("to take out: %v", got)
 	}
 	if rows := rowsOf(h); !strings.Contains(rows[3], "IN THIS SPLIT") || !strings.Contains(rows[4], "Take out Expired sign-in prompt 1B") {
@@ -573,7 +573,7 @@ func TestSplitListRecentLeavesOutThePanes(t *testing.T) {
 }
 
 // Typing is to add a tab: a pane's own row is highlighted only when nothing
-// else matches by name, or Ash types that it's to be taken out.
+// else matches by name, or the user types that it's to be taken out.
 func TestTypingInASplitPicksATabToAdd(t *testing.T) {
 	for _, c := range []struct{ with, typed, want string }{
 		{"ab1b", "t", "dr5k"}, // Text box, not Take out

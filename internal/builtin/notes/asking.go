@@ -309,7 +309,7 @@ func (p *plugin) promptTabs(tabs []tab) []asks.Tab {
 		pt := asks.Tab{ID: t.ID, Number: t.Number, Ask: ask, Name: t.Name, Cwd: t.Cwd}
 		if t.Kind == "claude" {
 			if t.Project != "" && t.Note != "" {
-				if r, ok := notesfile.ReadRecord(filepath.Join(notesDir(t.Project), t.Note+".md")); ok {
+				if r, ok := notesfile.ReadRecord(filepath.Join(p.notesDir(t.Project), t.Note+".md")); ok {
 					if r.Ask {
 						pt.Title = r.Card.Title
 					} else {
@@ -463,7 +463,7 @@ func (p *plugin) putAnswersBack(tabs []tab) {
 		if _, ok := p.askOf(t.ID); !ok || t.Project == "" || t.Note == "" {
 			continue
 		}
-		if r, ok := notesfile.ReadRecord(filepath.Join(notesDir(t.Project), t.Note+".md")); ok && r.Ask && r.Card.Answer != "" {
+		if r, ok := notesfile.ReadRecord(filepath.Join(p.notesDir(t.Project), t.Note+".md")); ok && r.Ask && r.Card.Answer != "" {
 			p.showAnswer(t.ID, r.Card.Answer)
 		}
 	}

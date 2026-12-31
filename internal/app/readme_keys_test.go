@@ -13,7 +13,7 @@ import (
 )
 
 // readmeKeyTables is the keys in the first column of the tables of the
-// README's Keys section, by the "### " heading each is under, or for the
+// guide's Keys section, by the "### " heading each is under, or for the
 // prefix menu's groups "Prefix: " and the "#### " one. A cell's `1`-`9`
 // stands for the nine digits.
 func readmeKeyTables(t *testing.T) map[string][]string {
@@ -21,7 +21,7 @@ func readmeKeyTables(t *testing.T) map[string][]string {
 	code := regexp.MustCompile("`([^`]+)`")
 	var section, group string
 	out := map[string][]string{}
-	for _, line := range strings.Split(inout.Readme, "\n") {
+	for _, line := range strings.Split(inout.Guide, "\n") {
 		if name, ok := strings.CutPrefix(line, "## "); ok {
 			section, group = name, ""
 			continue
@@ -56,11 +56,11 @@ func readmeKeyTables(t *testing.T) map[string][]string {
 	return out
 }
 
-// TestReadmeKeysMatchKeymap holds the README's Keys section to the keys the
+// TestReadmeKeysMatchKeymap holds the guide's Keys section to the keys the
 // app has by default: every direct key and every key in a list block has a
 // row outside the Prefix tables, and every key after the prefix has one in
 // them (the prefix itself is in the text over them). A key is a whole token of its own, so `ctrl+shift+n` doesn't stand
-// for `ctrl+shift+n/p` or `n` for `next`. The README calls super cmd.
+// for `ctrl+shift+n/p` or `n` for `next`. The guide calls super cmd.
 func TestReadmeKeysMatchKeymap(t *testing.T) {
 	km := keys.Resolve(testSettings(t))
 	tables := readmeKeyTables(t)
@@ -73,10 +73,10 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 		}
 	}
 	if len(prefixed) == 0 || len(other) == 0 {
-		t.Fatalf("the README's Keys section has no ### groups of tables (found %d groups)", len(tables))
+		t.Fatalf("the guide's Keys section has no ### groups of tables (found %d groups)", len(tables))
 	}
-	if !strings.Contains(inout.Readme, "`"+km.Prefix()+"` again sends the prefix itself to the tab") {
-		t.Errorf("the README doesn't say what %s twice does", km.Prefix())
+	if !strings.Contains(inout.Guide, "`"+km.Prefix()+"` again sends the prefix itself to the tab") {
+		t.Errorf("the guide doesn't say what %s twice does", km.Prefix())
 	}
 	prefixed = append(prefixed, km.Prefix())
 	var list []string
@@ -97,13 +97,13 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 	} {
 		for _, k := range c.want {
 			if !slices.ContainsFunc(c.in, func(in string) bool { return keys.CanonKey(in) == k }) {
-				t.Errorf("the README's Keys section has no row for the %s key %q", c.kind, k)
+				t.Errorf("the guide's Keys section has no row for the %s key %q", c.kind, k)
 			}
 		}
 	}
 }
 
-// The README's tables of keys after the prefix are the prefix menu's groups,
+// The guide's tables of keys after the prefix are the prefix menu's groups,
 // in its order, each with the menu's keys in its order, the built-in plugins'
 // included. Its Plugins table has the decisions plugin's, which isn't built in.
 func TestReadmePrefixTablesMatchTheMenu(t *testing.T) {
@@ -115,21 +115,21 @@ func TestReadmePrefixTablesMatchTheMenu(t *testing.T) {
 			want = append(want, it.Keys...)
 		}
 		if got := tables["Prefix: "+string(g.Title)]; !slices.Equal(got, want) {
-			t.Errorf("%s:\n the README has %q\n the menu has   %q", g.Title, got, want)
+			t.Errorf("%s:\n the guide has %q\n the menu has   %q", g.Title, got, want)
 		}
-		i := strings.Index(inout.Readme[at:], "\n#### "+string(g.Title)+"\n")
+		i := strings.Index(inout.Guide[at:], "\n#### "+string(g.Title)+"\n")
 		if i < 0 {
-			t.Fatalf("the README has no %s table after the group before it in the menu", g.Title)
+			t.Fatalf("the guide has no %s table after the group before it in the menu", g.Title)
 		}
 		at += i
 	}
 }
 
-// What the README has people give iTerm2 to send for each cmd key, after the
-// ESC it sends first, is that key and does what the README says.
+// What the guide has people give iTerm2 to send for each cmd key, after the
+// ESC it sends first, is that key and does what the guide says.
 func TestReadmeITerm2SequencesAreTheirKeys(t *testing.T) {
 	km := keys.Resolve(testSettings(t))
-	rows := regexp.MustCompile("(?m)^\\| `(cmd\\+[^`]+)` \\| `(\\[[0-9;]+u)` \\|").FindAllStringSubmatch(inout.Readme, -1)
+	rows := regexp.MustCompile("(?m)^\\| `(cmd\\+[^`]+)` \\| `(\\[[0-9;]+u)` \\|").FindAllStringSubmatch(inout.Guide, -1)
 	got := map[keys.Action]bool{}
 	for _, row := range rows {
 		raw := "\x1b" + row[2]
@@ -145,14 +145,14 @@ func TestReadmeITerm2SequencesAreTheirKeys(t *testing.T) {
 	}
 	for _, a := range []keys.Action{keys.Palette, keys.NextPlace, keys.PrevPlace} {
 		if !got[a] {
-			t.Errorf("the README has no iTerm2 text for %s", a)
+			t.Errorf("the guide has no iTerm2 text for %s", a)
 		}
 	}
 }
 
-// The palette's cmd+k is never on its own in the README's text.
+// The palette's cmd+k is never on its own in the guide's text.
 func TestReadmeShowsCmdKBesideCtrlAltP(t *testing.T) {
-	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`)") {
-		t.Error("the README's section on the palette doesn't have both its direct keys")
+	if !strings.Contains(inout.Guide, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`)") {
+		t.Error("the guide's section on the palette doesn't have both its direct keys")
 	}
 }

@@ -137,8 +137,8 @@ type Session struct {
 	uses  []toolUse // the last tools about to run, oldest first, which aren't saved
 }
 
-// Shows is the state s is in as the user sees it, and what it asks him: one
-// that asked something in chat needs him, whatever Claude has gone on to by
+// Shows is the state s is in as the user sees it, and what it asks them: one
+// that asked something in chat needs them, whatever Claude has gone on to by
 // itself, and one that may have is working until that's known.
 func (s Session) Shows() (state State, asks string) {
 	if asked := s.InChat(); asked != "" {

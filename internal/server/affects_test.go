@@ -190,9 +190,10 @@ func TestAnIDReachesOneSession(t *testing.T) {
 // Each name whoThereIs offers reaches the session it's offered for.
 func TestEveryNameOfferedWorks(t *testing.T) {
 	rs := recordsFor(store.TabRecord{ID: "t0", Title: "Me"}, store.TabRecord{ID: "t1", Title: "Docs", Name: "Icing"},
-		store.TabRecord{ID: "t2", Name: "Docs"}, store.TabRecord{ID: "t3", Title: "t1"}, store.TabRecord{ID: "t4", Key: "1B1"}, store.TabRecord{ID: "t5", Key: "all"})
+		store.TabRecord{ID: "t2", Name: "Docs"}, store.TabRecord{ID: "t3", Title: "t1"}, store.TabRecord{ID: "t4", Key: "1B1"}, store.TabRecord{ID: "t5", Key: "all"},
+		store.TabRecord{ID: "t6", Title: "Oven\u200b"})
 	who := whoThereIs(rs, "t0")
-	for _, want := range []string{`"Docs", `, `"t2" (Docs)`, `"t3" (t1)`, `"1B1"`, `"t5" (all)`} {
+	for _, want := range []string{`"Docs", `, `"t2" (Docs)`, `"t3" (t1)`, `"1B1"`, `"t5" (all)`, `"t6" (Oven)`} {
 		if !strings.Contains(who, want) {
 			t.Errorf("%s isn't in %s", want, who)
 		}

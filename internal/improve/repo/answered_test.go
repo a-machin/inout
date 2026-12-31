@@ -223,7 +223,7 @@ func TestARejectedWholeFileIsntTakenWhenItChanges(t *testing.T) {
 			if c.base == "" && !os.IsNotExist(err) || string(data) != c.base {
 				t.Errorf("file %q %v", data, err)
 			}
-			// By its number it's still Ash's to take.
+			// By its number it's still the user's to take.
 			if a = r.apply(Choice{Accept: []Pick{{p, 1}}}); len(a.Accepted) != 1 {
 				t.Errorf("by number: %+v", a)
 			}

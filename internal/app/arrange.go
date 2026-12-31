@@ -1,6 +1,6 @@
 package app
 
-// This file is arranging a split: prefix Z, then keys that resize the pane Ash
+// This file is arranging a split: prefix Z, then keys that resize the pane the user
 // is in, swap it with another, fill the session panel with it or take it out.
 
 import (
@@ -48,7 +48,7 @@ func (m *Model) startArranging() {
 	}
 }
 
-// arrangeKey is a key while Ash arranges a split. They all stop here, and only
+// arrangeKey is a key while the user arranges a split. They all stop here, and only
 // esc and enter end it, even once there's no split: an esc or a held key meant
 // for this would otherwise go to the Claude that's left.
 func (m *Model) arrangeKey(k string) {
@@ -80,7 +80,7 @@ func (m *Model) arrangeKey(k string) {
 	case k == "z" && (shown || m.filled[m.focused]):
 		m.fillPanel()
 	case !shown:
-		// Ash couldn't see what the rest did.
+		// The user couldn't see what the rest did.
 	case arranges && does.swap:
 		to := m.paneTowards(dir(does.side))
 		if to == "" {
@@ -121,12 +121,12 @@ func (m *Model) rearrange(split layout.Panes) {
 }
 
 // fills is whether tab, a pane, has the session panel to itself when it's the
-// one with the keys: Ash filled it, and hasn't gone to another of its split.
+// one with the keys: the user filled it, and hasn't gone to another of its split.
 func (m *Model) fills(tab string) bool {
 	return m.filled[tab] && (tab == m.focused || !m.splits[m.splitWith(tab)].Has(m.focused))
 }
 
-// followFilled forgets a pane that filled the panel once Ash has gone to
+// followFilled forgets a pane that filled the panel once the user has gone to
 // another of its split, so that coming back to it shows them all, or once it's
 // in none.
 func (m *Model) followFilled() {
@@ -165,7 +165,7 @@ func (m *Model) arrangeHints() []Hint {
 	return append(out, Hint{Key: "esc", Label: "done", Press: "esc"})
 }
 
-// arrangeSays is the bottom bar's text while Ash arranges.
+// arrangeSays is the bottom bar's text while the user arranges.
 func (m *Model) arrangeSays() string {
 	_, shown := m.shownSplit()
 	switch {

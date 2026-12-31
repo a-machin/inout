@@ -182,7 +182,7 @@ func slowGit(t *testing.T, h *harness) (repo string) {
 	return repo
 }
 
-// loadEdits runs the first of the page's two reads, the transcripts, and
+// loadEdits runs the first of the page's two reads, the transcripts, to its end, and
 // gives the one that asks git.
 func loadEdits(t *testing.T, h *harness) (git tea.Cmd) {
 	t.Helper()
@@ -190,7 +190,7 @@ func loadEdits(t *testing.T, h *harness) (git tea.Cmd) {
 	f := &changesFloat{project: h.m.viewed()}
 	h.m.OpenFloat(f)
 	edits, git := f.reads(h.m)
-	h.update(edits())
+	loadActivity(h, edits)
 	return git
 }
 

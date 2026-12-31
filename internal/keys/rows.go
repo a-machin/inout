@@ -108,6 +108,11 @@ type words struct{ about, find string }
 // commandWords are the words for the commands of the plugins InOut comes with.
 // Another plugin's can only be said to be its own.
 var commandWords = map[string]words{
+	"decisions.overlay": {"Lists every decision that waits for you, from all your sessions, in the global float.", "questions answer all waiting"},
+	"decisions.session": {"Goes to the open session's decisions, in the strip under it, and back.", "questions answer this session strip"},
+	"decisions.pane":    {"Opens the open session's decisions in a panel over the terminal.", "questions answer panel"},
+	"decisions.every":   {"Opens the decisions panel with every session's decisions in it.", "questions answer panel all sessions"},
+	"decisions.blocked": {"Goes to a decision that a session can't carry on without.", "questions stuck waiting blocked"},
 	"improvements.show": {"Shows what the weekly suggestions would change in the files that tell Claude how to work, to accept or reject.", "suggested weekly review improvements"},
 	"links.show":        {"Lists the links in this session, to open or pin one.", "urls web"},
 	"notes.picker":      {"Lists every note in this project, to open one.", "notes picker find search"},
@@ -135,7 +140,7 @@ var actionWords = map[Action]words{
 	FocusProject:  {"Turns focus mode on: other projects' sessions, counts and notifications are hidden until you leave it. Their sessions carry on working.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Turns focus mode off, so every project shows again, and lists the sessions in other projects that asked for you meanwhile.", "quiet unmute focus off"},
 	StopMoments:   {"The line that says it's a good moment to get up doesn't come again until tomorrow. To turn it off for good, use Settings.", "break rest reminder quiet moment pause off"},
-	GroupByStage:  {"Lists each project's sessions under how far their work has got: planning, building, testing, passed, in main. Again lists them by parent.", "progress bays kanban columns sort order status"},
+	GroupByStage:  {"Lists each project's sessions under how far their work has got: planning, building, testing, passed, in a batch, in main. Again lists them by parent.", "progress bays kanban columns sort order status"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed or its usage limit was reached.", "login resume restart continue"},
 	CarryOnAt:     {"Asks for a time, or offers when your Claude usage resets, and starts this project's stopped sessions again then. From the top level it's every project's.", "later schedule timer resume continue start usage limit"},
 	UsageBudget:   {"Asks for a percentage, and stops this project's sessions once that much of your weekly Claude usage is gone. It counts your whole account's usage, not only this project's.", "limit cap percent weekly tokens cost spend money stop"},

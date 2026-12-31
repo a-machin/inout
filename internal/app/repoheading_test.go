@@ -227,7 +227,7 @@ func TestRepoHeadingAlone(t *testing.T) {
 		t.Errorf("it has an arrow: %q", got)
 	}
 	pressRow(h, 1, i)
-	if h.m.viewed() != "in" || h.m.FocusedBlock() != BlockList {
+	if h.m.viewed() != "in" || h.m.FocusedBlock() != BlockTerminal {
 		t.Error("a click where the arrow would be doesn't open it")
 	}
 }

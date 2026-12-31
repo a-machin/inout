@@ -109,7 +109,8 @@ const (
 	TypeLooseEnds = "loose-ends"
 	// TypeTour asks for the tour of tab Tab's change: Message{ID, Tab}. The
 	// answer is another, with Tour. With TourAsk in Name it asks the tab's
-	// session to write one, and an info says why when it can't.
+	// session to write one, and an info says why when it can't. With TourCan
+	// the answer has in Text why it can't be asked now, "" when it can.
 	TypeTour = "tour"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
@@ -351,13 +352,13 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
-	// TypeAway, to a window, says Ash has been away: Away has from when to
+	// TypeAway, to a window, says the user has been away: Away has from when to
 	// when, with Read false. It comes after a window's hello, and to every
 	// window at the first key or click after the break. Once a window has
 	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened, and
 	// the answer, to that window only, has the same type, with Read true. With no
-	// fields Ash is opening the page. With Away it's about Away's time, for a
-	// page that opened or is read again by itself, which isn't Ash being back.
+	// fields the user is opening the page. With Away it's about Away's time, for a
+	// page that opened or is read again by itself, which isn't the user being back.
 	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open. Its repo has one between its projects, and any
@@ -537,7 +538,7 @@ type Theme struct {
 }
 
 // TypeSplits is every split there is (Splits), which the windows share. A
-// window sends it each time Ash changes one, only to a server whose welcome has
+// window sends it each time the user changes one, only to a server whose welcome has
 // TakesSplits, with Asked counting its changes on this connection. The server
 // keeps them and sends them to every window, before its first tab list too,
 // with Asked the last of that window's changes it had taken: one from before
@@ -555,6 +556,10 @@ const (
 	ActUndoBack = "back"
 	ActUndoEsc  = "esc"
 )
+
+// ActMayGo is the Act that does nothing: it asks whether the window may be taken
+// to another tab now, or its user is in the middle of something.
+const ActMayGo = "may-go"
 
 // Act is an action a window is asked for, or the window's answer.
 type Act struct {
@@ -576,6 +581,15 @@ type Act struct {
 	Undo string `json:"undo,omitempty"`
 	Why  string `json:"why,omitempty"`
 	Busy bool   `json:"busy,omitempty"`
+
+	// Unsent, to the window, is that the tab with its keys has something half
+	// typed or a question up, which only matters while a program has the keys.
+	// In an answer that's Busy it's why.
+	Unsent bool `json:"unsent,omitempty"`
+
+	// From is the tab that asks to go somewhere: a float it's in itself is no
+	// reason to wait.
+	From string `json:"from,omitempty"`
 }
 
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
@@ -865,7 +879,7 @@ type Message struct {
 	// first, at most 2000.
 	ForumAll []ProjectPost `json:"forumAll,omitempty"`
 
-	// away: what happened while Ash was away.
+	// away: what happened while the user was away.
 	Away *Away `json:"away,omitempty"`
 
 	// notifications, notified: history entries, newest first.
@@ -1000,6 +1014,9 @@ type Closing struct {
 
 // TourAsk is a TypeTour that asks for a new one.
 const TourAsk = "ask"
+
+// TourCan is a TypeTour that finds out whether one can be asked for.
+const TourCan = "can"
 
 // Tour is that a session has a tour of its change: when it was written (unix
 // seconds) and its stops, and whether one is being written now.
@@ -1505,7 +1522,8 @@ type ProjectInfo struct {
 	// none: its main agent is the repo's.
 	Home string `json:"home,omitempty"`
 	// Working, NeedsYou and Done count the project's tabs by what their
-	// Claude is doing; Flagged counts the tabs that flagged A.
+	// Claude is doing; Flagged counts the tabs that flagged A and aren't in
+	// NeedsYou.
 	Working  int `json:"working,omitempty"`
 	NeedsYou int `json:"needsYou,omitempty"`
 	Done     int `json:"done,omitempty"`
@@ -1544,7 +1562,7 @@ type Moment struct {
 	Since int64 `json:"since"`
 }
 
-// Away is a time Ash was away, From to To in unix seconds, and, once Read,
+// Away is a time the user was away, From to To in unix seconds, and, once Read,
 // what happened in it. None is that no such time is on record, or it's long
 // past, so From to To is the last few days.
 type Away struct {
@@ -1598,7 +1616,7 @@ type ProjectPost struct {
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
-// is who wrote it, their key and title ("1C1 Session policy"), and At when
+// is who wrote it, their key and title ("1C1 Picnic weekend"), and At when
 // (unix seconds).
 type ForumPost struct {
 	ID   string `json:"id"`

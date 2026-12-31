@@ -24,7 +24,7 @@ func TestTheMemoryNoticeIsRare(t *testing.T) {
 			}
 		}
 	}
-	run(time.Hour, machine.Warning, 5e6) // as Ash's Mac is most evenings
+	run(time.Hour, machine.Warning, 5e6) // as the user's Mac is most evenings
 	run(20*time.Second, machine.Critical, 0)
 	run(time.Minute, machine.OK, 0)
 	run(50*time.Second, machine.Warning, 80e6)

@@ -52,6 +52,30 @@ func (w *working) take(cuts []span) {
 	w.text, w.was, w.low = out.String(), append(was, w.was[from:]...), ""
 }
 
+// takeOf takes parts of the first text, which are in order and don't overlap. What's
+// gone from them already is in what's taken with the rest.
+func (w *working) takeOf(parts []span) {
+	var cuts []span
+	at := 0
+	for _, p := range parts {
+		from, to := p.from, p.to
+		if w.was != nil { // what was put in is -1, so it's passed over with what's before it
+			for at < len(w.was) && int(w.was[at]) < p.from {
+				at++
+			}
+			from = at
+			for at < len(w.was) && int(w.was[at]) < p.to {
+				at++
+			}
+			to = at
+		}
+		if from < to {
+			cuts = append(cuts, span{from, to, gone(w.text[from:to])})
+		}
+	}
+	w.take(cuts)
+}
+
 // taken is which bytes of the first text, of size bytes, are gone.
 func (w *working) taken(size int) []bool {
 	gone := make([]bool, size)

@@ -14,7 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// These tests are about what Ash types as the server restarts: whatever the
+// These tests are about what the user types as the server restarts: whatever the
 // window managed to send reaches the program, and nothing that won't answer
 // holds the restart up.
 

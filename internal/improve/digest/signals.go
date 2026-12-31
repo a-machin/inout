@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Ash's push back on what Claude just did.
+// The user's push back on what Claude just did.
 var (
 	notPushback = onUse(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|(don'?t|do not) (worry|mind|bother|forget)|(don'?t|do not) [a-z' ]{1,40}\byet|never mind|stop (here|there) for|not sure|why not)\b`)
 	pushback    = onUse(strings.Join([]string{
@@ -50,7 +50,7 @@ var topics = []struct {
 	{"wrong facts", onUse(`wrong|incorrect|not (true|right|correct)|isn'?t (right|correct)|made (that |this |it )?up|invent|hallucinat|where did you get|isn'?t true`)},
 }
 
-// correctionTopic is what a message Ash typed after a reply pushes back on,
+// correctionTopic is what a message the user typed after a reply pushes back on,
 // or "" when it doesn't.
 func correctionTopic(text string) string {
 	if len(text) > maxCorrection {

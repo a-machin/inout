@@ -447,8 +447,8 @@ func (m *Model) paletteResults() []palItem {
 
 // ---- projects and sessions ----
 
-// squash is s in lower case with only its letters and digits, so "AB-616"
-// and "ab616" are the same.
+// squash is s in lower case with only its letters and digits, so "AB-642"
+// and "ab642" are the same.
 func squash(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
@@ -460,7 +460,7 @@ func squash(s string) string {
 }
 
 // matchScore is how well query matches text, or -1. A whole match ignoring
-// case, spaces and dashes ("ab616" in "AB-616") scores like one in the text
+// case, spaces and dashes ("ab642" in "AB-642") scores like one in the text
 // itself, above scattered letters.
 func matchScore(query, text string) int {
 	if query == "" {
@@ -482,7 +482,7 @@ func matchScore(query, text string) int {
 }
 
 // wholeFromWord reports whether text has query whole from the start of one
-// of its words, ignoring case, spaces and dashes: "ab616 for" is in "AB-616
+// of its words, ignoring case, spaces and dashes: "ab642 for" is in "AB-642
 // forum", "sforum" isn't in "plugins forum".
 func wholeFromWord(query, text string) bool {
 	sq := squash(query)
@@ -758,7 +758,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
-// its row too ("ab616 forum"), as the label's 's is in the way of that. The
+// its row too ("ab642 forum"), as the label's 's is in the way of that. The
 // rows have their keys only for the window's project, where they go.
 func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	found := map[string]bool{}
@@ -1190,9 +1190,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	}
 	switch it.kind {
 	case palProject:
-		cmd := m.SelectProject(it.project)
-		m.Focus(BlockList)
-		return cmd
+		return m.intoProject(it.project)
 	case palSession:
 		if !m.isTab(it.tabID) {
 			return nil
@@ -1213,7 +1211,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palNotes:
 		return m.GoToFixed(it.project, "notes")
 	case palChanges:
-		return m.goToChanges(it.project)
+		return m.goToChanges(it.project, "")
 	case palSettings:
 		return m.openProjectSettings(it.project)
 	case palSetting:

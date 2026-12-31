@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Such as \"d12\"."
+    },
+    "repo": {
+      "type": "string",
+      "description": "Another repository's name."
+    },
+    "history": {
+      "type": "boolean",
+      "description": "Also give each earlier version in full."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}

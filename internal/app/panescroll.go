@@ -2,7 +2,7 @@ package app
 
 // This file is scrolling back in the panes of a split. The one with the keys
 // is scrolled as any session is (m.scroll). Each of the others has a place of
-// its own in m.parked, so what one prints, or Ash types in it, moves nothing in
+// its own in m.parked, so what one prints, or the user types in it, moves nothing in
 // the rest.
 
 import (
@@ -85,7 +85,7 @@ func (m *Model) takePlace(tab string) {
 }
 
 // keepPlaces is the end of every Update. When the keys have gone from tab from
-// to another pane, from stays on the lines Ash was reading, place, whether a
+// to another pane, from stays on the lines the user was reading, place, whether a
 // key, a click or the server moved them. A pane that's gone, has another size (its program draws again)
 // or is the open float's tab too goes back to its live screen.
 func (m *Model) keepPlaces(from string, place scrollback) {

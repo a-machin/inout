@@ -99,7 +99,7 @@ func TestSwapKeepsThePlaceInALongPost(t *testing.T) {
 	}
 }
 
-// Nothing Ash has written is lost: it isn't free until that has gone.
+// Nothing the user has written is lost: it isn't free until that has gone.
 func TestNoSwapWhileSomethingIsHalfWritten(t *testing.T) {
 	free := func(m *Model) bool { _, ok := m.carry(); return ok }
 	m, srv := busyView(t, 100, 24)

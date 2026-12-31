@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/builtin/run"
 	"github.com/AaronMachin/inout/internal/linkscan"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // startCommand starts a program and doesn't wait for it, reaping it when
@@ -213,23 +213,13 @@ func (p *plugin) openFile(tab string, e entry) {
 	}
 }
 
-// lineEditors are the editors known to take +<line> before a file to open
-// it at that line. Others (helix, VS Code) would take it as a file name, so
-// they open the file without a line.
-var lineEditors = []string{"vi", "vim", "nvim", "view", "nano", "emacs", "emacsclient", "micro", "kak"}
-
-// takesLine says whether program, by its base name, takes +<line>.
-func takesLine(program string) bool {
-	return slices.Contains(lineEditors, filepath.Base(program))
-}
-
 // execProgram replaces this process with argv. Swapped by tests.
 var execProgram = run.Exec
 
 // fileProgram is `inout builtin links file`, the file space's program: it
 // reads the file its tab is to open from open/<tab>.json and becomes the
 // edit program on it, at its line when the program takes one (see
-// takesLine), in the tab's folder. The edit setting gives the program;
+// settings.AtLine), in the tab's folder. The edit setting gives the program;
 // left empty, $EDITOR, then vi.
 func fileProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 	req, err := readOpenRequest()
@@ -239,10 +229,7 @@ func fileProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 		if dir := os.Getenv("INOUT_SPACE_DIR"); dir != "" {
 			_ = os.Chdir(dir)
 		}
-		argv := run.Editor()
-		if req.Line > 0 && takesLine(argv[0]) {
-			argv = append(argv, "+"+strconv.Itoa(req.Line))
-		}
+		argv := settings.AtLine(run.Editor(), req.Line)
 		err = execProgram(append(argv, req.Path))
 	}
 	if err != nil {

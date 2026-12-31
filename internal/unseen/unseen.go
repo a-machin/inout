@@ -56,6 +56,86 @@ func Hidden(s string) int {
 	return n
 }
 
+// Through is what a check for secrets, take, leaves of s, whatever is hidden in it.
+// It puts gone in place of a secret. One with something hidden in it can look like
+// none, and be whole again once that's taken out. So take goes over s as it's seen
+// too, and when that has a secret it's what's given, without what was hidden.
+func Through(s, gone string, take func(string) string) string {
+	seen := Seen(s)
+	if seen == s {
+		return take(s)
+	}
+	asIs, out := take(s), take(seen)
+	switch {
+	case out == seen:
+		return asIs
+	case asIs == s:
+		return out
+	}
+	was := Seen(asIs)
+	if was == out {
+		return out
+	}
+	// Both found some, and not the same. take only ever joins lines, so with as many as
+	// there were each is where it was, and is settled alone. With fewer there's no
+	// telling which is which, and all go.
+	lines, left, had := strings.Split(out, "\n"), strings.Split(was, "\n"), strings.Split(seen, "\n")
+	known, raw := len(lines) == len(had) && len(left) == len(had), strings.Split(s, "\n")
+	for i, l := range lines {
+		switch {
+		case known && (left[i] == l || left[i] == had[i]): // only what's in l went
+		case known && l == had[i] && noCode(raw[i]): // a code that lost its start shows its words
+			lines[i] = left[i]
+		case strings.TrimSpace(l) != "":
+			lines[i] = strings.Replace(l, strings.TrimSpace(l), gone, 1)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func noCode(s string) bool {
+	out, _ := Codes(s)
+	return out == s
+}
+
+// Seen is Out a line at a time, so a terminal code with no end takes only the rest of
+// its line with it, and a line's end stays as it's written. It has as many lines as s:
+// an unusual line break is a space in it.
+func Seen(s string) string {
+	if allSeen(s) {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		l, back := strings.CutSuffix(l, "\r")
+		if allSeen(l) {
+			continue
+		}
+		if l = strings.ReplaceAll(Out(l), "\n", " "); back {
+			l += "\r"
+		}
+		lines[i] = l
+	}
+	return strings.Join(lines, "\n")
+}
+
+// allSeen is whether s has only characters that are sure to show, for the texts there
+// are most of. When it's false s may still have nothing hidden.
+func allSeen(s string) bool {
+	for _, r := range s {
+		switch {
+		case r == '\n', r == '\t', r >= ' ' && r <= '~':
+		case r >= 0xa1 && r <= 0x24f && r != 0xad: // accents, and signs such as a pound's
+		case r >= 0x2010 && r <= 0x2027: // dashes, quotes and dots
+		case r >= 0x2190 && r <= 0x21ff: // arrows
+		case r >= 0x2500 && r <= 0x27bf: // lines of boxes, ticks and other signs
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // First says what the first thing is that Out would change in s and where, for a
 // refusal: who wrote it can't see it either. It's "" when there's nothing.
 func First(s string) string { return Where(s, Out(s)) }
@@ -82,6 +162,8 @@ func Where(s, said string) string {
 		what = "a return"
 	case r == utf8.RuneError && n == 1:
 		what = "a byte that isn't text"
+	case r == '\u2028', r == '\u2029':
+		what = "an unusual line break, " + what
 	case unicode.IsSpace(r):
 		what = "an unusual space, " + what
 	}

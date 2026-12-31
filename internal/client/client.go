@@ -99,7 +99,7 @@ const (
 	SaysNew      = "Starting the new InOut"
 
 	saysRunning = "Your sessions keep running"
-	saysSlow    = "macOS is slow to start it. InOut is still trying"
+	saysSlow    = "This computer is slow to start it. InOut is still trying"
 )
 
 // Connect connects to the server, starting one if nothing answers. A server

@@ -614,8 +614,9 @@ func (t *Term) SolidLines() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	out := make([]string, t.emu.Height())
+	line := make(uv.Line, t.emu.Width()) // each row's in turn, as its text is copied out
 	for y := range out {
-		line := t.screenLine(y)
+		t.readLine(line, y)
 		for x := range line {
 			if line[x].Style.Attrs&uv.AttrFaint != 0 {
 				line[x] = uv.Cell{Content: " ", Width: 1}
@@ -765,12 +766,18 @@ func (t *Term) plainLines(from, count int) []Plain {
 
 func (t *Term) screenLine(y int) uv.Line {
 	line := make(uv.Line, t.emu.Width())
+	t.readLine(line, y)
+	return line
+}
+
+// readLine puts row y of the screen in line, in place of what's in it.
+func (t *Term) readLine(line uv.Line, y int) {
+	clear(line)
 	for x := range line {
 		if c := t.emu.CellAt(x, y); c != nil {
 			line[x] = *c
 		}
 	}
-	return line
 }
 
 // continues reports whether a row on the screen runs on into the next. uv.Line has no wrap

@@ -51,7 +51,7 @@ func TestASessionsOwnPins(t *testing.T) {
 	}
 	id := got.Pin.ID
 	call("add", map[string]any{"text": "Second"})
-	// Newest first, as Ash's list has them.
+	// Newest first, as the user's list has them.
 	if fail := call("list", nil); fail != "" || len(got.Pins) != 2 || got.Pins[0].First != "Second" || got.Pins[1].ID != id || got.Pins[1].Open != "" {
 		t.Fatalf("%+v %q", got, fail)
 	}
@@ -96,8 +96,8 @@ func TestASessionsOwnPins(t *testing.T) {
 	}
 }
 
-// What Ash deletes himself is not kept to be put back.
-func TestAPinAshDeletesIsGone(t *testing.T) {
+// What the user deletes themselves is not kept to be put back.
+func TestAPinTheUserDeletesIsGone(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
 	var got pinAnswer

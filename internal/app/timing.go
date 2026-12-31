@@ -1,6 +1,6 @@
 package app
 
-// This file times what Ash does in the window, for the log of slow moments:
+// This file times what the user does in the window, for the log of slow moments:
 // from the window taking a key to the terminal taking the drawing that
 // answers it, and what the time went on.
 
@@ -40,7 +40,7 @@ const (
 // goroutine of Bubble Tea's own.
 type timing struct {
 	mu   sync.Mutex
-	felt *felt // what Ash did, until it's on screen
+	felt *felt // what the user did, until it's on screen
 	// writing is that the terminal is still taking what it was given.
 	writing bool
 	// opening times InOut opening, nil once it has. next is what the terminal
@@ -62,7 +62,7 @@ const (
 	showsWindow          // the window itself
 )
 
-// felt is something Ash did, on its way to the screen.
+// felt is something the user did, on its way to the screen.
 type felt struct {
 	what  perflog.What
 	began perflog.Mark
@@ -72,7 +72,7 @@ type felt struct {
 	// have nothing to say.
 	tab     string
 	program bool
-	last    time.Time // when Ash last gave that program something
+	last    time.Time // when the user last gave that program something
 	at      time.Time // when the last part ended
 	drawn   bool
 
@@ -88,7 +88,7 @@ func (f *felt) next(now time.Time) float64 {
 	return millis(d)
 }
 
-// add counts one more thing Ash did, a what.
+// add counts one more thing the user did, a what.
 func (f *felt) add(what perflog.What) {
 	switch what {
 	case perflog.Key:
@@ -114,13 +114,13 @@ func (f *felt) log() {
 	perflog.Felt(what, f.began, f.parts)
 }
 
-// same reports whether what Ash did was drawn and looked no different, so the terminal
+// same reports whether what the user did was drawn and looked no different, so the terminal
 // was given nothing.
 func (t *timing) same(now time.Time) bool {
 	return t.felt.drawn && !t.writing && now.Sub(t.felt.at) > nothingNew
 }
 
-// inputOf is what msg is, if it's something Ash did that is answered.
+// inputOf is what msg is, if it's something the user did that is answered.
 func inputOf(msg tea.Msg) (perflog.What, bool) {
 	switch msg.(type) {
 	case tea.KeyPressMsg:
@@ -237,7 +237,7 @@ func stillThere(tab string, had, now []protocol.ShownTab) bool {
 	return i >= 0 && j >= 0 && had[i].Cols == now[j].Cols && had[i].Rows == now[j].Rows
 }
 
-// leave gives up on what was being timed, as Ash has gone on to something
+// leave gives up on what was being timed, as the user has gone on to something
 // else. If InOut hadn't answered it for long enough to be slow, that counts.
 func (t *timing) leave() {
 	f, now := t.felt, perflog.Now()

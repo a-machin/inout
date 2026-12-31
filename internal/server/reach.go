@@ -44,20 +44,38 @@ var (
 // be a command or have a path in it. A shell and what runs in it take keys too.
 func sentHides(tab *Tab, text string) error {
 	first := unseen.First(text)
-	if tab != nil && !runsClaude(tab) && !otherAgent(tab) {
+	shell := tab != nil && !runsClaude(tab) && !otherAgent(tab)
+	if shell {
 		first = unseen.First(noKeys(text))
 		if bare := wordsInCode.ReplaceAllString(text, ""); bare != text {
 			first = unseen.Where(text, bare)
 		}
 	}
+	do := "send it without them"
 	switch {
 	case first == "":
 		return nil
 	case strings.HasPrefix(first, "a return"):
 		first += " (enter presses Enter once it's typed)"
+	case strings.HasPrefix(first, unusualSpace):
+		do = plainSpaces
+	case strings.HasPrefix(first, unusualBreak):
+		do = plainBreaks
+	case shell && strings.HasPrefix(first, "a terminal code"):
+		do = "to press Escape, send that by itself and then the rest, or else send it without the code"
 	}
-	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: send it without them", first)
+	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: %s", first, do)
 }
+
+// unusualSpace is how unseen.First starts for one, and plainSpaces what to do about it:
+// taking it out would join two words.
+const (
+	unusualSpace = "an unusual space"
+	plainSpaces  = "use plain spaces all through it"
+
+	unusualBreak = "an unusual line break"
+	plainBreaks  = "use plain line breaks all through it"
+)
 
 // wordsInCode is the start of a terminal code that can have words in it, such as a
 // title, with something in it. The start alone is a key held with alt.
@@ -81,7 +99,16 @@ func noKeys(text string) string {
 func argvHides(argv []string) error {
 	for i, a := range argv {
 		if first := unseen.First(a); first != "" {
-			return fmt.Errorf("the command has characters in it that don't show, which the user couldn't see. The first is %s, in part %d of it: take them out", first, i+1)
+			do := "take them out"
+			switch {
+			case strings.HasPrefix(first, unusualSpace):
+				do = plainSpaces
+			case strings.HasPrefix(first, unusualBreak):
+				do = plainBreaks
+			case strings.HasPrefix(first, "a terminal code"):
+				do = `take it out, or for a colour write the escape out, as in printf '\033[32m'`
+			}
+			return fmt.Errorf("the command has characters in it that don't show, which the user couldn't see. The first is %s, in part %d of it: %s", first, i+1, do)
 		}
 	}
 	return nil

@@ -312,7 +312,7 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 	}
 	for _, pr := range page.Projects {
 		// One is still on its way, and two are held aside: one that was
-		// working, which it may not be now, and one waiting on Ash.
+		// working, which it may not be now, and one waiting on the user.
 		if pr.ID == p.ID && (pr.Finished || len(pr.Left) != 0 || len(pr.Questions) != 1) {
 			t.Fatalf("%+v", pr)
 		}
@@ -334,7 +334,7 @@ func TestAwayIsOfferedToAWindowAndNotAgain(t *testing.T) {
 	}
 	other.hello()
 	other.next("its offer", isType(protocol.TypeAway))
-	// A page that opened by itself is read without that being Ash back.
+	// A page that opened by itself is read without that being the user back.
 	c.send(protocol.Message{Type: protocol.TypeAway, Away: offer.Away})
 	if page := c.next("the page, read by itself", isType(protocol.TypeAway)); page.Away == nil || !page.Away.Read || page.Away.From != left {
 		t.Fatalf("the page is %+v", page.Away)
@@ -353,7 +353,7 @@ func TestAwayIsOfferedToAWindowAndNotAgain(t *testing.T) {
 		t.Fatalf("offered %+v", o.Away)
 	}
 	if f, err := os.ReadFile(awayPath()); err != nil || strings.Contains(string(f), `"from"`) {
-		t.Fatalf("away.json says Ash is back: %s, %v", f, err)
+		t.Fatalf("away.json says the user is back: %s, %v", f, err)
 	}
 	c.send(protocol.Message{Type: protocol.TypeAway})
 	if page := c.next("the page", isType(protocol.TypeAway)); page.Away == nil || !page.Away.Read || page.Away.From != left {

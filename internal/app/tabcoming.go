@@ -163,7 +163,7 @@ func (m *Model) askedWhere(msg protocol.Message) {
 }
 
 // syncWhere shows that question, which is waiting, if its tab is still in the window. It takes no
-// key until Ash has stopped typing, as a command's does: he may have gone there
+// key until the user has stopped typing, as a command's does: they may have gone there
 // to type.
 func (m *Model) syncWhere() {
 	msg := m.whereAsked
@@ -418,7 +418,7 @@ func (m *Model) passedOver(id string) {
 }
 
 // syncTabTyped follows every message: what was typed for a tab is sent to it
-// once it's there, and dropped when it isn't coming.
+// once it's there, and dropped when it isn't coming, which the bottom bar says.
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
 	m.reopenHere()
@@ -427,17 +427,20 @@ func (m *Model) syncTabTyped() {
 	m.cameAsk, m.cameTab = "", ""
 	m.askLost(came)
 	m.asked = slices.DeleteFunc(m.asked, func(a askedTab) bool { return !m.isComing(a.id) })
-	typed := m.tabTyped
+	typed, lost := m.tabTyped, stoppedKeys{}
 	m.tabTyped = nil
 	for _, t := range typed {
 		if t.ask != came {
 			if m.isComing(t.ask) {
 				m.tabTyped = append(m.tabTyped, t)
+			} else {
+				lost.add(t.msg)
 			}
 			continue
 		}
 		m.sendTyped(tab, t.msg)
 	}
+	m.lose(lost.chars)
 }
 
 // forgetAsk has message ask no longer waited on, its tab being here as far as
@@ -547,6 +550,7 @@ func (m *Model) giveUpLate() {
 		f.before = slices.DeleteFunc(f.before, func(a shellAsk) bool {
 			if late(a.at) {
 				m.notice = newTabLate
+				m.lose(heldChars(a.held))
 			}
 			return late(a.at)
 		})

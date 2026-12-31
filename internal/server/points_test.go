@@ -110,7 +110,7 @@ func TestPointsWaitForNoMoreThanTheyNeed(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !noted() {
-		t.Error("his message wasn't noted until the reply had been read")
+		t.Error("the user's message wasn't noted until the reply had been read")
 	}
 	if n := len(lists()); n != 1 {
 		t.Errorf("%d lists before the reply had been read, want 1", n)
@@ -139,7 +139,7 @@ func TestPointsAreTickedOffByTheReply(t *testing.T) {
 	if l := lists()[0]; !l.Ended || statesOf(l) != "done disagreed -" || l.Points[1].Said != "Disagree - four is the fewest" {
 		t.Fatalf("after the reply: %+v", l)
 	}
-	// His next message: a numbered list in the reply to it is about something else.
+	// Their next message: a numbered list in the reply to it is about something else.
 	if note := hook(hisPrompt("ok, carry on")); note != "" {
 		t.Errorf("a message with no list got %q", note)
 	}
@@ -167,7 +167,7 @@ func TestPointsAllSettledGoWithTheNextMessage(t *testing.T) {
 	}
 }
 
-// Anything between his message and a reply that could make its numbers mean
+// Anything between their message and a reply that could make its numbers mean
 // something else leaves only answers that name their point.
 func TestPointsAreNeverTickedByAnotherList(t *testing.T) {
 	const theirs = "Then:\n1. run the tests\n2. push\n3. tell Sam"
@@ -236,13 +236,13 @@ func TestPointsBareNumbersAreOnlyTheFirstLists(t *testing.T) {
 			t.Errorf("%s: the last list is %s", name, got)
 		}
 	}
-	// A message with no list part way through leaves the list his last one.
+	// A message with no list part way through leaves the list their last one.
 	_, hook, lists := pointsTab(t, false)
 	hook(hisPrompt(threeThings))
 	hook(hisPrompt("/x"))
 	hook(hisPrompt("and hurry up"))
 	if l := lists(); !l[0].Current {
-		t.Errorf("no longer his last: %+v", l[0])
+		t.Errorf("no longer their last: %+v", l[0])
 	}
 }
 
@@ -256,7 +256,7 @@ func TestPointsBareNumbersCountInTheFirstReplyOnly(t *testing.T) {
 	}
 }
 
-// An agent's list being answered, or one of his he has dismissed, is as able to
+// An agent's list being answered, or one of theirs they have dismissed, is as able to
 // be mistaken for a new one as a list that's still kept.
 func TestPointsSentDuringAnotherTurnAreNamed(t *testing.T) {
 	for name, before := range map[string]func(srv *Server, hook func(claude.Event) string, lists func() []protocol.PointList){
@@ -324,9 +324,9 @@ func TestPointsAreOnlyHisOwn(t *testing.T) {
 	if hook(hisPrompt("Look:\n" + threeThings)); len(lists()) != 0 {
 		t.Error("an agent's text with a code in it made a list")
 	}
-	// The same words from him do, and so does a message with "yes" in it.
+	// The same words from the user do, and so does a message with "yes" in it.
 	if hook(hisPrompt("yes, and " + threeThings)); len(lists()) != 1 {
-		t.Error("his own message made no list")
+		t.Error("their own message made no list")
 	}
 }
 
@@ -429,7 +429,7 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		meanwhile func(srv *Server, id string, lists []protocol.PointList)
-		want      string // "*" for the list of his last message
+		want      string // "*" for the list of the user's last message
 	}{
 		{"nothing", func(*Server, string, []protocol.PointList) {}, "A - done - | B* done - -"},
 		{"the older list dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[0].ID, 0) }, "B* done - -"},
@@ -438,8 +438,8 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 			srv.tabs.dismissPoint(id, l[1].ID, 0)
 		}, ""},
 		{"another point dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[1].ID, 3) }, "A - done - | B* done - x"},
-		{"his next message", event(hisPrompt("thanks")), "A - done - | B done - -"},
-		{"another list of his", event(hisPrompt("1. the menu\n2. the icon\n3. the name")), "A - done - | B done - - | C* - - -"},
+		{"the user's next message", event(hisPrompt("thanks")), "A - done - | B done - -"},
+		{"another list of theirs", event(hisPrompt("1. the menu\n2. the icon\n3. the name")), "A - done - | B done - - | C* - - -"},
 		{"/clear", event(claude.Event{Name: "SessionStart", Source: "clear"}), "A - done - | B* done - -"},
 		{"a later reply", event(itsReply("Point B1: not done\nPoint B2: done")), "A - done - | B* not-done done -"},
 	} {
@@ -465,7 +465,7 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 	}
 }
 
-// listsOf is each of lists by its letter, "*" for the one of his last message,
+// listsOf is each of lists by its letter, "*" for the one of the user's last message,
 // and its states.
 func listsOf(lists []protocol.PointList) string {
 	var out []string
@@ -532,7 +532,7 @@ func TestPointsTheLaterOfTwoRepliesWins(t *testing.T) {
 	t.Errorf("the points are %q, as the first reply said", statesOf(lists()[0]))
 }
 
-// A later reply can take back a "done". His next message, sent meanwhile,
+// A later reply can take back a "done". The user's next message, sent meanwhile,
 // clears away only what is settled once that has been read.
 func TestPointsTakenBackAsHeSendsMore(t *testing.T) {
 	srv, hook, lists := pointsTab(t, false)

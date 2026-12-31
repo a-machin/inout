@@ -158,7 +158,7 @@ func TestTheTopLevelsPagesInTheList(t *testing.T) {
 	}
 }
 
-func TestSplitWithThePageAshWasLastIn(t *testing.T) {
+func TestSplitWithThePageTheUserWasLastIn(t *testing.T) {
 	for _, c := range pageKinds {
 		h := pageWindow(t, c.kind)
 		h.m.recent = []string{"b"} // the last session

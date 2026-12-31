@@ -136,16 +136,16 @@ timing_first() {
 	[ "$(date +%s)" -lt "$INOUT_TEST_TIMING_UNTIL" ]
 }
 
-# trim deletes what Go's build cache hasn't used for a day, at most once a day.
+# trim deletes what Go's build cache hasn't used for 12 hours, at most twice a day.
 # INOUT_TEST_TRIM=off does without. Its arguments go to scripts/trim-cache.
 trimmed=${INOUT_TEST_TRIMMED:-/tmp/inout-cache-trimmed}
 trim_due() {
-	[ "${INOUT_TEST_TRIM:-on}" != off ] && [ -z "$(find "$trimmed" -mmin -1440 2>/dev/null)" ]
+	[ "${INOUT_TEST_TRIM:-on}" != off ] && [ -z "$(find "$trimmed" -mmin -720 2>/dev/null)" ]
 }
 trim() {
-	scripts/trim-cache "$@" 24
+	scripts/trim-cache "$@" 12
 	if [ $? -ne 75 ]; then
-		touch "$trimmed" # also when it refused, which it says once a day
+		touch "$trimmed" # also when it refused, which it says twice a day
 	elif [ $# -gt 0 ]; then
 		echo "Go's build cache wasn't cleared, as something was still going. The next full run tries again."
 	fi
@@ -332,7 +332,7 @@ trap 'exit 130' INT TERM
 # A full run holds the first of the locks scripts/trim-cache takes, and waits
 # there for the runs and builds beside it to end. New ones wait for it.
 if [ "$lock" = "$full" ] && [ -n "${INOUT_TEST_ENTRY:-}" ] && trim_due; then
-	echo "Go's build cache is cleared of old files once a day: waiting for what's going to end, then doing it."
+	echo "Go's build cache is cleared of old files twice a day: waiting for what's going to end, then doing it."
 	(export INOUT_TRIM_HOLDS=1 && trim -wait)
 fi
 

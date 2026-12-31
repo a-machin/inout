@@ -28,14 +28,14 @@
 │                              ││                                   ││              │ enter / click                 open                                                               │               │
 │                              ││                                   ││              │ space / za                    fold a repo or group, or peek at a session                         │               │
 │                              ││                                   ││              │ 1-9                           go to the row with that number                                     │               │
-│                              │╰───────────────────────────────────╯│              │ /                             search                                                             │               │
-│                              │╭ SESSION ──────────────────────────╮│              │ n                             new project (projects list)                                        │               │
-│                              ││ 1 zsh · shell                     ││              │ .                             the project's settings                                             │               │
-│                              ││ ~/inout                           ││              │ r                             rename                                                             │               │
+│                              │╰───────────────────────────────────╯│              │ pick a project                your keys go to what it opens                                      │               │
+│                              │╭ SESSION ──────────────────────────╮│              │ /                             search                                                             │               │
+│                              ││ 1 zsh · shell                     ││              │ n                             new project (projects list)                                        │               │
+│                              ││ ~/inout                           ││              │ .                             the project's settings                                             │               │
+│                              ││                                   ││              │ r                             rename                                                             │               │
 │                              ││                                   ││              │ x                             close the session (from projects, the open one)                    │               │
 │                              ││                                   ││              │ m                             move it to another project (the same)                              │               │
 │                              ││                                   ││              │ J K                           move it down or up the list                                        │               │
-│                              ││                                   ││              │ a                             archive the project                                                │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

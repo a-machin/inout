@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What a session says as it stops is kept for a new agent, once: what it's
@@ -128,6 +129,10 @@ func TestCleanSecrets(t *testing.T) {
 	} {
 		if got := cleanSecrets("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.") {
 			t.Errorf("%q leaves %q", text, got)
+		}
+		hidden := strings.NewReplacer("zebra7", "zeb\u200cra7", "ass", "a\u200css").Replace(text)
+		if got := unseen.Out(cleanSecrets("Before.\n" + hidden)); strings.Contains(got, "zebra7") {
+			t.Errorf("%+q leaves %q", hidden, got)
 		}
 	}
 	if got := cleanSecrets("key " + strings.Repeat("0a1b", 10)); strings.Contains(got, "0a1b") {

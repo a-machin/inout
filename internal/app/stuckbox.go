@@ -49,10 +49,7 @@ func (m *Model) syncStuckBox() {
 	if m.mode != modeTab || m.link != linkUp || len(m.asks) > 0 || m.typing() || m.midNote() || m.midSentence() || m.onTheWay() || m.awaiting {
 		return
 	}
-	for _, t := range m.stuckCards() {
-		if m.tellsWith(t) != settings.StuckBox || m.boxed[t.ID] == t.Stuck.ID {
-			continue
-		}
+	if t := m.nextStuckBox(); t != nil {
 		body := []string{stuckReason(t.Stuck)}
 		if also := stuckAlso(t.Stuck); also != "" {
 			body = append(body, also)
@@ -66,8 +63,17 @@ func (m *Model) syncStuckBox() {
 		}
 		m.ask(name, strings.Join(body, "\n"), "go to the session", "dismiss it", nil)
 		m.confirm.asked, m.confirm.stuck, m.confirm.stuckTab, m.confirm.opened = "stuck", t.Stuck.ID, t.ID, m.now()
-		return
 	}
+}
+
+// nextStuckBox is the session that's to have a box next, nil for none.
+func (m *Model) nextStuckBox() *protocol.TabInfo {
+	for _, t := range m.stuckCards() {
+		if m.tellsWith(t) == settings.StuckBox && m.boxed[t.ID] != t.Stuck.ID {
+			return t
+		}
+	}
+	return nil
 }
 
 // escCloses reports whether a page or a float is open that esc closes, so that

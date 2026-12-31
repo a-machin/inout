@@ -236,7 +236,7 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 			func(h *harness) { listOf(h, "") }, newTabEnded + ". " + typeAgain},
 		"a floating shell refused": {func(h *harness) { h.shells() }, func(h *harness) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeNew).ID, Text: "no room"})
-		}, "no room. " + typeAgain},
+		}, "1 character not sent. no room. " + typeAgain},
 		"a session left by a goto": {func(h *harness) {}, func(h *harness) { land(h, "b3") }, "The window went to beta three. " + typeAgain},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -79,7 +79,7 @@ func TestOwnPostComesBeforeItsAnswer(t *testing.T) {
 	}
 }
 
-// Another session's word on it doesn't settle what needs Ash. His own does, a
+// Another session's word on it doesn't settle what needs the user. Their own does, a
 // later one from the session that asked, or a main agent's that it's settled.
 func TestWhoSettlesNeedsYou(t *testing.T) {
 	asked := busy[12].From
@@ -92,7 +92,7 @@ func TestWhoSettlesNeedsYou(t *testing.T) {
 		"a main agent, saying so":         {work.From{Tab: "t9", Key: "main"}, "Settled: it's Save.", false},
 		"another session, saying so":      {work.From{Tab: "t9", Key: "1C"}, "Settled: it's Save.", true},
 		"a main agent that isn't certain": {work.From{Tab: "t9", Key: "main"}, "Not settled yet.", true},
-		"Ash":                             {work.From{Key: "A"}, "Noted.", false},
+		"the user":                        {work.From{Key: "A"}, "Noted.", false},
 		"who asked":                       {asked, "Noted.", false},
 	} {
 		posts := append(slices.Clone(busy), work.Post{ID: "p15", At: at(11, 0), From: c.from, Kind: "note", Text: c.text, ReplyTo: "p13"})

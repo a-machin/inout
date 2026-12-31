@@ -1000,7 +1000,7 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		}
 	}
 	if r.NoteID != "" {
-		l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
+		l.Notes = filepath.Join(paths.Notes(s.tabs.repoOf(r)), r.NoteID+".md")
 	}
 	return l
 }

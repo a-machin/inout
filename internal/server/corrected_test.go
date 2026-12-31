@@ -279,12 +279,12 @@ func TestAReopenedTabsCorrections(t *testing.T) {
 func TestCorrectionAcrossProjects(t *testing.T) {
 	srv, _, ids, _ := projectWindow(t)
 	b1, b2, main := ids["b1"], ids["b2"], ids["main"]
-	p, _ := say(t, srv, b1, map[string]any{"text": "Twice as fast.", "project": "ab-616"})
+	p, _ := say(t, srv, b1, map[string]any{"text": "Twice as fast.", "project": "ab-642"})
 	if posts, _ := hooked(t, srv, main); posts != p {
 		t.Fatalf("the main agent was given %q", posts)
 	}
-	forumLines(t, srv, b2, `{"project":"ab-616"}`)
-	fix, more := say(t, srv, b1, map[string]any{"text": "A fifth faster.", "project": "ab-616", "corrects": p})
+	forumLines(t, srv, b2, `{"project":"ab-642"}`)
+	fix, more := say(t, srv, b1, map[string]any{"text": "A fifth faster.", "project": "ab-642", "corrects": p})
 	if !strings.Contains(more, "main") {
 		t.Errorf("the author was told %q", more)
 	}
@@ -294,7 +294,7 @@ func TestCorrectionAcrossProjects(t *testing.T) {
 	}
 	for name, tab := range map[string]string{"the main agent": main, "a session elsewhere": b2} {
 		posts, told := hooked(t, srv, tab)
-		if posts != "" || !strings.Contains(told, "Now ("+fix+"): A fifth faster.") || strings.Contains(told, "in the forum of ab-616") != (tab == b2) {
+		if posts != "" || !strings.Contains(told, "Now ("+fix+"): A fifth faster.") || strings.Contains(told, "in the forum of ab-642") != (tab == b2) {
 			t.Errorf("%s was given %q and told %q", name, posts, told)
 		}
 		if _, told := hooked(t, srv, tab); told != "" {
@@ -354,14 +354,14 @@ func TestTheForumSaysWhoWasTold(t *testing.T) {
 	a, b := ids["main"], ids["a2"]
 	p, _ := say(t, srv, a, map[string]any{"text": "Twice as fast.", "affects": []string{"all"}})
 	hooked(t, srv, b)
-	if err := srv.markForumSeen("ab-616"); err != nil {
+	if err := srv.markForumSeen("ab-642"); err != nil {
 		t.Fatal(err)
 	}
 	fix, _ := say(t, srv, a, map[string]any{"text": "A fifth faster.", "corrects": p})
 	again, _ := say(t, srv, a, map[string]any{"text": "No faster.", "corrects": fix})
 	forum := ""
 	for _, tab := range ts.List() {
-		if tab.Record.Kind == "forum" && tab.Record.ProjectID == "ab-616" {
+		if tab.Record.Kind == "forum" && tab.Record.ProjectID == "ab-642" {
 			forum = tab.Record.ID
 		}
 	}

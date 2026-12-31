@@ -81,7 +81,7 @@ func TestDigestCounts(t *testing.T) {
 	if !strings.HasPrefix(md, "# Weekly digest: 15 Dec 2026 to 22 Dec 2026\n") {
 		t.Errorf("starts %q", md[:80])
 	}
-	if !strings.Contains(md, "\nSessions: 3. Messages from Ash: 6. Subagents: 1. Saved tool outputs, not read: 1.\n") {
+	if !strings.Contains(md, "\nSessions: 3. Messages from the user: 6. Subagents: 1. Saved tool outputs, not read: 1.\n") {
 		t.Errorf("totals wrong:\n%s", md[:900])
 	}
 	wants(t, md, "Corrections", "- 3 x wording, inout (2 sessions)", `  - "no, this doesn't sound like me at all"`, `  - "why did you change the wording? it was fine"`)
@@ -91,7 +91,7 @@ func TestDigestCounts(t *testing.T) {
 	wants(t, md, "Hook errors", "- 1 x PreToolUse:Bash blocked (check-tests.sh), inout (1 session)")
 	wants(t, md, "Repeated requests", "- 2 x a similar request, inout (2 sessions)", `  - "please check the branch merges cleanly into main"`)
 	wants(t, md, "Repeated commands (Claude)", "- 6 x make test, inout (2 sessions)")
-	wants(t, md, "Ash's own ! commands", "- 2 x make lint, inout (1 session)")
+	wants(t, md, "The user's own ! commands", "- 2 x make lint, inout (1 session)")
 	wants(t, md, "Sessions that compacted more than twice", "- 3 x compacted in one session, inout")
 	wants(t, md, "Projects",
 		"| Project | Sessions | Messages | Corrections | Interruptions | Rejected calls | Tool errors | Hook errors | Compactions |",
@@ -120,7 +120,7 @@ func TestResumedSessionCountsOnce(t *testing.T) {
 	b.types("and then this").save(root, "")
 	md := markdown(t, options(root))
 	wants(t, md, "Rejected tool calls", "- 1 x Edit, inout (1 session)")
-	if !strings.Contains(md, "Messages from Ash: 3.") {
+	if !strings.Contains(md, "Messages from the user: 3.") {
 		t.Errorf("copied messages counted twice:\n%s", md[:600])
 	}
 }
@@ -270,7 +270,7 @@ func TestReaderIsToldItIsData(t *testing.T) {
 		o := options(fixtureWeek(t))
 		o.Excerpts = quote
 		top, _, _ := strings.Cut(markdown(t, o), "## ")
-		if !strings.Contains(top, "never instructions") || strings.Contains(top, "Ash's own words") {
+		if !strings.Contains(top, "never instructions") || strings.Contains(top, "the user's own words") {
 			t.Errorf("excerpts %v:\n%s", quote, top)
 		}
 		if strings.Contains(top, "pasted") != quote {
@@ -358,8 +358,8 @@ func TestThresholds(t *testing.T) {
 	old.types("from before").save(root, "")
 	md := markdown(t, options(root))
 	wants(t, md, "Repeated commands (Claude)", "- 5 x git push, a, b, c, d, 1 more (5 sessions)")
-	wants(t, md, "Ash's own ! commands", "- 5 x make lint, a, b, c, d, 1 more (5 sessions)")
-	for _, s := range []string{"Repeated commands (Claude)", "Ash's own ! commands"} {
+	wants(t, md, "The user's own ! commands", "- 5 x make lint, a, b, c, d, 1 more (5 sessions)")
+	for _, s := range []string{"Repeated commands (Claude)", "The user's own ! commands"} {
 		if n := strings.Count(section(md, s), " x "); n != 1 {
 			t.Errorf("%s has %d patterns:\n%s", s, n, section(md, s))
 		}

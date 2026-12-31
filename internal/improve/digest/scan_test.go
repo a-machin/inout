@@ -39,7 +39,7 @@ func labels(list []event) []string {
 	return out
 }
 
-func TestAshsWords(t *testing.T) {
+func TestTheUsersWords(t *testing.T) {
 	b := newTranscript(t, "s", "/work/inout")
 	b.types("first typed").
 		add(user([]obj{{"type": "text", "text": "second typed"}, {"type": "image"}})).
@@ -50,7 +50,7 @@ func TestAshsWords(t *testing.T) {
 		types("<pasted_content id=\"1\">zebedee</pasted_content>").
 		types("why does <ide_selection> count as typed").
 		types("<my_widget> is broken").
-		// None of these are Ash's.
+		// None of these are the user's.
 		types("<ide_selection>The user selected zebedee</ide_selection>").
 		types("<ide_selection>The user selected zebedee").
 		types("<ide_opened_file>a</ide_opened_file>\n<ide_selection>The user selected zebedee").
@@ -69,7 +69,7 @@ func TestAshsWords(t *testing.T) {
 		types("You are `0D1 Weekly digest`. Read the brief").
 		types("New forum post for you from main, status: x").
 		types("The user sent you card b3 from the project board. It's now in doing.\n\nDon't use tabs").
-		types("Read memory.md in this folder, then wait for A.").
+		types("Read memory.md in this folder, then wait for the user.").
 		types("<system-reminder>only this</system-reminder>").
 		queued("x", "task-notification").
 		attachment(obj{"type": "queued_command", "prompt": "peer", "commandMode": "prompt", "origin": obj{"kind": "peer"}}).
@@ -240,7 +240,7 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("Claude's %q", got)
 	}
 	if got := labels(events(t, b, ownCommand)); !slices.Equal(got, []string{"make lint", "git status", "make build"}) {
-		t.Fatalf("Ash's %q", got)
+		t.Fatalf("the user's %q", got)
 	}
 }
 

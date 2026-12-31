@@ -305,7 +305,7 @@ func TestPaletteAndHelpFromAHarness(t *testing.T) {
 func TestPaletteOpensAnyProjectsHarness(t *testing.T) {
 	for _, c := range []struct{ query, project, tab string }{
 		{"decisions revamp harness", "dr", "drm"},
-		{"ab616 harness", "sd", "sdm"},
+		{"ab642 harness", "sd", "sdm"},
 	} {
 		for _, everything := range []bool{false, true} {
 			h := palWindow(t, "sd", "ab1c")

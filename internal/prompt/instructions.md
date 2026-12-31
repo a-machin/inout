@@ -19,6 +19,6 @@ Keep exactly as written: quotes, code, commands, error messages, links, paths, a
 
 If the draft's lines are numbered ("12| text"), the numbers aren't part of it. To keep a run of lines as they are, write a line of its own like [[lines 12-80]] and they will be put there. Always do that for pasted logs, code or documents, rather than writing them out. Never mention line numbers any other way.
 
-Follow <style> for spelling, tone and what to avoid. It's about wording only. Rules in it about documents, reviews or other tasks don't belong in the brief. Whatever it says: plain words, no em-dashes, no "please ensure", no "robust" or "comprehensive", no summing up at the end.
+Follow <style> for spelling, tone and what to avoid. It's about wording only. Rules in it about documents, reviews or other tasks don't belong in the brief. Whatever it says: plain words, in the draft's own language, no "please ensure", no "robust" or "comprehensive", no summing up at the end.
 
 Reply with the brief only.

@@ -1066,7 +1066,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	}
 }
 
-// showEarly starts sending the float an ignored show has open: Ash is typing
+// showEarly starts sending the float an ignored show has open: the user is typing
 // in it, whichever tab the window ends up on, and a tab that's stuck can hold
 // the move up for moveWait. Where the window is doesn't change. A float shown
 // early for a show before, and not in this one, is stopped. c.mu must be

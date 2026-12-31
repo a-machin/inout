@@ -157,8 +157,9 @@ func (m *Model) keysMoved() {
 	m.leaveCopy()
 	if m.openHeld {
 		m.notice = typedOpening + "was dropped, as the tab it was for wasn't back yet"
+		m.dropHeld()
 	}
-	m.dropHeld()
+	m.loseHeld()
 }
 
 // CloseFloat closes the top float: back to the one under it, else focus

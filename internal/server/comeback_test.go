@@ -49,8 +49,8 @@ func startOrder(t *testing.T, ts *Tabs) func() []string {
 }
 
 // The main harness, which a window opens on, comes back before the other
-// Claudes, then the tabs Ash was in last, then the rest in their order.
-func TestTabsAshWasInLastComeBackFirst(t *testing.T) {
+// Claudes, then the tabs the user was in last, then the rest in their order.
+func TestTabsTheUserWasInLastComeBackFirst(t *testing.T) {
 	dir := setup(t)
 	fakeClaude(t, dir)
 	state := `{"recent":["d","b"],"notesVisited":{"a":5,"c":9,"b":1}}`
@@ -122,7 +122,7 @@ func TestTabsPassedOnTheWayDoNotStartAtOnce(t *testing.T) {
 	ts.onScreen("b")
 	ts.onScreen("c", "a")
 	if got := ts.wanted; !slices.Equal(got, []string{"c", "a", "b"}) {
-		t.Errorf("wanted %v, want what's on screen first, then where Ash was", got)
+		t.Errorf("wanted %v, want what's on screen first, then where the user was", got)
 	}
 	ts.onScreen("back")
 	if got := ts.wanted; !slices.Equal(got, []string{"c", "a", "b"}) || ts.shownNow != 0 {

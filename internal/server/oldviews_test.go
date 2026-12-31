@@ -63,7 +63,7 @@ func TestWhatAnOldViewsKeysSay(t *testing.T) {
 	}
 }
 
-// oldView is a tab of kind in ab-616 whose program is from before they moved
+// oldView is a tab of kind in ab-642 whose program is from before they moved
 // by themselves: one that shows rows, and is at rest by its keys.
 func oldView(t *testing.T, ts *Tabs, dir, kind string, rows ...string) string {
 	t.Helper()
@@ -116,7 +116,7 @@ func TestOldViewsAreRenewedAtRest(t *testing.T) {
 	}
 }
 
-// One that is scrolled is Ash's place in it, so it goes only once it has been
+// One that is scrolled is the user's place in it, so it goes only once it has been
 // out of sight for long enough.
 func TestAScrolledOldViewIsRenewedLater(t *testing.T) {
 	srv, ts, dir := forumServer(t)
@@ -401,7 +401,7 @@ func TestOpenViewsMoveToANewBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"AB-616", "AB-700"} {
+	for _, name := range []string{"AB-642", "AB-700"} {
 		if _, err := ws.Create(name, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
@@ -423,7 +423,7 @@ func TestOpenViewsMoveToANewBuild(t *testing.T) {
 		c.show(id, 80, 24, id)
 		return id
 	}
-	forum := open(protocol.TypeForum, "ab-616")
+	forum := open(protocol.TypeForum, "ab-642")
 	c.waitScreen(forum, "the forum", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "No posts yet") })
 	c.typeText(forum, "first post")
 	c.typeText(forum, "\r")
@@ -431,10 +431,10 @@ func TestOpenViewsMoveToANewBuild(t *testing.T) {
 	drafted := open(protocol.TypeForum, "ab-700")
 	c.typeText(drafted, "half a post")
 	c.waitScreen(drafted, "the draft", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "half a post") })
-	boardTab := open(protocol.TypeBoard, "ab-616")
+	boardTab := open(protocol.TypeBoard, "ab-642")
 	c.waitScreen(boardTab, "the board", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "TODO") })
 
-	notes := open(protocol.TypeNotes, "ab-616")
+	notes := open(protocol.TypeNotes, "ab-642")
 	c.waitScreen(notes, "the notes", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "saved") })
 	c.typeText(notes, "a line")
 

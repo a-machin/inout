@@ -586,7 +586,7 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 		c.say("Its build runs: %s", strings.Join(m.Build.Command, " "))
 	}
 	if len(asked) > 0 || !isUpdate {
-		c.say("These permissions limit what it does through InOut, not what it can do on this Mac.")
+		c.say("These permissions limit what it does through InOut, not what it can do on this computer.")
 	}
 	off := isUpdate && !old.Enabled
 	if off {

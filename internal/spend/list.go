@@ -36,6 +36,9 @@ const (
 	Corrected       Use = "corrected"
 	TakenOut        Use = "taken-out"
 	WhoIsWoken      Use = "who-is-woken"
+	DecisionChecks  Use = "decision-checks"
+	DecisionsBack   Use = "decisions-back"
+	DecisionsStart  Use = "decisions-start"
 )
 
 // OnLow is what low does to a Use.
@@ -109,6 +112,12 @@ var list = []Entry{
 		"It's rare, and what's taken out nearly always costs more. Without it the session would take what's left for the whole."},
 	{WhoIsWoken, "A session that posts to the forum is told which finished sessions the post wakes and which it doesn't, in at most 400 tokens and mostly under 80", Shorter,
 		"It's told only the names, in at most 200. Without them sessions can wait for a post they already have."},
+	{DecisionChecks, "A small Claude reads each decision a session puts to the user, for whether it's clear, new and as easy to undo as the session says", Stops,
+		"The decision opens marked as not checked, and one the session would have settled itself waits for the user. The user can ask for one to be checked."},
+	{DecisionsBack, "A session that asked the user something in chat is sent back once to put it in the decisions pane", Stops,
+		"The user is told of the question instead."},
+	{DecisionsStart, "A session that has put decisions to the user is given their list as it starts again", Shorter,
+		"It's told only how many aren't finished with, and to ask for the list before it adds or acts on one."},
 }
 
 // List is everything that spends tokens.

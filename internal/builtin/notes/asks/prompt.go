@@ -30,7 +30,7 @@ type Tab struct {
 func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir string) string {
 	labels := labelsOf(tabs)
 	out := []string{
-		"You're running in a tab of InOut, A's terminal app. A opened you to help them find their way around their Claude sessions and their work: which session did what, where something is, whether something got done. Their question is your first prompt.",
+		"You're running in a tab of InOut, the user's terminal app. They opened you to help them find their way around their Claude sessions and their work: which session did what, where something is, whether something got done. Their question is your first prompt.",
 	}
 	if from != nil {
 		label, ok := labels[from.ID]
@@ -40,7 +40,7 @@ func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir st
 		if label != "" {
 			label += " "
 		}
-		out = append(out, fmt.Sprintf("A asked from tab %s(%s), in %s, which is the folder you're running in.", label, from.Name, tilde(from.Cwd)))
+		out = append(out, fmt.Sprintf("The user asked from tab %s(%s), in %s, which is the folder you're running in.", label, from.Name, tilde(from.Cwd)))
 	}
 	lines := []string{"The tabs open now, one per line: its number (one like yours is A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript."}
 	for _, t := range tabs {
@@ -63,11 +63,11 @@ func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir st
 	out = append(out, strings.Join(lines, "\n"),
 		"Sessions that aren't open any more are the .jsonl transcripts under "+projectsDir+"/, one folder per project folder.")
 	if decisionsDir != "" {
-		out = append(out, "Decisions A has made or been asked for are under "+decisionsDir+`/<repo>/d<n>.json, one JSON file each, with its title, group, scenario, options, answer (the option chosen, and any text A gave) and the session it came from (`+"`session`"+`, the id of a transcript above). When A asks something vague like "I made a decision about the size budget, what was it?", search them (rg over that folder) before anything else, and say which session it came from. Ignore folders whose name contains "replay": they're from test runs, not A's work.`)
+		out = append(out, "Decisions the user has made or been asked for are under "+decisionsDir+`/<repo>/d<n>.json, one JSON file each, with its title, group, scenario, options, answer (the option chosen, and any text they gave) and the session it came from (`+"`session`"+`, the id of a transcript above). When they ask something vague like "I made a decision about the size budget, what was it?", search them before anything else, and say which session it came from.`)
 	}
 	out = append(out,
-		"Read transcripts, and use gh and git to check pull requests and branches, but change nothing: no edits, commits, pushes, comments or merges.",
-		"When A asks to go to a tab, use InOut's `goto_tab` tool with the tab's id from the list above. Use the id, not the number: numbers change as tabs come and go.")
+		"Read transcripts, and use git, and gh if it's there, to check pull requests and branches, but change nothing: no edits, commits, pushes, comments or merges.",
+		"When they ask to go to a tab, use InOut's `goto_tab` tool with the tab's id from the list above. Use the id, not the number: numbers change as tabs come and go.")
 	return strings.Join(out, "\n\n")
 }
 

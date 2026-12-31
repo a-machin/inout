@@ -29,7 +29,7 @@ type What uint8
 
 const (
 	// In the window. The first six are felt: from the window taking what
-	// Ash did to the terminal taking the drawing that answers it.
+	// the user did to the terminal taking the drawing that answers it.
 	Key     What = iota
 	Click        // of the pointer
 	Wheel        // one notch
@@ -304,7 +304,7 @@ func Stretch(w What, name string, from, to Mark) {
 	}
 }
 
-// Felt is End for what Ash did, with the parts of it in e.
+// Felt is End for what the user did, with the parts of it in e.
 func Felt(w What, m Mark, e Entry) {
 	if l := current.Load(); l != nil && !m.At.IsZero() {
 		if d := l.o.Now().Sub(m.At); l.count(w, d) {

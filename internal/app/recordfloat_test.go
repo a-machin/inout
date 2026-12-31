@@ -903,3 +903,19 @@ func TestRecordHintsClick(t *testing.T) {
 		t.Error("a click on esc close left the record up")
 	}
 }
+
+// Without the Decisions plugin the record has no decisions, and no key for them.
+func TestRecordWithoutDecisions(t *testing.T) {
+	h := recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("k")
+	has := func() bool {
+		return strings.Contains(recordText(h), "DECISIONS") || slices.ContainsFunc(h.m.OpenFloatNow().(*recordFloat).Hints(h.m), func(x Hint) bool { return x.Key == "d" })
+	}
+	if !has() {
+		t.Fatal("nothing about decisions with the plugin running")
+	}
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{}})
+	if has() {
+		t.Errorf("still there without it:\n%s", recordText(h))
+	}
+}

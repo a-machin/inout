@@ -34,7 +34,8 @@ const (
 )
 
 // col1Counts are the sessions a row stands for, by what they're doing. A
-// flagged session counts in Flagged as well as in what it's doing.
+// flagged session counts in Flagged as well as in what it's doing, but for one
+// that needs the user: what it asks is what stops it, so it's only in NeedsYou.
 type col1Counts struct{ Working, NeedsYou, Flagged, Done int }
 
 // col1Row is one row of the Projects block.
@@ -247,9 +248,14 @@ func (c *col1Counts) countTab(t protocol.TabInfo) {
 	case "done":
 		c.Done++
 	}
-	if len(t.Attention) > 0 {
+	if flaggedOnly(t) {
 		c.Flagged++
 	}
+}
+
+// flaggedOnly reports whether t is flagged and doesn't need the user besides.
+func flaggedOnly(t protocol.TabInfo) bool {
+	return len(t.Attention) > 0 && t.State != "needs_you" && t.State != "error"
 }
 
 // topHarnessCounts is what the main harness is doing, as counts of one.
@@ -283,7 +289,7 @@ func (m *Model) countShells(c *col1Counts, scope FloatScope, project string) {
 		if t.State == "needs_you" || t.State == "error" {
 			c.NeedsYou++
 		}
-		if len(t.Attention) > 0 {
+		if flaggedOnly(t) {
 			c.Flagged++
 		}
 	}
@@ -305,7 +311,7 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 			if tabs[i].State == "needs_you" || tabs[i].State == "error" {
 				c.NeedsYou++
 			}
-			if len(tabs[i].Attention) > 0 {
+			if flaggedOnly(tabs[i]) {
 				c.Flagged++
 			}
 		}

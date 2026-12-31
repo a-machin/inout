@@ -289,7 +289,7 @@ func (m *Model) sideCovers() bool {
 
 // mainSplit is where the open session and its view go. With no view the
 // session has the whole main area, less the strip's box under it. In a split it
-// has its pane, and its view the whole main area once Ash goes to it, as with
+// has its pane, and its view the whole main area once the user goes to it, as with
 // no room for both.
 func (m *Model) mainSplit() layout.Split {
 	main := m.shellLayout().Term

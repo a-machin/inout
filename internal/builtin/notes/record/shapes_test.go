@@ -71,6 +71,10 @@ var secretShapes = []struct {
 	{"cookie", "Cookie: session=%s", "\n"},
 	{"next line", "Password:\n%s\n", "\n"},
 	{"next line, in code", "Password:\n\n```\n%s\n```\n", "\n"},
+	{"next line, in code in a list", "- Password:\n\n  ```\n  %s\n  ```\n", "\n"},
+	{"next line, in code in a list, lower down", "1. Password:\n   ```sh\n\n   user sam\n   %s\n   ```\n2. Next", "\n"},
+	{"next line, in code in a quote", "> Password:\n> ```\n> %s\n> ```\n", "\n"},
+	{"next line, in code in a quote, lower down", "> - Password:\n>\n>   ```text\n>\n>   user sam\n>   %s\n>   ```\n", "\n"},
 	{"next line, under a heading", "## Password\n\n`%s`\n", "`\n"},
 	{"over lines, quoted", "password = \"\"\"\n%s\n\"\"\"", "\n"},
 	{"table", "| Password | %s |", "|\n"},
@@ -301,7 +305,7 @@ func TestRedactSkipsNothing(t *testing.T) {
 	}
 	key := strings.Repeat("aB3dE6gH", 6)
 	for _, text := range []string{
-		"the paſſword is zebra7", "the ſecret iſ: zebra7", "https://x.example/ghp_abc1?a=sk-ant-" + key, "ASIAIOSFODNN7EXAMPLE", "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
+		"the paſſword is zebra7", "the ſecret iſ: zebra7", "https://x.example/ghp_abc1?a=sk-ant-" + key, "ASIAIOSFODNN7EXAMPLE", key[:40], "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
 		"x_ghp_abc1", "AKIAIOSFODNN7EXAMPLE", key, "12345678:" + key, "SG." + key + "." + key, "glpat-" + key, "whsec_" + key, "npm_" + key, "hf_" + key, "PMAK-" + key, "shpat_" + key,
 		"dop_v1_" + key, "AGE-SECRET-KEY-1" + key, "gsk_" + key, "xai-" + key, "lin_api_" + key, "pypi-" + key, "tskey-auth-" + key, "pplx-" + key, "r8_" + key, "ATATT3" + key, "hvs." + key,
 		"figd_" + key, "dckr_pat_" + key, "nvapi-" + key, "AIza" + key, "GOCSPX-" + key, "ya29." + key, "sk-ant-" + key, "sk-proj-" + key, "rk_live_" + key, "sk_test_" + key, "pk_a1b2c3d4", "xapp-1-abc1",
@@ -452,6 +456,7 @@ func TestRedactStartIsTheSame(t *testing.T) {
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "tokens:\n" + strings.Repeat("- zebra7\n", 400) + "- \"zebra7\" x\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "db_pass:\n```\n" + strings.Repeat("they said\n", 300) + "\"hi\" to us\n```\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "secrets: [\n" + strings.Repeat("they said\n", 300) + "\"hi\", to us\n]\n\"\n",
+		"- password:\n  ```\n\n" + strings.Repeat("  zebra7 maple\n", 300) + "  ```\n", "> password:\n> ```\n>\n" + strings.Repeat("> zebra7 maple\n", 300) + "> ```\n",
 		"-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("zebra7, maple.\n", 400) + "-----END PRIVATE KEY-----\n",
 	} {
 		for before := 0; before < 200; before += 7 * cutStep {
@@ -461,10 +466,38 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			}
 		}
 	}
+	// A row that's the last line to be read looks like one that gives a password. The line
+	// under it says it's the headings, which stay, so it can't be where reading stops.
+	for _, row := range []string{"| pin | zebra7 |\n", "> | pin | zebra7 |\n", "| **login** | zebra7 |\n"} {
+		quoted := ""
+		if row[0] == '>' {
+			quoted = "> "
+		}
+		for _, n := range []int{200, 1000, 2048} {
+			until := n + past - 5
+			text := plain[len(plain)-until%len(plain):] + strings.Repeat(plain, until/len(plain)) + row + quoted + "|---|---|\n" + quoted + "| one | two |\n" + strings.Repeat(plain, 200)
+			if !strings.Contains(Redact(text), row) {
+				t.Errorf("%q is hidden as a heading too, so it tests nothing", row)
+			}
+			if !compare(text, n) {
+				t.Errorf("%q: it wasn't read in part, so it tests nothing", row)
+			}
+		}
+	}
+	// What's below where reading stops can say where a block ends, and which fences
+	// open one.
+	for _, text := range []string{
+		"> password:\n> ```\n> zebra7\n" + strings.Repeat(plain, 400) + "```\n",
+		"> ```\n> DB_PASSWORD=\n> ```\n> Then start it.\n" + strings.Repeat(plain, 400) + "```\n",
+	} {
+		for _, n := range []int{20, 200, 1000} {
+			compare(text, n)
+		}
+	}
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)
 	for _, secret := range []string{
-		"password: \"zebra7 maple\"\n", "password:\n```\nzebra7\nmaple\n```\n", "password: [\n  \"zebra7\",\n  \"maple\"\n]\n", "https://sam:zebra7@example.com/a\n",
+		"password: \"zebra7 maple\"\n", "password:\n```\nzebra7\nmaple\n```\n", "- password:\n  ```\n\n  zebra7\n  maple\n  ```\n", "> password:\n> ```\n> zebra7\n> maple\n> ```\n", "password: [\n  \"zebra7\",\n  \"maple\"\n]\n", "https://sam:zebra7@example.com/a\n",
 		"-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----\n", "ghp_zebra7maple\n", "| Password | zebra7 |\n", "the password is zebra7.\n",
 	} {
 		text := "Before.\n" + secret + after

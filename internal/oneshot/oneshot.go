@@ -97,7 +97,7 @@ func Run(a Ask) ([]byte, error) {
 	cmd.WaitDelay = killWait
 
 	err := cmd.Run()
-	count(a.Permit, model, stdout.Bytes())
+	Count(a.Permit, model, stdout.Bytes())
 	if errors.Is(context.Cause(ctx), spend.ErrLow) {
 		return nil, spend.ErrLow
 	}
@@ -111,7 +111,7 @@ func Run(a Ask) ([]byte, error) {
 	if err != nil && !errors.As(err, &exit) {
 		return nil, notStarted(a, err)
 	}
-	return answer(err != nil, stdout.Bytes(), stderr.Bytes())
+	return Answer(err != nil, stdout.Bytes(), stderr.Bytes())
 }
 
 // notStarted says why the program couldn't be started, and which setting names
@@ -138,10 +138,11 @@ func notStarted(a Ask, err error) error {
 	return fmt.Errorf("%s couldn't be started: %s", which, why)
 }
 
-// count adds what the call used, as claude reported it. One that said nothing
+// Count adds what a call used, as claude reported it in stdout, its
+// --output-format json. One that said nothing
 // of it isn't counted, and a count that can't be kept is no reason to lose the
 // answer.
-func count(p *spend.Permit, model string, stdout []byte) {
+func Count(p *spend.Permit, model string, stdout []byte) {
 	var said struct {
 		Usage struct {
 			In         int `json:"input_tokens"`
@@ -177,9 +178,10 @@ func (f *Failed) Error() string {
 	return "claude failed: " + f.Reason
 }
 
-// answer is the JSON in claude's output. A failed exit, an is_error reply or
+// Answer is the JSON in claude's output, or its text when it was asked for no
+// schema. A failed exit, an is_error reply or
 // a result that isn't a string is a *Failed.
-func answer(failed bool, stdout, stderr []byte) ([]byte, error) {
+func Answer(failed bool, stdout, stderr []byte) ([]byte, error) {
 	var out output
 	decoded := json.Unmarshal(stdout, &out) == nil
 	var result string
