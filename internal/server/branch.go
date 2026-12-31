@@ -10,17 +10,29 @@ import (
 // characters of the commit when HEAD is detached, "" when cwd isn't in a
 // repo or anything can't be read. It reads the files rather than running
 // git, so it is cheap enough to ask every couple of seconds.
-func branchOf(cwd string) string {
-	_, gitdir := gitDirOf(cwd)
-	if gitdir == "" {
-		return ""
-	}
-	return headOf(gitdir)
+func branchOf(cwd string) string { return gitPlaceOf(cwd).branch }
+
+// gitPlace is the checkout a folder is in, from one look for its .git. All of
+// it is "" when it's in none or that can't be read.
+type gitPlace struct {
+	top, gitdir string // as gitDirOf has them
+	branch      string // as branchOf has it
 }
 
-// gitDirOf is the top folder of the checkout cwd is in and where git keeps that
+func gitPlaceOf(cwd string) gitPlace {
+	p := gitPlace{}
+	if p.top, p.gitdir = gitDirOf(cwd); p.gitdir != "" {
+		p.branch = headOf(p.gitdir)
+	}
+	return p
+}
+
+// gitDirOf is findGitDir, unless a test counts the looks.
+var gitDirOf = findGitDir
+
+// findGitDir is the top folder of the checkout cwd is in and where git keeps that
 // checkout's HEAD, both "" when it's in none or that can't be read.
-func gitDirOf(cwd string) (top, gitdir string) {
+func findGitDir(cwd string) (top, gitdir string) {
 	if cwd == "" {
 		return "", ""
 	}

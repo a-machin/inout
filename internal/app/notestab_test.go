@@ -115,7 +115,7 @@ func TestNotesRefused(t *testing.T) {
 	typeText(h, "milk")
 	step(awaitFor)
 	h.update(tabLateMsg{})
-	if !strings.HasPrefix(h.m.notice, "The notes didn't open") {
+	if !strings.HasPrefix(h.m.notice, "4 characters not sent. The notes didn't open") {
 		t.Fatalf("it says %q", h.m.notice)
 	}
 }

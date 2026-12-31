@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -190,8 +191,8 @@ func whoThereIs(records []store.TabRecord, from string) string {
 		}
 		name := sessionName(r)
 		says := fmt.Sprintf("%q", name)
-		if to := reached(records, []string{name}); len(to) != 1 || to[0] != r.ID {
-			says = fmt.Sprintf("%q (%s)", r.ID, name)
+		if to := reached(records, []string{name}); len(to) != 1 || to[0] != r.ID || unseen.First(name) != "" { // cleaned on its way, it would be nobody's
+			says = fmt.Sprintf("%q (%s)", r.ID, unseen.Out(name))
 		}
 		out = append(out, says)
 	}

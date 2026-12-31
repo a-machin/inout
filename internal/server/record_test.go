@@ -239,14 +239,14 @@ func TestFactsRefreshSurvivesTheTabClosing(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	// The first read of the branch (the only tab's) is held.
 	var held atomic.Bool
-	factsBranch = func(cwd string) string {
+	factsPlace = func(cwd string) gitPlace {
 		if held.CompareAndSwap(false, true) {
 			close(entered)
 			<-release
 		}
-		return branchOf(cwd)
+		return gitPlaceOf(cwd)
 	}
-	t.Cleanup(func() { factsBranch = branchOf })
+	t.Cleanup(func() { factsPlace = gitPlaceOf })
 
 	done := make(chan any, 1)
 	go func() {

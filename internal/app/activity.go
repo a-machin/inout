@@ -374,8 +374,10 @@ func (m *Model) showEdit(session string, e activity.Event) tea.Cmd {
 	}
 	project := m.allTabs[at].ProjectID
 	m.closeFloats()
-	cmd := m.goToChanges(project)
-	s := m.shell.float.(*changesFloat).state(m)
+	cmd := m.goToChanges(project, session)
+	f := m.shell.float.(*changesFloat)
+	f.moved = true // it may be on the page already, further down
+	s := f.state(m)
 	s.query, s.open, s.pick = "", editKey(e), editKey(e)
 	return cmd
 }

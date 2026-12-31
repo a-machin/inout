@@ -326,6 +326,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "enter / click", What: "open"},
 			{Keys: "space / za", What: "fold a repo or group, or peek at a session"},
 			{Keys: "1-9", What: "go to the row with that number"},
+			{Keys: "pick a project", What: "your keys go to what it opens"},
 			{Keys: "/", What: "search"},
 			{Keys: "n", What: "new project (projects list)"},
 			{Keys: ".", What: "the project's settings"},

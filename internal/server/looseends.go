@@ -130,7 +130,7 @@ func applyLooseEnds(r store.TabRecord, ends []string, at int64) (*store.LooseEnd
 		own := claude.OneLineWhole(cleanSecrets(unseen.Out(e))) // what InOut says of it isn't too long
 		e = claude.OneLineWhole(cleanSecrets(unseen.Said(e)))
 		switch n := utf8.RuneCountInString(own); {
-		case e == "", slices.Contains(next.Ends, e):
+		case own == "", saidBefore(next.Ends, e):
 		case saidBefore(next.Fine, e):
 			left++
 		case n > looseEndLength:

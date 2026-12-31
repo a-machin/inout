@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestTourIsAskedForOnLowToo(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
 	srv.spend.Set(spend.Low)
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Working })
-	if err := srv.askTour(id); err == nil {
+	if err := srv.askTour(id); err == nil || srv.tourWouldFail(id) == nil {
 		t.Fatal("typed into one that's working")
 	}
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Error })
@@ -80,6 +81,21 @@ func TestTourIsAskedForOnLowToo(t *testing.T) {
 		t.Fatalf("its work isn't finished: %v", err)
 	}
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Done })
+	must(t, srv.tourWouldFail(id))
+	ts.update(id, func(r *store.TabRecord) bool { r.Draft = true; return true })
+	if err := srv.tourWouldFail(id); err != errHeldDraft {
+		t.Errorf("with something typed there: %v", err)
+	}
+	w := splitsWindow(t, srv)
+	w.tour(protocol.Message{Type: protocol.TypeTour, ID: "can", Tab: id, Name: protocol.TourCan})
+	w.mu.Lock()
+	if !slices.ContainsFunc(w.queue, func(m protocol.Message) bool {
+		return m.ID == "can" && strings.HasPrefix(m.Text, "It can't be asked for a tour now: it ")
+	}) {
+		t.Errorf("the window isn't told why: %+v", w.queue)
+	}
+	w.mu.Unlock()
+	ts.update(id, func(r *store.TabRecord) bool { r.Draft = false; return true })
 	must(t, srv.askTour(id))
 	eventually(t, 5*time.Second, "it to be typed", func() bool { return strings.Contains(screenOf(ts, id), "The user would like a tour") })
 	if ts.Get(id).Record.Claude.TourFrom.IsZero() {

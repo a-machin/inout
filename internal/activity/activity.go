@@ -3,6 +3,7 @@ package activity
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,32 +54,46 @@ func Read(ctx context.Context, r conversation.Reader, session string) (Result, e
 // ReadEdits is the successful edits the session and its subagents made, newest
 // first: the cap counts edits alone, and more of each one's text is kept.
 func ReadEdits(ctx context.Context, r conversation.Reader, session string) (Result, error) {
+	out, _, err := ReadEditsSince(ctx, r, session, "")
+	return out, err
+}
+
+// ReadEditsSince is ReadEdits for a caller that keeps what it read, with the
+// version of the files that was in. was is the version the caller has, "" for
+// none: when now is the same, nothing was read, out is empty and what the
+// caller has still holds. now is "" when a file couldn't be read, so the next
+// time reads them all again.
+func ReadEditsSince(ctx context.Context, r conversation.Reader, session, was string) (out Result, now string, err error) {
 	src, err := find(ctx, r, session)
 	if err != nil {
-		return Result{}, err
+		return Result{}, "", err
+	}
+	subs, unread, subsErr := r.Subagents(src.Path)
+	missed := subsErr != nil || unread > 0
+	subs = slices.DeleteFunc(subs, func(s conversation.Source) bool { return !shown(src, s) })
+	many := len(subs) > maxSubLogs
+	if many {
+		slices.SortStableFunc(subs, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
+		subs = subs[:maxSubLogs]
+	}
+	// Taken before the files are read, so what's written meanwhile makes them
+	// a later version.
+	if now = version(many, append([]conversation.Source{src}, subs...)); now == was && !missed {
+		return Result{}, now, nil
 	}
 	opts := options{limit: maxBytes, textMax: maxEditText, editsOnly: true}
-	out, err := read(ctx, r, src.Path, session, opts)
-	if err != nil {
-		return Result{}, err
+	if out, err = read(ctx, r, src.Path, session, opts); err != nil {
+		return Result{}, "", err
 	}
-	subs, unread, err := r.Subagents(src.Path)
-	if err != nil || unread > 0 {
-		out.Partial = true
-	}
-	subs = slices.DeleteFunc(subs, func(s conversation.Source) bool { return !shown(src, s) })
-	if len(subs) > maxSubLogs {
-		slices.SortStableFunc(subs, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
-		subs, out.Partial = subs[:maxSubLogs], true
-	}
+	out.Partial = out.Partial || missed || many
 	opts.sub = true
 	for _, sub := range subs {
 		got, err := read(ctx, r, sub.Path, session, opts)
 		if ctx.Err() != nil {
-			return Result{}, ctx.Err()
+			return Result{}, "", ctx.Err()
 		}
 		if err != nil {
-			out.Partial = true
+			out.Partial, missed = true, true
 			continue
 		}
 		out.Events = append(out.Events, got.Events...)
@@ -88,7 +103,21 @@ func ReadEdits(ctx context.Context, r conversation.Reader, session string) (Resu
 	if len(out.Events) > maxEvents {
 		out.Events, out.Partial = out.Events[:maxEvents], true
 	}
-	return out, nil
+	if missed {
+		now = ""
+	}
+	return out, now, nil
+}
+
+// version is the files' paths, sizes and times, and whether there are more
+// than are read.
+func version(more bool, files []conversation.Source) string {
+	var b strings.Builder
+	fmt.Fprint(&b, more)
+	for _, f := range files {
+		fmt.Fprintf(&b, "\n%s %d %d", f.Path, f.Size, f.Modified.UnixNano())
+	}
+	return b.String()
 }
 
 // shown is whether Changes has the edits of sub, a subagent of session. Claude
