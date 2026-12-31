@@ -29,6 +29,8 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	known, _ := acts.Find(a.Name)
 	if m.actOpen(a) {
 		answer = protocol.Act{Said: actThere}
+	} else if known.Goes && a.Unsent && m.programKeys() != "" {
+		answer.Unsent = true // the rest of it would go wherever this went
 	} else if !m.busyFor(known) {
 		answer, cmd = m.act(a, known.Goes)
 	}
@@ -468,7 +470,11 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		}
 		return m.CloseFloat(), ""
 	case acts.GoToProject:
-		return m.intoProject(a.Project), ""
+		cmd = m.intoProject(a.Project)
+		if m.shell.focus == BlockList {
+			m.Focus(BlockTerminal) // the user didn't pick it, and in the list their letters would be commands
+		}
+		return cmd, ""
 	case "project-changes":
 		if f, up := m.shell.float.(*changesFloat); up && f.project == a.Project {
 			return nil, ""

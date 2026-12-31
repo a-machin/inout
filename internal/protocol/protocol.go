@@ -577,6 +577,11 @@ type Act struct {
 	Undo string `json:"undo,omitempty"`
 	Why  string `json:"why,omitempty"`
 	Busy bool   `json:"busy,omitempty"`
+
+	// Unsent, to the window, is that the tab with its keys has something half
+	// typed or a question up, which only matters while a program has the keys.
+	// In an answer that's Busy it's why.
+	Unsent bool `json:"unsent,omitempty"`
 }
 
 // SideInfo names a tab's side view. Rev goes up each time the view is set.

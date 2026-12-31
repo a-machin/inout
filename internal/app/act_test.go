@@ -176,6 +176,19 @@ func TestGoingBackWaitsForAshToStopTyping(t *testing.T) {
 	}
 }
 
+// A line half typed is left alone while its program has the keys. In a list
+// they aren't typing it, so there the window goes.
+func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
+	for _, on := range []BlockID{BlockTerminal, BlockList} {
+		h := stepWindow(t, "a1")
+		h.m.Focus(on)
+		got := h.acts(protocol.Act{Name: acts.GoToProject, Project: "pb", Unsent: true})
+		if waits := on == BlockTerminal; got.Busy != waits || got.Unsent != waits || (h.m.focused == "a1") != waits {
+			t.Errorf("with the keys in %v: %+v, on %s", on, got, h.m.focused)
+		}
+	}
+}
+
 func TestNowhereToGoBackToIsSaid(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs[:1])
 	if got := h.acts(protocol.Act{Name: "previous-session"}); got.Why != "No previous session" {
