@@ -303,11 +303,12 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest, pf.heldFor(tab, p.ID)) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
 		}
-		if r.Key == "" && !pf.names(r, p, false) {
-			continue // to all, which isn't worth a turn
+		named := pf.names(r, p, newest || pf.heldFor(tab, p.ID))
+		if !named && (r.Key == "" || slices.Contains(p.Affects, "all")) || s.pastFor(r, p, named) {
+			continue // to all, which isn't worth a turn, or old
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
 			if at := s.dueAt(r, p); s.now().Before(at) {

@@ -375,6 +375,8 @@ func (s *Server) registerMCPCalls() {
 				return nil, err
 			}
 		}
+		follows := s.followed(target.ID, records, post)
+		post.Tabs = append(post.Tabs, follows...)
 		posted, err := s.postToForum(target.ID, post)
 		if err != nil {
 			return nil, err
@@ -388,6 +390,10 @@ func (s *Server) registerMCPCalls() {
 			line = "(from " + from.Home + ") " + line
 		}
 		s.recordIn(target.ID, protocol.NotifyForum, caller, line, "")
+		says := ""
+		if posted.Corrects == "" {
+			says = s.whoIsWoken(target.ID, posted, follows, r.Kind == "forum")
+		}
 		if len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
@@ -397,10 +403,16 @@ func (s *Server) registerMCPCalls() {
 			} else if r.Kind != "forum" { // whose @ takes only a key
 				who = whoThereIs(records, r.ID)
 			}
-			return posted.ID + ", but " + namedNobody(records, none, where) + who, nil
+			if says != "" {
+				says = ". Also, " + says
+			}
+			return posted.ID + ", but " + namedNobody(records, none, where) + who + says, nil
 		}
 		if posted.Corrects != "" {
 			return posted.ID + ", " + s.whoIsTold(target.ID, posted), nil
+		}
+		if says != "" {
+			return posted.ID + ", " + says, nil
 		}
 		return posted.ID, nil
 	}
