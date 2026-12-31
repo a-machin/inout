@@ -61,7 +61,7 @@ These steps guard against mistakes and overreach, not against a program that set
 
 Two cases come out lower than they need to. A session the user starts with `inout tab new` in a shell a plugin opened counts as nobody's, though one they start by typing `claude` there is theirs. And a main agent that had a new one put above it before this counts as started by the new one, if the plugin hadn't seen it yet.
 
-The plugin's half goes in first or with InOut's, never after. An older plugin takes a tab with no `placed` for the user's, so a move InOut can't put a name to would raise a session.
+The plugin's half goes in first or with InOut's, never after. An older plugin takes a tab with no `placed` for the user's, so a move InOut can't put a name to would raise a session. Going back to an older plugin does the same to the sessions held because nobody is known to have opened them: they go to their project's step.
 
 ## Our calls
 
