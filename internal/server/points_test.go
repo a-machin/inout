@@ -1,8 +1,11 @@
 package server
 
 import (
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -58,6 +61,64 @@ func TestPointsLeaveAVeryLongMessageAlone(t *testing.T) {
 	long := strings.Replace(threeThings, "\n", " "+strings.Repeat("a word ", 1000)+"\n", 1)
 	if note := hook(hisPrompt(long)); note == "" || len(lists()) != 1 {
 		t.Errorf("one of %d characters: %q, %d lists", len(long), note, len(lists()))
+	}
+}
+
+// It may have had numbers of its own, so bare ones in the reply can be about it.
+func TestPointsAreNotTickedByTheReplyToAVeryLongMessage(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(hisPrompt("1. the header\n2. the footer\n3. the logo\n\n" + strings.Repeat("and more of the log\n", pointsRead/20+1)))
+	hook(itsReply("1. Done"))
+	if got := listsOf(lists()); got != "A* - - -" {
+		t.Fatalf("after bare numbers: %q", got)
+	}
+	hook(itsReply("Point A1: done"))
+	if got := listsOf(lists()); got != "A* done - -" {
+		t.Errorf("after one by name: %q", got)
+	}
+}
+
+// While a slow reply is read, no tool's hook waits for it, and a message of the
+// user's counts from when it came: what the session raises after that is new.
+func TestPointsWaitForNoMoreThanTheyNeed(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	now := time.Now().Add(time.Hour)
+	srv.mu.Lock()
+	srv.clock = func() time.Time { return now }
+	srv.mu.Unlock()
+	done := srv.tabs.onePointsEvent(id) // as while a reply is read
+	free := make(chan struct{})
+	go func() { defer close(free); srv.points(id, claude.Event{Name: "PreToolUse"}, false) }()
+	select {
+	case <-free:
+	case <-time.After(5 * time.Second):
+		t.Error("a tool's hook waited")
+	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		srv.points(id, hisPrompt("1. the header\n2. the footer\n3. the logo"), false)
+	}()
+	noted := func() bool { return srv.tabs.Get(id).Record.Claude.UserPromptAt.Equal(now) }
+	for range 300 {
+		if noted() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !noted() {
+		t.Error("his message wasn't noted until the reply had been read")
+	}
+	if n := len(lists()); n != 1 {
+		t.Errorf("%d lists before the reply had been read, want 1", n)
+	}
+	done()
+	<-read
+	if n := len(lists()); n != 2 {
+		t.Errorf("%d lists after it, want 2", n)
 	}
 }
 
@@ -291,6 +352,225 @@ func TestPointsDismissed(t *testing.T) {
 	srv.tabs.dismissPoint(id, l[1].ID, 0)
 	if got := lists(); len(got) != 0 {
 		t.Fatalf("a whole list dismissed: %+v", got)
+	}
+}
+
+// Taking the secrets out of a long reply takes long enough to be felt in every
+// tab, if they all wait for it.
+func TestPointsHoldNoTabUpWhileSecretsAreTakenOut(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	cleaned := 0
+	srv.beforeClean = func() {
+		cleaned++
+		free := make(chan struct{})
+		go func() {
+			defer close(free)
+			// What a window asks for, of this tab too.
+			srv.tabs.Get(id)
+			srv.tabs.listedRecord(id)
+			srv.tabs.typedFor(id, "a key")
+			srv.tabs.dismissPoint(id, "no such list", 1)
+		}()
+		select {
+		case <-free:
+		case <-time.After(5 * time.Second):
+			t.Error("the tabs were held up")
+		}
+	}
+	hook(hisPrompt(threeThings))
+	if cleaned == 0 {
+		t.Error("nothing was taken out of the message, so this shows nothing about it")
+	}
+	cleaned = 0
+	hook(itsReply("1. Done\n2. Doing\n3. Done"))
+	if l := lists(); cleaned != 3 || len(l) != 1 || statesOf(l[0]) != "done doing done" {
+		t.Errorf("%d answers cleaned: %+v", cleaned, l)
+	}
+}
+
+// whileCleaning has more happen while the first text after it is having its
+// secrets taken out, and gives back a wait for all of it. What more does goes on
+// beside that text for as long as it can, as another hook's would.
+func whileCleaning(t *testing.T, srv *Server, more func()) (wait func()) {
+	t.Helper()
+	first, all := true, make(chan struct{})
+	var mu sync.Mutex
+	srv.beforeClean = func() {
+		mu.Lock()
+		was := first
+		first = false
+		mu.Unlock()
+		if !was {
+			return
+		}
+		go func() { defer close(all); more() }()
+		select {
+		case <-all:
+		case <-time.After(100 * time.Millisecond): // it waits for this one
+		}
+	}
+	return func() {
+		t.Helper()
+		select {
+		case <-all:
+		case <-time.After(10 * time.Second):
+			t.Fatal("what came meanwhile never ended, or never began")
+		}
+	}
+}
+
+// While a reply is read more can happen. Each answer still goes to the list it
+// was about, and undoes nothing that came meanwhile.
+func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
+	event := func(e claude.Event) func(*Server, string, []protocol.PointList) {
+		return func(srv *Server, id string, _ []protocol.PointList) { srv.points(id, e, false) }
+	}
+	for _, c := range []struct {
+		name      string
+		meanwhile func(srv *Server, id string, lists []protocol.PointList)
+		want      string // "*" for the list of his last message
+	}{
+		{"nothing", func(*Server, string, []protocol.PointList) {}, "A - done - | B* done - -"},
+		{"the older list dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[0].ID, 0) }, "B* done - -"},
+		{"both dismissed", func(srv *Server, id string, l []protocol.PointList) {
+			srv.tabs.dismissPoint(id, l[0].ID, 0)
+			srv.tabs.dismissPoint(id, l[1].ID, 0)
+		}, ""},
+		{"another point dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[1].ID, 3) }, "A - done - | B* done - x"},
+		{"his next message", event(hisPrompt("thanks")), "A - done - | B done - -"},
+		{"another list of his", event(hisPrompt("1. the menu\n2. the icon\n3. the name")), "A - done - | B done - - | C* - - -"},
+		{"/clear", event(claude.Event{Name: "SessionStart", Source: "clear"}), "A - done - | B* done - -"},
+		{"a later reply", event(itsReply("Point B1: not done\nPoint B2: done")), "A - done - | B* not-done done -"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, hook, lists := pointsTab(t, false)
+			id := srv.tabs.List()[0].Record.ID
+			hook(hisPrompt(threeThings))
+			hook(itsReply("nothing yet"))
+			hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+			before := lists()
+			wait := whileCleaning(t, srv, func() { c.meanwhile(srv, id, before) })
+			hook(itsReply("Point A2: done\n\n1. Done"))
+			wait()
+			if got := listsOf(lists()); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+			for _, l := range lists() {
+				if l.Tag != "C" && !l.Ended {
+					t.Errorf("list %s isn't known to have been answered", l.Tag)
+				}
+			}
+		})
+	}
+}
+
+// listsOf is each of lists by its letter, "*" for the one of his last message,
+// and its states.
+func listsOf(lists []protocol.PointList) string {
+	var out []string
+	for _, l := range lists {
+		now := ""
+		if l.Current {
+			now = "*"
+		}
+		out = append(out, l.Tag+now+" "+statesOf(l))
+	}
+	return strings.Join(out, " | ")
+}
+
+// A list whose turn is over with nothing said of a point is shown as having no
+// answer to it, so that isn't told before the answers are there.
+func TestPointsAreAsTheyWereUntilAReplyIsRead(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	before := lists()
+	var during []protocol.PointList
+	srv.beforeClean = func() { during = lists() }
+	hook(itsReply("1. Done\n2. Doing\n3. Done"))
+	if !reflect.DeepEqual(during, before) || len(during) != 1 {
+		t.Errorf("while the reply was read: %+v, want %+v", during, before)
+	}
+	if l := lists(); len(l) != 1 || !l[0].Ended || statesOf(l[0]) != "done doing done" {
+		t.Errorf("after it: %+v", l)
+	}
+}
+
+// The second comes before the first has been read, and is done with after it.
+func TestPointsTheLaterOfTwoRepliesWins(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	secondReads, firstIsIn := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	cleaned := 0
+	srv.beforeClean = func() {
+		mu.Lock()
+		cleaned++
+		n := cleaned
+		mu.Unlock()
+		switch n {
+		case 1:
+			go func() { srv.points(id, itsReply("Point A2: done"), false) }()
+			select {
+			case <-secondReads:
+			case <-time.After(100 * time.Millisecond): // it waits for this one
+			}
+		case 2:
+			close(secondReads)
+			<-firstIsIn
+		}
+	}
+	hook(itsReply("Point A2: doing"))
+	close(firstIsIn)
+	for range 200 {
+		if statesOf(lists()[0]) == "- done -" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("the points are %q, as the first reply said", statesOf(lists()[0]))
+}
+
+// A later reply can take back a "done". His next message, sent meanwhile,
+// clears away only what is settled once that has been read.
+func TestPointsTakenBackAsHeSendsMore(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	hook(itsReply("1. Done\n2. Done\n3. Done"))
+	wait := whileCleaning(t, srv, func() { srv.points(id, hisPrompt("thanks"), false) })
+	hook(itsReply("Point A2: not done"))
+	wait()
+	if got := listsOf(lists()); got != "A done not-done done" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// Only a damaged file has these. The answers are put in with every tab waiting,
+// so a mistake there would stop them all. The server here is a bare one, as
+// closing a whole one would wait for ever for the lock such a mistake keeps.
+func TestPointsOfTwoListsWithOneID(t *testing.T) {
+	list := func(tag string, n int) protocol.PointList {
+		return protocol.PointList{ID: "same", Tag: tag, Points: make([]protocol.Point, n), Current: true}
+	}
+	e := &entry{tab: Tab{Record: store.TabRecord{ID: "t", Points: []protocol.PointList{list("A", 2), list("B", 3), list("B", 3)}}}}
+	srv := &Server{tabs: &Tabs{tabs: map[string]*entry{"t": e}, events: idleEventQueue(), closed: true}} // closed saves nothing
+	ended := make(chan any, 1)
+	go func() {
+		defer func() { ended <- recover() }()
+		srv.points("t", itsReply("Point A1: done\nPoint B3: done"), false)
+	}()
+	select {
+	case bad := <-ended:
+		if bad != nil {
+			t.Fatalf("it would have stopped the server: %v", bad)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it never ended")
+	}
+	if got := listsOf(e.tab.Record.Points); got != "A* done - | B* - - done | B* - - done" {
+		t.Errorf("got %q", got)
 	}
 }
 

@@ -483,6 +483,9 @@ type Server struct {
 	// beforeArchive, when a test sets it, runs between autoArchive reading
 	// a project and archiving it.
 	beforeArchive func(id string)
+	// beforeClean, when a test sets it, runs before the secrets are taken out
+	// of each text kept with a list of points.
+	beforeClean func()
 	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
 	// waiting for no windows needn't wait for its next look.
 	updaterDone chan struct{}
