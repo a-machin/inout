@@ -72,7 +72,7 @@ func (m *Model) actOpen(a protocol.Act) bool {
 // keys, so it waits for anything Ash is doing, and while a plugin's strip
 // or float has them, as an answer may be half written there. One that stays waits only for
 // what it would change under them. from is the tab that asks: in a plugin's float
-// it was asked there.
+// or strip it was asked there.
 func (m *Model) busyFor(a acts.Act, from string) bool {
 	if m.typing() {
 		return true
@@ -81,7 +81,7 @@ func (m *Model) busyFor(a acts.Act, from string) bool {
 		return m.mode == modeCopy || m.mode == modeGrab || m.mode == modeCard || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.placeShowing() || m.dockKeys() || m.pluginUp() != "" && (from == "" || m.termID() != from) || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.placeShowing() || m.dockKeys() && (from == "" || m.dock.tab != from) || m.pluginUp() != "" && (from == "" || m.termID() != from) || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {

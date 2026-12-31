@@ -1000,6 +1000,9 @@ func (s *Server) registerTabCalls() {
 			if err := s.mayGo(caller, a.ID); err != nil {
 				return nil, err
 			}
+			if s.tabs.Get(a.ID) == nil { // it may have closed in that time
+				return nil, fmt.Errorf("no tab has the id %s", a.ID)
+			}
 		}
 		w := s.lastUsed()
 		if err := s.goTo(a.ID); err != nil {

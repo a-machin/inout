@@ -503,13 +503,14 @@ func (s *Server) mayGo(caller, id string) error {
 // an answer being typed, but not in caller, the tab that asked: it's at work, and
 // still says it has the question it was allowed to go on from. Notes save what's
 // typed, but not what's still to come. Nor does InOut know a line from a command
-// in a plugin's own tab, where the window waits (busyFor).
+// in a plugin's own tab, where the window waits (busyFor), unless it's caller's
+// own and so an agent's.
 func (s *Server) halfTypedIn(w *client, caller string) string {
 	w.mu.Lock()
 	id := w.focused
 	w.mu.Unlock()
 	t := s.tabs.Get(id)
-	if t == nil || t.Record.PluginsOwn() {
+	if t == nil || t.Record.PluginsOwn() && !(id == caller && holdsAgent(t.Record)) {
 		return ""
 	}
 	r := t.Record
