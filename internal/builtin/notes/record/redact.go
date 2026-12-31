@@ -240,6 +240,73 @@ func redactValues(text string) (cuts []span) {
 	return cuts
 }
 
+// redactBlocks redacts the blocks in ``` that are under a secret name and that
+// redactValues left: it looks only a little way past a name at first, where all it
+// sees of a long block is its first line, which can be empty, or $HOME. This is the
+// last pass, so what the others find inside a block, or after one that never closes,
+// is gone by now. All this does is take more.
+func redactBlocks(text string) (cuts []span) {
+	const space = " \t\n\v\f\r"
+	for from := 0; ; {
+		n := strings.Index(text[from:], "\n```")
+		if n < 0 {
+			return cuts
+		}
+		at := from + n + 1
+		from = at + len("```")
+		// The name is at the end of the last line before it that isn't empty.
+		until := len(strings.TrimRight(text[:at], space))
+		line := text[max(lineStart(text, until), until-weakLine):at]
+		var m []int
+		if strings.ContainsAny(line, ":=>→") {
+			for _, one := range nameAndSeparator().FindAllStringSubmatchIndex(line, -1) {
+				if one[1] == len(line) {
+					m = one
+				}
+			}
+		}
+		if m == nil {
+			continue
+		}
+		name, separator := strings.TrimLeft(line[m[2]:m[3]], "-"), line[m[3]:m[1]]
+		sure := hasSecret(name, "", false)
+		if !sure && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
+			strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
+			continue
+		}
+		start := lineAfter(text, at)
+		if strings.HasPrefix(text[start:], "```") {
+			continue // there's nothing in it
+		}
+		end, next := len(text), len(text)
+		if n := strings.Index(text[start:], "\n```"); n >= 0 {
+			end = start + n
+			next = end + len("\n```")
+		} else {
+			// It never closes, so only its first line that isn't empty is taken.
+			ranOut.Add(1)
+			for end = lineEnd(text, start); start < len(text) && strings.TrimSpace(text[start:end]) == ""; end = lineEnd(text, start) {
+				start = lineAfter(text, start)
+			}
+		}
+		it := text[start:end]
+		if strings.TrimSpace(it) == "" || already(text, start) || isPlaceholder(strings.TrimSpace(it)) ||
+			sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, false, false) {
+			continue
+		}
+		cuts = append(cuts, span{start, end, gone(it)})
+		from = next
+	}
+}
+
+// lineAfter is where the line after at's starts, or the end of text.
+func lineAfter(text string, at int) int {
+	if n := strings.IndexByte(text[at:], '\n'); n >= 0 {
+		return at + n + 1
+	}
+	return len(text)
+}
+
 // emptyAt says whether "" or ” is all that's given at at.
 func emptyAt(text string, at int) bool {
 	q := text[at:min(at+2, len(text))]
@@ -685,5 +752,6 @@ func redact(text string) *working {
 	w.takeSaid()
 	w.pass(strings.Contains(w.text, "|") && hasAny(w.small(), "pass", "pw", "pin", "login", "credential", "secret", "token", "key"), redactTables)
 	w.takeKeys()
+	w.pass(strings.Contains(w.text, "\n```"), redactBlocks)
 	return w
 }

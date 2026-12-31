@@ -139,14 +139,6 @@ func (how extent) spaced() bool { return how == toSpace || how == toArgument }
 // aren't would be read to its end at each. Nothing found is looked for further
 // on, as """ and what's in it may not close so soon.
 func firstLook(text string, at int, look func(text string) (start, end int), wanted func(start, end int) bool) (start, end int, ok bool) {
-	// Except a block in ```, under its name: the start of one that goes on for long
-	// can be an empty line, or $HOME. The search for where it closes ends at the next
-	// block, so reading each to its end costs no more than reading the text.
-	if at > 0 && text[at-1] == '\n' && strings.HasPrefix(text[at:], "```") {
-		if start, end = look(text); start < end && wanted(start, end) {
-			return start, end, true
-		}
-	}
 	for _, far := range []int{at + 5*weakLine, at + farthestClose + 100} {
 		far = min(far, len(text))
 		if start, end = look(text[:far]); start < end {
@@ -426,18 +418,7 @@ func below(text string, at int) (start, end int, ok bool) {
 			return start, start + n, true
 		}
 		ranOut.Add(1)
-		// It never closes, so only its first line that isn't empty is taken.
-		for start < len(text) {
-			next := lineEnd(text, start)
-			if strings.TrimSpace(text[start:next]) != "" {
-				return start, next, true
-			}
-			start = min(next+1, len(text))
-			if start < len(text) && text[start-1] == '\r' {
-				start++
-			}
-		}
-		return start, start, true
+		return start, lineEnd(text, start), true
 	}
 	end = lineEnd(text, at)
 	line := text[at:end]

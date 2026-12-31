@@ -107,6 +107,10 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"joined":             "--password 'a'\\''",
 		"empty, open":        "password=\"\"\"\n",
 		"in fences":          "password:\n```\n",
+		"in empty fences":    "password:\n```\n\n",
+		"in indented fences": "password:\n  ```\n\n",
+		"fences":             "```\n\n",
+		"variables, fenced":  "DB_PASS:\n```\n$HOME\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Repeat(piece, size/len(piece)) + ".a.a"
@@ -153,6 +157,10 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"run --password Zq7,zebra7:x1 --now", "run --token ab12;zebra7=ef56= x",
 		"password = \"\"\"\n" + lines + "\"\"\"", "password: \"" + lines + "\"", "SIGNING_KEY='" + lines + "'", "--password \"" + lines + "\"", "password:\n```\n" + lines + "```",
 		"password:\n```\n\nzebra7 maple", "password:\r\n```\r\n\r\n \r\nzebra7\r\n", "password:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600),
+		// A block that isn't seen to close must not take the next name with it before what that's given is found.
+		"password:\n```\n\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n", "DB_PASS:\n```\n$HOME\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n",
+		"password:\n```\n\npassphrase:\nswordfish horse battery zebra7\n", "  password:\n  ```\n\n  passphrase:\n  swordfish horse battery zebra7\n  ```\n",
+		"password:\n```\n\n| user | login |\n|---|---|\n| sam | zebra7 |\n",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
 		"curl -d 'a;b' -u sam:zebra7 https://x.example", `curl -d "a&b" --user=sam:zebra7 https://x.example`, `["curl", "-u", "sam:zebra7"]`,
@@ -276,6 +284,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
+		"Steps:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "Login:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "DB_PASS:\n```\n$HOME\n```\n",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
 		if got := Redact(text); got != text {
