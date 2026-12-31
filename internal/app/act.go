@@ -467,9 +467,7 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		}
 		return m.CloseFloat(), ""
 	case acts.GoToProject:
-		cmd = m.SelectProject(a.Project)
-		m.Focus(BlockTerminal)
-		return cmd, ""
+		return m.intoProject(a.Project), ""
 	case "project-changes":
 		if f, up := m.shell.float.(*changesFloat); up && f.project == a.Project {
 			return nil, ""

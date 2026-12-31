@@ -178,6 +178,7 @@ func (m *Model) shellAnswered(ask, id string) {
 		if a, ok := f.askedBefore(ask); ok {
 			if _, there := f.shellTab(m, id); !there {
 				m.notice = newTabEnded
+				m.lose(heldChars(a.held))
 				return
 			}
 			for _, msg := range a.held {
@@ -206,6 +207,15 @@ func (m *Model) shellAnswered(ask, id string) {
 	}
 }
 
+// loseBefore gives up on the shells asked for before the last, and what was typed
+// for them.
+func (f *scopeFloat) loseBefore(m *Model) {
+	for _, a := range f.before {
+		m.lose(heldChars(a.held))
+	}
+	f.before = nil
+}
+
 // askedBefore takes the ask with message id out of those before the last, and
 // gives it.
 func (f *scopeFloat) askedBefore(id string) (a shellAsk, ok bool) {
@@ -222,7 +232,9 @@ func (f *scopeFloat) askedBefore(id string) (a shellAsk, ok bool) {
 // message id, why being in the bottom bar.
 func (m *Model) shellRefused(id string) {
 	for _, f := range m.scopesUp() {
-		f.askedBefore(id)
+		if a, ok := f.askedBefore(id); ok {
+			m.lose(heldChars(a.held))
+		}
 		if id != "" && f.ask == id {
 			f.goBack(m, m.notice)
 		}
@@ -233,16 +245,15 @@ func (m *Model) shellRefused(id string) {
 // goes back to the tab A asked from, or closes when it opened for this one.
 // What A types goes nowhere until they've paused, as it was for that one.
 func (f *scopeFloat) goBack(m *Model, why string) {
-	lost := heldChars(m.floatHeld)
 	if f.back == "" {
 		m.takeDownFloats(func(x Float) bool { return x == Float(f) })
 	} else {
 		before := f.before
+		f.before = nil
 		f.show(m, f.back)
 		f.before = before
 	}
 	m.stopTyping(cmp.Or(why, newTabLate))
-	m.notSent(lost)
 }
 
 // after is what f shows once its shell or pin id has gone: the next one, else

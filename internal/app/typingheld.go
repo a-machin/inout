@@ -105,19 +105,14 @@ func (m *Model) stopOver() {
 	if m.stoppedAt.IsZero() || m.now().Sub(m.stoppedAt) < typingPause {
 		return
 	}
-	says := strings.HasSuffix(m.notice, typeAgain)
 	if m.sendStopped() {
-		if says {
-			m.notice = ""
-		}
 		return
 	}
-	if says {
+	if strings.HasSuffix(m.notice, typeAgain) {
 		m.notice = stoppedWhy(m.notice)
 	}
-	n := m.stopped.chars
+	m.lose(m.stopped.chars)
 	m.typeAnew()
-	m.notSent(n)
 }
 
 // sendStopped sends what's held to the program it's for and has the keys work
@@ -133,17 +128,40 @@ func (m *Model) sendStopped() bool {
 		m.drafts(msg)
 	}
 	m.nowTyping("")
+	if strings.HasSuffix(m.notice, typeAgain) {
+		m.notice = ""
+	}
 	return true
 }
 
-// notSent has the bottom bar say that n characters that were held go nowhere,
-// before what it says already.
-func (m *Model) notSent(n int) {
-	said := characters(n)
-	if said == "" {
+// lose counts n characters that were held as going nowhere, for sayLost.
+func (m *Model) lose(n int) { m.lost += n }
+
+// sayLost has the bottom bar say how many characters have just been lost, before
+// what it says already and with those it says were lost before. It comes at the
+// end of an update, as what loses them often goes on to say why.
+func (m *Model) sayLost() {
+	if m.lost == 0 {
 		return
 	}
-	m.notice = strings.TrimSuffix(said+" not sent. "+m.notice, ". ")
+	says := func(n int) string { return characters(n) + " not sent" }
+	n := m.lost
+	if was := says(m.lostSaid); m.lostSaid > 0 && strings.HasPrefix(m.notice, was) {
+		n += m.lostSaid
+		m.notice = strings.TrimPrefix(strings.TrimPrefix(m.notice, was), ". ")
+	}
+	m.lost, m.lostSaid = 0, n
+	m.notice = strings.TrimSuffix(says(n)+". "+m.notice, ". ")
+}
+
+// typedChars is how many characters msgs, keys and pastes, come to, less what's
+// been rubbed out.
+func typedChars(msgs ...tea.Msg) int {
+	var held stoppedKeys
+	for _, msg := range msgs {
+		held.add(msg)
+	}
+	return held.chars
 }
 
 // heldChars is how many characters msgs, keys and pastes, come to, less what's
@@ -163,8 +181,9 @@ func heldChars(msgs []protocol.Message) int {
 // dropStopped is typeAnew for one of InOut's own keys or a click, which the
 // bottom bar follows with how much is dropped.
 func (m *Model) dropStopped() {
-	if n := m.stopped.count(); n != "" {
-		m.notice = n + " not sent"
+	if n := m.stopped.chars; n > 0 {
+		m.notice = ""
+		m.lose(n)
 	}
 	m.typeAnew()
 }
@@ -272,6 +291,10 @@ func (m *Model) typedOffline(msg tea.Msg) {
 		return
 	}
 	id := m.programKeys()
+	if f := m.openTabFloat(); m.forTab() || f != nil && f.Tab() == "" {
+		m.lose(typedChars(msg)) // for a tab the old server was to make
+		return
+	}
 	if id == "" || tabIndex(m.panelTabs, id) >= 0 || !m.listed(id) {
 		return
 	}

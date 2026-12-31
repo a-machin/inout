@@ -151,9 +151,8 @@ func (m *Model) sendHeld() {
 
 // loseHeld is dropHeld for what will never be sent, which the bottom bar says.
 func (m *Model) loseHeld() {
-	n := heldChars(m.floatHeld)
+	m.lose(heldChars(m.floatHeld))
 	m.dropHeld()
-	m.notSent(n)
 }
 
 func (m *Model) dropHeld() { m.floatHeld, m.heldBytes, m.openHeld = nil, 0, false }

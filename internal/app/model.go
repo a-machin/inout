@@ -468,6 +468,8 @@ type Model struct {
 	// wentInto is the tab a project picked by name opened, until the user types,
 	// for the bottom bar (listHint).
 	wentInto   string
+	lost       int       // characters held that are going nowhere, until the bar says so (sayLost)
+	lostSaid   int       // how many it last said
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
 	// reviewOn is the tab that took the user to, or one they've gone on to since,
@@ -710,6 +712,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.followFilled()
 	m.keepPlaces(was.focused, place)
 	m.syncGutter()
+	if m.focused != m.wentInto {
+		m.wentInto = ""
+	}
+	m.sayLost()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
 
@@ -971,7 +977,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// float waits for the tab the new server names.
 			f.tab, f.was = "", true
 		}
-		m.dropHeld()
+		m.loseHeld()
 		m.leaveCopy()
 		m.parked = nil
 		m.pendingCopy = nil
@@ -996,7 +1002,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.shellAfter = nil
 		for _, f := range m.scopesUp() {
-			f.before = nil
+			f.loseBefore(m)
 			if f.coming != "" {
 				f.goBack(m, newTabLate) // what it asked for isn't coming
 			}

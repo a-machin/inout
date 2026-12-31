@@ -356,6 +356,21 @@ func TestAKeyBeforeThePauseIsNoticed(t *testing.T) {
 	}
 }
 
+// Typing on through a refusal, the bar has one count for all of it.
+func TestTypingThroughARefusalIsCountedOnce(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	h.srv.silent = true
+	h.press("ctrl+t")
+	typeText(h, "hello")
+	refuse(h, "no room")
+	typeText(h, " there")
+	paused(h, step)
+	if want := "11 characters not sent. no room"; h.m.notice != want {
+		t.Errorf("the bar says %q, want %q", h.m.notice, want)
+	}
+}
+
 // What's dropped is said even when the bar has come to say something else.
 func TestWhatsDroppedIsSaidOverAnotherNotice(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)

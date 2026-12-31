@@ -437,7 +437,7 @@ func TestANewTabThatEndsAtOnce(t *testing.T) {
 			ask := h.srv.last(t, protocol.TypeNew).ID
 			typeText(h, "lost")
 			c.end(h, ask)
-			if want := c.says + ". " + typeAgain; h.m.notice != want {
+			if want := "4 characters not sent. " + c.says + ". " + typeAgain; h.m.notice != want {
 				t.Errorf("it says %q, want %q", h.m.notice, want)
 			}
 			h.stillTyping()

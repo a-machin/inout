@@ -50,7 +50,7 @@ func (m *Model) intoProject(id string) tea.Cmd {
 // bar say how to get to its sessions list (listHint).
 func (m *Model) keysInto(id string) {
 	_, _, coming := m.fixedComing()
-	opened := !m.goingEmpty() && (!m.nothingOpen() || m.projectOf(m.focused) == id)
+	opened := m.focused != "" && !m.goingEmpty() && (!m.nothingOpen() || m.projectOf(m.focused) == id)
 	if !opened && !coming {
 		m.Focus(BlockList)
 		return
@@ -67,7 +67,7 @@ func (m *Model) keysInto(id string) {
 // next pane.
 func (m *Model) listHint() (Hint, bool) {
 	if m.wentInto == "" || m.focused != m.wentInto || !m.set.KeyHints ||
-		m.mode != modeTab || m.shell.float != nil || m.shell.focus != BlockTerminal || m.dockKeys() {
+		m.mode != modeTab || m.shell.float != nil || m.shell.focus != BlockTerminal || m.dockKeys() || !m.focusable(BlockList) {
 		return Hint{}, false
 	}
 	a, label := keys.FocusList, "sessions list"

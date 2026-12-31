@@ -57,6 +57,7 @@ type cameFrom struct {
 // why is what happened, for the bottom bar, which also says what to do.
 func (m *Model) stopTyping(why string) {
 	m.typedAway()
+	m.lose(m.stopped.chars) // held for something before this
 	if !strings.HasSuffix(why, typeAgain) {
 		why = strings.TrimSuffix(why, ".") + ". " + typeAgain
 	}

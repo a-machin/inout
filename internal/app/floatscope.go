@@ -144,6 +144,7 @@ func (f *scopeFloat) Dims() bool  { return true }
 // follows tells the server its tab isn't shown, and the tab's program keeps
 // running.
 func (f *scopeFloat) Closed(m *Model) {
+	f.loseBefore(m)
 	if p := m.settingsPage; p != nil {
 		p.closedOn = p.presses
 	}
@@ -278,6 +279,7 @@ func (f *scopeFloat) show(m *Model, name string) {
 	}
 	m.leaveCopy()
 	m.loseHeld()
+	f.loseBefore(m)
 	f.pick(m, name)
 	m.syncShow()
 	f.arrive(m)

@@ -440,7 +440,7 @@ func (m *Model) syncTabTyped() {
 		}
 		m.sendTyped(tab, t.msg)
 	}
-	m.notSent(lost.chars)
+	m.lose(lost.chars)
 }
 
 // forgetAsk has message ask no longer waited on, its tab being here as far as
@@ -550,7 +550,7 @@ func (m *Model) giveUpLate() {
 		f.before = slices.DeleteFunc(f.before, func(a shellAsk) bool {
 			if late(a.at) {
 				m.notice = newTabLate
-				m.notSent(heldChars(a.held))
+				m.lose(heldChars(a.held))
 			}
 			return late(a.at)
 		})

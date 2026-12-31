@@ -54,6 +54,9 @@ func TestPickingAnEmptyProject(t *testing.T) {
 			h.answerAll()
 			do(h, "pe", "empty")
 			wantFocus(t, h, BlockList, how)
+			h.srv.take()
+			h.press("j", "2", "enter") // the list still has the project left
+			h.srv.none(t, protocol.TypeShow)
 		})
 	}
 }
