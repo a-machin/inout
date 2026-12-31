@@ -58,6 +58,7 @@ type dockState struct {
 	of      string
 	cardOf  string
 	keep    bool     // it always has a line for a session Claude runs in
+	handed  string   // the session whose strip gave the keys back under a float or a box
 	stopped bool     // its program kept ending, so it isn't started again
 	hidden  bool     // its plugin hid it
 	coming  bool     // asked for, and its tab not here yet
@@ -268,17 +269,41 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	m.syncShow()
 }
 
-// stripHandsBack holds what the user types for a moment as the plugin takes the
-// keys out of its strip, which it also does by itself once nothing waits there.
-// They may have only just stepped in, or be about to press enter on what has
-// gone. A key that leaves or sends is them doing it, so the next are for Claude.
+// stripHandsBack is the plugin taking the keys out of its strip, which it also
+// does by itself once nothing waits there. The user may have only just stepped
+// in, or be about to press enter on what has gone, so what they type is held for
+// a moment. A key that leaves or sends is them doing it, so the next are for
+// Claude. Under a float or a box of InOut's, which has the keys, it waits for that.
 func (m *Model) stripHandsBack() {
-	if !m.dockKeys() || !m.stoppedAt.IsZero() || m.midTyping() && endedIt(m.lastTyped.key) {
+	switch {
+	case m.stripIn() == "":
+	case m.mode != modeTab || m.shell.float != nil:
+		m.dock.handed = m.focused
+	case m.dockKeys() && !(m.midTyping() && endedIt(m.lastTyped.key)):
+		m.holdForStrip()
+	}
+}
+
+// stripHandedBack holds it once what was over the strip has gone, when that left
+// the user at the session.
+func (m *Model) stripHandedBack() {
+	if m.dock.handed == "" || m.mode != modeTab || m.shell.float != nil {
+		return
+	}
+	at := m.dock.handed
+	m.dock.handed = ""
+	if at == m.focused && !m.dock.in && m.shell.focus == BlockTerminal {
+		m.holdForStrip()
+	}
+}
+
+func (m *Model) holdForStrip() {
+	if !m.stoppedAt.IsZero() {
 		return
 	}
 	why, typing := "The strip gave the keys back", m.midTyping()
 	if p, ok := m.dockPanel(); ok && p.Plugin == decisionsPlugin {
-		why = "No decision is left here: the last was answered, or taken as the session's own call"
+		why = "No decision is left here: the last was answered, put aside or taken as the session's own call"
 	}
 	m.stopTyping(why)
 	if !typing {

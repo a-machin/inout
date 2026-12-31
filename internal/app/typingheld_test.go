@@ -803,15 +803,25 @@ func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
 		wantKeyTo(t, h, "after a pause", "a1")
 	}
 
-	// With a float over the strip the keys are the float's.
-	h, _ := stripWindow(t)
-	h.press("ctrl+b", "?")
-	if h.m.shell.float == nil {
-		t.Fatal("no float opened")
-	}
-	h.server(leave)
-	if !h.m.stoppedAt.IsZero() {
-		t.Error("typing in a float over the strip was stopped")
+	// With a float or a box over the strip the keys are for that, and held once
+	// it has gone.
+	for over, keys := range map[string][2]string{"help": {"?", "esc"}, "the prefix": {"", "esc"}} {
+		h, step := stripWindow(t)
+		h.press("ctrl+b")
+		if keys[0] != "" {
+			h.press(keys[0])
+		}
+		h.server(leave)
+		if !h.m.stoppedAt.IsZero() {
+			t.Errorf("typing in %s over the strip was stopped", over)
+		}
+		h.press(keys[1])
+		if h.m.shell.float != nil || h.m.mode != modeTab {
+			t.Fatalf("%s is still up", over)
+		}
+		wantKeyTo(t, h, "once "+over+" has gone", "")
+		paused(h, step)
+		wantKeyTo(t, h, "and after a pause", "a1")
 	}
 }
 

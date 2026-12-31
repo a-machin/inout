@@ -149,7 +149,7 @@ func (m *Model) sayToast(t *toast) bool {
 			return false
 		}
 		if t.kind == toastDone {
-			if m.toast != nil {
+			if m.toast != nil && m.toast.kind != toastPlugin {
 				m.clearToast() // what it said of the session is over
 			}
 			return false

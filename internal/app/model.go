@@ -683,6 +683,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rewindGone(was.notice, msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
+	m.stripHandedBack()
 	m.syncAsk()
 	m.syncStuckBox()
 	m.syncOffer()
