@@ -4,15 +4,18 @@
 package term
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/kitty"
@@ -353,9 +356,49 @@ func (t *Term) sendKey(k uv.Key) {
 
 // Paste sends text as a paste, bracketed if the program asked for that.
 func (t *Term) Paste(text string) {
+	text = Pasteable(text)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.emu.Paste(text)
+}
+
+// Pasteable is text without the codes that start and end a paste, as other
+// terminals have it: after one, the rest would reach the program as keys.
+func Pasteable(text string) string {
+	if !strings.Contains(text, "~") {
+		return text
+	}
+	out := make([]byte, 0, len(text))
+	for i := range len(text) {
+		out = append(out, text[i])
+		if text[i] == '~' { // looked at in what's kept, as taking one out can make another
+			out = out[:len(out)-pasteCode(out)]
+		}
+	}
+	return string(out)
+}
+
+// pasteCode is how many bytes at the end of b, up to its "~", are a code that
+// starts or ends a paste, 0 for none.
+func pasteCode(b []byte) int {
+	at := len(b) - 1
+	for at > 0 && strings.IndexByte("0123456789;:", b[at-1]) >= 0 {
+		at--
+	}
+	first, _, _ := strings.Cut(strings.ReplaceAll(string(b[at:len(b)-1]), ":", ";"), ";")
+	if first = strings.TrimLeft(first, "0"); first != "200" && first != "201" {
+		return 0
+	}
+	before := b[:at]
+	switch r, size := utf8.DecodeLastRune(before); {
+	case bytes.HasSuffix(before, []byte("\x1b[")):
+		at -= 2
+	case r == '\u009b', r == utf8.RuneError && size == 1 && before[at-1] == 0x9b: // the same in one character, and in one byte
+		at -= size
+	default:
+		return 0
+	}
+	return len(b) - at
 }
 
 // Focus tells the program it was shown (in) or hidden (out): ESC [ I or

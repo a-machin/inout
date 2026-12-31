@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -794,6 +796,7 @@ func wakeText(p work.Post) string {
 	if from == "A" {
 		from = "the user" // the key their posts are stored under
 	}
+	from, kind := typedLine(from), typedLine(p.Kind)
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 	first = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
@@ -808,8 +811,15 @@ func wakeText(p work.Post) string {
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, kind, first, end, work.ReadFrom(p.ID))
 }
+
+// typedLine is others' words on one line, for InOut to type into a session: no
+// character of theirs can press a key there.
+func typedLine(text string) string { return claude.OneLineWhole(ansi.Strip(text)) }
+
+// typedWhole is typedLine with all of it and its line breaks.
+func typedWhole(text string) string { return claude.Lines(ansi.Strip(text), math.MaxInt) }
 
 // projectRecords is the records of the tabs in project.
 func projectRecords(tabs []*Tab, project string) []store.TabRecord {

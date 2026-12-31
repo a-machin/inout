@@ -197,7 +197,7 @@ func (ts *Tabs) looseEndsFine(tab string, now time.Time) {
 func looseEndsText(ends []string) string {
 	var list strings.Builder
 	for i, e := range ends {
-		fmt.Fprintf(&list, " %d. %s", i+1, strings.TrimRight(e, ". ")+".")
+		fmt.Fprintf(&list, " %d. %s", i+1, strings.TrimRight(typedLine(e), ". ")+".")
 	}
 	return "The user now wants the loose ends you left in this work finished, even any you were told to leave before:" + list.String() +
 		" Then call loose_ends with what's still left, or an empty list."

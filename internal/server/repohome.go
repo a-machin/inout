@@ -202,7 +202,7 @@ func (s *Server) chooseHome(repo, named, name string) (work.Project, error) {
 		return none, err
 	}
 	if !found {
-		if p, err = s.work.Create(cmp.Or(name, filepath.Base(repo)), "", time.Now()); err != nil {
+		if p, err = s.newProject(cmp.Or(name, filepath.Base(repo)), "", time.Now()); err != nil {
 			return none, err
 		}
 	}

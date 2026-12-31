@@ -246,6 +246,11 @@ func TestPointsAreOnlyHisOwn(t *testing.T) {
 	if hook(hisPrompt(brief)); len(lists()) != 0 {
 		t.Error("the brief an agent started it with made a list")
 	}
+	// What's typed goes without the codes that end a paste, and is known without them.
+	srv.tabs.typedFor(id, "Look:\x1b[201~\n"+threeThings)
+	if hook(hisPrompt("Look:\n" + threeThings)); len(lists()) != 0 {
+		t.Error("an agent's text with a code in it made a list")
+	}
 	// The same words from him do, and so does a message with "yes" in it.
 	if hook(hisPrompt("yes, and " + threeThings)); len(lists()) != 1 {
 		t.Error("his own message made no list")

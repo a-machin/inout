@@ -92,7 +92,7 @@ func (s *Server) standingProject(name string, e settings.StandingProject) (work.
 	}
 	if !ok {
 		var err error
-		if p, err = s.work.Create(name, "", time.Now()); err != nil {
+		if p, err = s.newProject(name, "", time.Now()); err != nil {
 			return p, err
 		}
 	}
