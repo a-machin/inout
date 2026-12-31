@@ -122,7 +122,11 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		if err := sentHides(tab, text); err != nil { // a Claude may have started in it
 			return fmt.Errorf("%s %w", s.calledTab(id), err)
 		}
-		why := typingHeld(tab, openedBy(from, tab.Record))
+		opened := openedBy(from, tab.Record)
+		why := typingHeld(tab, opened)
+		if why == nil && opened {
+			why = answerHeld(tab)
+		}
 		if why == nil {
 			why = untypable(tab, text) // which refuses keys in it
 		}
@@ -132,7 +136,10 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		if err := pasteTakesKeys(tab, text); err != nil { // its program may have turned that on since
 			return fmt.Errorf("%s %w", s.calledTab(id), err)
 		}
-		if (enter || runsALine(text)) && openedBy(from, tab.Record) && !(tab.Record.Draft && !tab.Record.DraftLeft) && tab.Record.UserIn && shellAtPrompt(tab.Record, tab.Term) && onlyShell(tab) {
+		switch {
+		case !opened:
+			s.tabs.userIn(id, true) // what runs next isn't by the session that opened it
+		case (enter || runsALine(text)) && !(tab.Record.Draft && !tab.Record.DraftLeft) && tab.Record.UserIn && shellAtPrompt(tab.Record, tab.Term) && onlyShell(tab):
 			s.tabs.userIn(id, false) // what runs next is the session's own
 		}
 		return nil
@@ -201,7 +208,8 @@ func runsALine(text string) bool {
 // typingHeld is why nothing may be typed into tab now, nil when it may. A
 // question up there is the user's to answer, whoever is asking. In a tab the
 // caller didn't open, neither is anything added to what is half typed, nor
-// typed at a program, which may be asking something InOut can't see. A Claude
+// typed at a program, which may be asking something InOut can't see (one the caller
+// did open has answerHeld). A Claude
 // there has to have its prompt box open and empty.
 func typingHeld(tab *Tab, opened bool) error {
 	switch {

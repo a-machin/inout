@@ -38,3 +38,30 @@ func TestWaitsForLine(t *testing.T) {
 		t.Error("pid -1 gives an answer")
 	}
 }
+
+func TestHidesLine(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "read a; stty -echo; read b; stty raw; exec cat")
+	tty, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tty.Close(); cmd.Process.Kill(); cmd.Wait() })
+	becomes := func(want bool, what string) {
+		t.Helper()
+		for range 500 {
+			if HidesLine(cmd.Process.Pid) == want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%s: HidesLine = %v", what, !want)
+	}
+	becomes(false, "a line that shows")
+	tty.WriteString("x\n")
+	becomes(true, "a password")
+	tty.WriteString("x\n")
+	becomes(false, "a key at a time")
+	if HidesLine(-1) {
+		t.Error("pid -1 hides a line")
+	}
+}

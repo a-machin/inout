@@ -1,0 +1,101 @@
+package server
+
+import (
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+func sendText(t *testing.T, srv *Server, caller, id, text string) (fail string) {
+	t.Helper()
+	_, fail = opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": text, "enter": true})
+	return fail
+}
+
+// A password is the user's to type, whoever ran what asks for it.
+func TestNoTextIsTypedAtAPassword(t *testing.T) {
+	for name, script := range map[string]string{
+		"hidden as it's typed": "stty -echo; echo ready; exec cat",
+		"asked key by key":     "stty raw -echo; printf 'ready\\r\\nPassword for till: '; exec cat -v",
+		"a token":              "printf 'ready\\nAPI token: '; exec cat",
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, caller, id, dir := keysShell(t)
+			runIn(t, srv, caller, id, dir, "asks", script, "ready")
+			eventually(t, busy, "it to ask", func() bool { return answerHeld(ts.Get(id)) != nil })
+			for _, text := range []string{"swordfish", ""} {
+				if fail := sendText(t, srv, caller, id, text); !strings.Contains(fail, "only the user types") {
+					t.Errorf("%q gave %q", text, fail)
+				}
+			}
+			if screenHas(ts.Get(id), "swordfish") {
+				t.Error("it was typed")
+			}
+		})
+	}
+}
+
+// A session answers what its own last command there asks, until the user types there.
+func TestASessionAnswersOnlyItsOwnProgram(t *testing.T) {
+	srv, ts, caller, id, dir := keysShell(t)
+	const asks = "echo ready; while :; do printf 'Go on? [y/N] '; read a; echo \"got $a\"; done"
+	runIn(t, srv, caller, id, dir, "installer", asks, "[y/N]")
+	if fail := sendText(t, srv, caller, id, "y1"); fail != "" {
+		t.Fatalf("its own program: %s", fail)
+	}
+	waitScreen(t, ts.Get(id), "got y1")
+
+	w := readingWindow(t, srv, caller)
+	pressed(w, id, protocol.Key{Code: 'n', Text: "n"}, enterKey)
+	waitScreen(t, ts.Get(id), "got n")
+	eventually(t, busy, "it to ask again", func() bool { return showsAsk(ts.Get(id).Term.SolidLines()) })
+	if fail := sendText(t, srv, caller, id, "y2"); !strings.Contains(fail, "theirs to answer") {
+		t.Errorf("once the user has answered there: %q", fail)
+	}
+
+	must(t, syscall.Kill(proc.Front(ts.Get(id).Term.ProgramPID()), syscall.SIGKILL))
+	waitPrompt(t, ts, id)
+	runIn(t, srv, caller, id, dir, "another", strings.Replace(asks, "ready", "again", 1), "again")
+	if fail := sendText(t, srv, caller, id, "y3"); fail != "" {
+		t.Errorf("the next program it ran: %s", fail)
+	}
+	waitScreen(t, ts.Get(id), "got y3")
+	if screenHas(ts.Get(id), "got y2") {
+		t.Error("the refused answer was typed")
+	}
+}
+
+// What a session sends that isn't an answer goes as before, though the user has typed
+// there: a command at the prompt, and a line to a program that asks nothing.
+func TestTextThatIsNoAnswerGoesAsBefore(t *testing.T) {
+	srv, ts, caller, id, dir := keysShell(t)
+	ts.userIn(id, true)
+	runIn(t, srv, caller, id, dir, "server", "echo ready; exec cat", "ready")
+	ts.userIn(id, true)
+	if fail := sendText(t, srv, caller, id, "rs"); fail != "" {
+		t.Errorf("a line to a program: %s", fail)
+	}
+}
+
+// Another session's command there isn't the one that opened it's own.
+func TestAnotherSessionsCommandIsNotItsOwn(t *testing.T) {
+	srv, ts, caller, id, _ := keysShell(t)
+	other := ""
+	for _, tab := range ts.List() {
+		if r := tab.Record; r.ID != caller && r.ID != id {
+			other = r.ID
+		}
+	}
+	withSession(ts, other, "sess-2")
+	ts.update(other, func(r *store.TabRecord) bool { r.Role = "harness"; return true })
+	if fail := sendText(t, srv, other, id, "true"); fail != "" {
+		t.Fatal(fail)
+	}
+	if !ts.Get(id).Record.UserIn {
+		t.Error("it counts as the session's that opened the tab")
+	}
+}
