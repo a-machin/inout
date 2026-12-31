@@ -608,7 +608,14 @@ func (s *Server) pluginGone(id string) {
 		}
 	}
 	s.inputsGone(id)
+	steps := id == decisionsPlugin && s.decides != nil
+	if steps {
+		s.decides = nil
+	}
 	s.plugMu.Unlock()
+	if steps {
+		s.sendDecides(s.windows())
+	}
 	for _, tab := range over {
 		s.waitOver(tab, id)
 	}

@@ -32,12 +32,15 @@ type From struct {
 	HomeID string `json:"homeId,omitempty"`
 }
 
+// Users is whether it's the user, and not a session.
+func (f From) Users() bool { return f.Key == "A" && f.Tab == "" }
+
 // Name is who wrote a post as the forum, the hook and a wake prompt say
 // it: "A" only for A's own post (key A and no tab), otherwise the key and
 // title, and "(from <project>)" after it for a post from another project. A session whose key and title come out as A anyway is called
 // "session A", so it never reads as A; a post with neither is "someone".
 func (f From) Name() string {
-	if f.Key == "A" && f.Tab == "" {
+	if f.Users() {
 		return "A"
 	}
 	name := strings.TrimSpace(f.Key + " " + f.Title)
@@ -61,7 +64,8 @@ type Post struct {
 	Kind    string   `json:"kind"` // decision contract status question challenge note
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
-	// Tabs are the sessions Affects names that have no key, by their tab's id.
+	// Tabs are the sessions Affects names that have no key, by their tab's id,
+	// and those a post to all is for by what it answers.
 	Tabs    []string `json:"tabs,omitempty"`
 	ReplyTo string   `json:"replyTo,omitempty"`
 	// Later is the names in Affects with nothing to do about it now (see

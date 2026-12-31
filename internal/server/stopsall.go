@@ -284,7 +284,7 @@ func (s *Server) tellStopped(o *stopsAll, k *cause) {
 	default:
 		text = limitName(k.why) + text + "They should carry on by themselves then"
 	}
-	s.tellDesktop("", text)
+	s.tellDesktop("", "", text)
 }
 
 // worksAgain is told of every hook a Claude sends, with its tab's record. One

@@ -28,6 +28,10 @@ type Run struct {
 	Took    int64 // milliseconds, once ended
 }
 
+// Marks reports whether data, an OSC 133 mark given whole, is Zshenv saying at
+// the first prompt that this shell marks its commands.
+func Marks(data []byte) bool { return string(data) == "133;D;;inout=marks" }
+
 // Parse reads an OSC 133 mark, given whole ("133;C;…"): a command that starts,
 // one that ends (which has no Words), or the zero Run when another program
 // takes the shell's place. ok is false for a mark that isn't from Zshenv: a

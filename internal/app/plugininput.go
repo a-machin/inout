@@ -14,7 +14,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // pluginInput is a plugin's input, showing or waiting: the field keeps
@@ -36,8 +38,9 @@ func (m *Model) inputArrived(msg protocol.Message) {
 	if slices.ContainsFunc(m.plugInputs, func(p *pluginInput) bool { return p.id == msg.ID }) {
 		return
 	}
-	m.plugInputs = append(m.plugInputs, &pluginInput{id: msg.ID, tab: msg.Tab, plugin: msg.Plugin, title: cleanLine(msg.Title),
-		command: msg.Name, input: NewInput(cleanLine(msg.Text), m.set.Vim)})
+	text, hidden := noneHidden(msg.Text) // said over the box, as what's in it is sent
+	m.plugInputs = append(m.plugInputs, &pluginInput{id: msg.ID, tab: msg.Tab, plugin: msg.Plugin, title: cleanLine(msg.Title) + unseen.Note(hidden),
+		command: msg.Name, input: NewInput(claude.OneLine(text), m.set.Vim)})
 }
 
 // inputCloseArrived drops input id, showing or waiting: it was answered in
@@ -65,7 +68,8 @@ func (m *Model) syncPluginInput() {
 	}
 	m.plugInput = m.plugInputs[i]
 	m.plugInputs = slices.Delete(m.plugInputs, i, i+1)
-	m.openedItself(`"`+m.plugInput.title+`"`, m.enterAsks() || m.plugInput.plugin != "" && m.plugInput.plugin == m.keysOf())
+	by := m.asking()
+	m.openedItself(`"`+m.plugInput.title+`"`, by.enter || by.plugin != "" && by.plugin == m.plugInput.plugin)
 	m.mode, m.popupShown = modePluginInput, false
 }
 

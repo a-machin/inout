@@ -206,6 +206,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return // a letter for something on screen, never the program's
 		}
+		if m.mode == modeCopyMenu {
+			if k.String() == "esc" || k.String() == "q" {
+				m.closeCopyMenu()
+			}
+			return // as a letter of prefix h
+		}
 		if m.copy != nil && m.copy.past != nil {
 			switch k := k.String(); {
 			case (k == "esc" || k == "q") && m.copy.past.reading:
@@ -397,4 +403,10 @@ type askedBy struct {
 	enter  bool
 }
 
-func (m *Model) asking() askedBy { return askedBy{m.keysOf(), m.enterAsks()} }
+func (m *Model) asking() askedBy {
+	by := askedBy{enter: m.enterAsks()}
+	if m.midTyping() { // else it's long after the last key there
+		by.plugin = m.keysOf()
+	}
+	return by
+}

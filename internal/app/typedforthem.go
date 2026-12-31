@@ -24,6 +24,9 @@ import (
 // Any enter since makes the answer an old one, wherever it went, as it may be
 // held too. commandsDue looks after each update whether to ask again, so
 // nothing has to remember to.
+//
+// What goes says that it was read (Message.Read), and the server drops the rest,
+// so a window it hasn't told of the command can't run it either.
 
 const (
 	// repeatWithin is the longest a Mac waits before a held key repeats, and a
@@ -40,8 +43,8 @@ const (
 	// have gone off the top.
 	lookedFor = 40
 
-	enterMayBeHeld = "Enter did nothing, as it may be the one you were holding down. Read the command, wait two seconds, then press enter"
-	notYetRead     = "That key did nothing, as this command has only just been typed for you. Read it first, then press enter"
+	enterMayBeHeld = "Read it, wait two seconds, then press enter: that one may have been held down"
+	notYetRead     = "Read the command first, then press enter: it has only just been typed for you"
 	commandToCome  = "That key was left out, as a command is about to be typed there for you to read"
 )
 
@@ -53,6 +56,7 @@ type typedForThem struct {
 	text   string // its end, with no spaces
 	before int    // how often that was on the screen already
 	shows  bool   // it's on the screen now
+	told   bool   // the server says when it's been entered
 	read   bool   // the terminal has answered once, so it has been read
 
 	// Where asking the terminal has got to. enters is how many enters had come
@@ -84,7 +88,7 @@ type readLate struct{ n int }
 
 // isEnter reports whether a key enters what's at a prompt.
 func isEnter(code rune, mod uv.KeyMod) bool {
-	return code == uv.KeyEnter || code == uv.KeyKpEnter || mod == uv.ModCtrl && (code == 'j' || code == 'm')
+	return protocol.Key{Code: code, Mod: int(mod)}.Enters()
 }
 
 // mayBeHeld reports whether k is an enter that may be the last one, still down:
@@ -96,10 +100,14 @@ func (m *Model) mayBeHeld(k string) bool {
 
 // commandComing is the server about to type a command in tab.
 func (m *Model) commandComing(ask, tab string) {
+	m.keepToRead(tab, &typedForThem{ask: ask, since: m.now()})
+}
+
+func (m *Model) keepToRead(tab string, c *typedForThem) {
 	if m.toRead == nil {
 		m.toRead = map[string]*typedForThem{}
 	}
-	m.toRead[tab] = &typedForThem{ask: ask, since: m.now()}
+	m.toRead[tab] = c
 	if !m.termAnswers {
 		// Whether it answers is known by the time that matters: one that's stuck
 		// then would look like one that never does.
@@ -116,17 +124,37 @@ func (m *Model) question(tab string, tick int) tea.Cmd {
 		tea.Tick(repeatWithin, func(time.Time) tea.Msg { return readLate{n} }))
 }
 
-// commandTyped is the server typing it.
-func (m *Model) commandTyped(ask, tab, text string) {
-	if c := m.toRead[tab]; c != nil {
-		c.typed, c.since, c.text = true, m.now(), withoutSpaces(text)
-		c.text = c.text[max(0, len(c.text)-lookedFor):]
+// commandTyped is the server typing it, or, with no ask, saying that one it
+// typed before is still to be read: any window that goes to the tab is told.
+func (m *Model) commandTyped(msg protocol.Message) {
+	ask, tab, text := msg.ID, msg.Tab, msg.Text
+	defer func() {
+		if c := m.toRead[tab]; c != nil {
+			c.told = msg.Read
+		}
+	}()
+	c := m.toRead[tab]
+	if ask == "" && c != nil && c.typed {
+		return // known, and it may have been read by now
+	}
+	if c == nil && ask == "" {
+		// What's there now may be it already, and with no text it isn't known.
+		m.keepToRead(tab, &typedForThem{since: m.now(), typed: true, text: endOf(text), shows: text == ""})
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(showsWithin, func(time.Time) tea.Msg { return showsTick{} }))
+	} else if c != nil {
+		c.typed, c.since, c.text = true, m.now(), endOf(text)
 		c.before = m.timesShown(tab, c.text)
 		m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(showsWithin, func(time.Time) tea.Msg { return showsTick{} }))
 	}
 	if ask != "" && ask == m.savedAsk {
 		m.savedForm = nil // what was filled in isn't needed again
 	}
+}
+
+// endOf is what's looked for on the screen of a command.
+func endOf(text string) string {
+	s := withoutSpaces(text)
+	return s[max(0, len(s)-lookedFor):]
 }
 
 func withoutSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
@@ -142,11 +170,24 @@ func (m *Model) timesShown(tab, text string) int {
 }
 
 // inView reports whether tab is what the keys are in, drawn and with nothing
-// over it.
+// over it, in the window that's in front.
 func (m *Model) inView(tab string) bool {
 	s := m.screens[tab]
-	return s != nil && len(s.lines) > 0 && !m.nothingOpen() && m.shellLayout().Over == 0 && m.termID() == tab && m.mode == modeTab && !m.placeShowing() && !m.paletteUp() && !m.helpUp() && !m.sideCovers() && !m.scrolledBack() &&
+	return s != nil && !m.behind && len(s.lines) > 0 && !m.nothingOpen() && m.shellLayout().Over == 0 && m.termID() == tab && m.mode == modeTab && !m.placeShowing() && !m.paletteUp() && !m.helpUp() && !m.sideCovers() && !m.scrolledBack() &&
 		(m.shell.float == nil || m.openTabFloat() != nil)
+}
+
+// fits reports whether this window draws all of tab's screen. It can be the size
+// of another window that was typed in last, with the command below or beside
+// what this one draws.
+func (m *Model) fits(tab string) bool {
+	s := m.screens[tab]
+	i := slices.IndexFunc(m.sentShown, func(t protocol.ShownTab) bool { return t.Tab == tab })
+	if s == nil || i < 0 {
+		return true
+	}
+	size := m.sentShown[i]
+	return len(s.lines) <= size.Rows && !slices.ContainsFunc(s.lines, func(l string) bool { return ansi.StringWidth(l) > size.Cols })
 }
 
 // commandsDue has the terminal asked about the command in view, unless it has
@@ -157,7 +198,7 @@ func (m *Model) commandsDue() {
 	}
 	tab := m.termID()
 	c := m.toRead[tab]
-	if c == nil || !c.typed || !m.inView(tab) || (c.waiting || c.asked || c.ready) && c.enters == m.enters {
+	if c == nil || !c.typed || !m.inView(tab) || !m.fits(tab) || (c.waiting || c.asked || c.ready) && c.enters == m.enters {
 		return
 	}
 	c.shows = c.shows || m.timesShown(tab, c.text) > c.before || m.now().Sub(c.since) >= showsWithin
@@ -179,7 +220,7 @@ func (m *Model) askTerminal(t readTick) tea.Cmd {
 		return nil
 	}
 	c.waiting = false
-	if !m.inView(t.tab) || m.now().Sub(m.enterAt) < repeatWithin {
+	if !m.inView(t.tab) || !m.fits(t.tab) || m.now().Sub(m.enterAt) < repeatWithin {
 		return nil
 	}
 	if m.termSilent {
@@ -231,34 +272,49 @@ func (m *Model) terminalLate(l readLate) {
 	}
 }
 
-// unreadCommand reports whether a key for tab, nil for a paste, does nothing, as
-// a command there may not have been read when it was pressed.
-func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
-	c := m.toRead[tab]
+// unreadCommand reports whether msg, a key or a paste for tab, does nothing, as a
+// command there may not have been read when it was pressed. It marks one that
+// goes for the server.
+func (m *Model) unreadCommand(tab string, msg *protocol.Message) bool {
+	c, key := m.toRead[tab], msg.Key
 	if c == nil {
 		return false
+	}
+	if key != nil && key.Interrupts() {
+		msg.Read = c.read
+		return false // it runs nothing, and keeps one that's still to come from being typed
 	}
 	if !c.typed && m.now().Sub(c.since) < typedWithin {
 		m.notice = commandToCome
 		return true
 	}
 	c.typed = true // the server never said
-	enter := key != nil && isEnter(key.Code, uv.KeyMod(key.Mod))
-	if enter && c.ready && m.enters == c.enters+1 {
-		delete(m.toRead, tab)
-		return false
-	}
-	if !enter && c.read {
-		if key != nil && key.Code == 'c' && uv.KeyMod(key.Mod) == uv.ModCtrl {
-			delete(m.toRead, tab) // the command is cleared, and what comes next is theirs
+	if key != nil && key.Enters() {
+		if c.ready && m.enters == c.enters+1 {
+			msg.Read = true
+			if !c.told {
+				delete(m.toRead, tab)
+			}
+			return false
 		}
-		return false
+		m.notice = enterMayBeHeld
+		return !c.told || m.fits(tab) // as below
+	}
+	msg.Read = c.read
+	if c.read || c.told && !m.fits(tab) {
+		return false // unmarked, all it does is have the server give the tab this window's size
 	}
 	m.notice = notYetRead
-	if enter {
-		m.notice = enterMayBeHeld
-	}
 	return true
+}
+
+// back is this window having the keys again. An enter may have been held as it
+// got them, so it counts as one.
+func (m *Model) back() {
+	if m.behind {
+		m.behind = false
+		m.enters, m.enterAt = m.enters+1, m.now()
+	}
 }
 
 // commandsReconnected is a new server, which can't answer what the old one was

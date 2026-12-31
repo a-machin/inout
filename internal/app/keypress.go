@@ -152,6 +152,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.nowTyping(k) // as in copy mode
 		}
 		return cmd
+	case modeCopyMenu:
+		return m.copyMenuKey(k)
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
@@ -284,8 +286,8 @@ func (m *Model) keepsScroll(k string) bool {
 		return k == m.keymap.Prefix() || jumps || ok && (a == keys.CopyMode || m.toSide(a))
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
-		return ok && (a == keys.CopyMode || a == keys.Grab || m.toSide(a))
-	case modeGrab:
+		return ok && (a == keys.CopyMode || a == keys.Grab || a == keys.CopyMenu || m.toSide(a))
+	case modeGrab, modeCopyMenu:
 		return true // they're on the rows Ash is reading
 	}
 	return false
@@ -388,7 +390,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		case a == keys.CloseTab:
 			return m.CloseFloat()
-		case (a == keys.CopyMode || a == keys.Grab || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case (a == keys.CopyMode || a == keys.Grab || a == keys.CopyMenu || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
@@ -488,6 +490,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.askCarry()
 	case keys.UsageBudget:
 		m.askBudget()
+	case keys.Tour:
+		return m.toggleTour(m.aboutTab())
 	case keys.LooseEnds:
 		return m.toggleLoose(m.aboutTab())
 	case keys.ClosingQuestions:
@@ -545,6 +549,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.startRewind()
 	case keys.Grab:
 		m.startGrab()
+	case keys.CopyMenu:
+		m.openCopyMenu()
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Zoom:
@@ -590,6 +596,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.stopMoments()
 	case keys.GroupByStage:
 		m.groupByStage()
+	case keys.Decides:
+		return m.openDecides(m.aboutTab())
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {

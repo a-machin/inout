@@ -349,3 +349,17 @@ func TestActStartsAShellInAFloat(t *testing.T) {
 		t.Errorf("%q, %q", said, why)
 	}
 }
+
+// Each action does what its call does, by whichever map the call is in, and a
+// move says whose it was.
+func TestActMovesATab(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	q, err := srv.work.Create("Kiln", "", time.Now())
+	must(t, err)
+	if said, why := opCall(t, srv, "act", ids["harness"], actArgs{"action": "move-tab", "on": ids["a"], "project": q.ID}); why != "" {
+		t.Fatalf("%q, %q", said, why)
+	}
+	if r := ts.Get(ids["a"]).Record; r.ProjectID != q.ID || r.Placed == nil || r.Placed.By != ids["harness"] {
+		t.Errorf("it's in %q, placed %+v", r.ProjectID, r.Placed)
+	}
+}

@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // A correction is an ordinary post that says which earlier post of its author's
@@ -25,6 +29,8 @@ type Fixes struct {
 
 // FixesOf finds the corrections in posts, which are all of a forum's, oldest
 // first. One can only correct an earlier post, so none goes round in a circle.
+// In a file edited by hand two can have one id: the first is the post, and the
+// others correct nothing.
 func FixesOf(posts []Post) Fixes {
 	f := Fixes{posts: posts}
 	if !slices.ContainsFunc(posts, func(p Post) bool { return p.Corrects != "" }) {
@@ -33,6 +39,9 @@ func FixesOf(posts []Post) Fixes {
 	f.at, f.of = make(map[string]int, len(posts)), map[string][]int{}
 	for i := range posts {
 		p := &posts[i]
+		if _, twice := f.at[p.ID]; twice {
+			continue
+		}
 		if _, ok := f.at[p.Corrects]; ok && p.Corrects != "" {
 			f.of[p.Corrects] = append(f.of[p.Corrects], i)
 			f.all = append(f.all, *p)
@@ -139,7 +148,12 @@ func (f Fixes) WrongIn(id string) []string {
 // Correcting is p as a correction of the post old: of the words wrong in it, or
 // of all of it for "".
 func (p Post) Correcting(old Post, wrong string) (Post, error) {
-	wrong = OneLine(wrong)
+	wrong = OneLine(unseen.Out(ansi.Strip(wrong)))
+	if !old.has(wrong) {
+		if w := OneLine(unseen.Unnoted(wrong)); w != "" { // copied with what InOut said of it
+			wrong = w
+		}
+	}
 	if wrong != "" && !old.has(wrong) {
 		return Post{}, fmt.Errorf("%s doesn't have the words %q: give them exactly as they are there, or leave wrong out to take back all of it", old.ID, cut(wrong))
 	}
@@ -152,6 +166,7 @@ func (p Post) Correcting(old Post, wrong string) (Post, error) {
 
 // has is whether the post has words in it, whatever its line ends and markdown.
 func (p Post) has(words string) bool {
+	p.Summary, p.Text = unseen.Out(ansi.Strip(p.Summary)), unseen.Out(ansi.Strip(p.Text)) // as it was read
 	if strings.Contains(OneLine(p.Summary), words) || strings.Contains(OneLine(p.Text), words) {
 		return true
 	}

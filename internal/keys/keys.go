@@ -77,9 +77,14 @@ const (
 	// LooseEnds opens what a session says it left undone, to send it back to
 	// finish it.
 	LooseEnds Action = "loose-ends"
-	CopyMode  Action = "copy-mode"
+	// Tour opens the tour of the change a session made, or asks it for one.
+	Tour     Action = "tour"
+	CopyMode Action = "copy-mode"
 	// Rewind steps back through what the tab's screen showed.
 	Rewind Action = "rewind"
+	// CopyMenu lists what can be copied of a session by one letter each: its last
+	// answer, branch, folder and last link.
+	CopyMenu Action = "copy-menu"
 	// Grab puts a letter on each link, file, branch, commit and command on
 	// screen, to copy it or type it in.
 	Grab    Action = "grab"
@@ -105,6 +110,9 @@ const (
 	Return Action = "go-back"
 	// SessionDecisions steps into the open session's decisions strip.
 	SessionDecisions Action = "session-decisions"
+	// Decides opens how much a session decides by itself, and how it says it's
+	// stuck.
+	Decides Action = "what-it-decides"
 	// The window's looks, which the palette changes.
 	ToggleMotion Action = "toggle-motion"
 	ToggleTheme  Action = "toggle-theme"
@@ -332,11 +340,13 @@ var labels = map[Action]string{
 	UsageBudget:      "Stop project at % of account usage",
 	ClosingQuestions: "Ask this session closing questions",
 	LooseEnds:        "What this session left undone",
+	Tour:             "Tour of what this session changed",
 	StartGoes:        "Try a job several ways",
 	SaveCommand:      "Save a command to use again",
 	CompareGoes:      "Compare the ways a job was tried",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
+	CopyMenu:         "Copy the last answer, branch or folder",
 	Rewind:           "See what this tab showed earlier",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show both lists",
@@ -350,6 +360,7 @@ var labels = map[Action]string{
 	GoToNeedsYou:     "Go to what needs you",
 	Return:           "Back from what needs you",
 	SessionDecisions: "Decisions this session waits on",
+	Decides:          "How much this session decides",
 	ToggleMotion:     "Animation on or off",
 	ToggleTheme:      "Toggle light and dark",
 	Themes:           "Themes",
@@ -469,6 +480,7 @@ var oldLabels = map[Action][]string{
 	UsageBudget:      {"Set a usage budget"},
 	ClosingQuestions: {"Ask its closing questions"},
 	LooseEnds:        {"Its loose ends"},
+	Tour:             {"Tour of its change"},
 	// The plugins InOut comes with.
 	"improvements.show": {"Improvements"},
 	"notes.picker":      {"Notes picker"},
@@ -498,11 +510,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StuckCard, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, SaveCommand, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StuckCard, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, SaveCommand, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, Decides, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Tour, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -614,13 +626,13 @@ var afterPrefix = map[Group][]prefixItem{
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
 		on("i P", "decisions, pins", SessionDecisions, Pins),
-		on("&", "its loose ends", LooseEnds),
+		on("& *", "loose ends, tour", LooseEnds, Tour),
 		on("W", "improve prompt", ImprovePrompt),
 	},
 	GroupView: {
 		on("b", "sessions list", FocusList),
 		on("left down up right", "go to an area", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[ h", "copy, by letter", CopyMode, Grab),
+		on("[ h q", "copy, link, menu", CopyMode, Grab, CopyMenu),
 		on("z", "hide the lists", Zoom),
 		on("v ]", "side view, past", SideView, Rewind),
 	},

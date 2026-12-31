@@ -756,6 +756,7 @@ type devAsk struct {
 	from        string           // the tab the call came from, which a yes goes by
 	caller      string           // the session's: that tab, or the one it's a float of
 	by          string           // its name
+	agent       string           // the tab of the agent whose doing it is, "" for the user
 	user        bool             // the user typed it themselves, in a shell of theirs
 	entry       devservers.Entry // Name's on the list, but for dev-add
 	key         string           // what the server's run is kept by
@@ -796,6 +797,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	if err != nil {
 		return a, err
 	}
+	a.agent = s.whoseDoing(caller, pid)
 	a.user = s.usersOwn(pid, caller, nil) && s.cantKnow(pid) == nil // looked at after, as it may go meanwhile
 	if of := s.tabs.Get(r.FloatOf); r.FloatOf != "" && of != nil {
 		r = of.Record
@@ -1636,7 +1638,7 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (dev
 		name += " " + cmp.Or(run.Branch, filepath.Base(root))
 	}
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.key), Cwd: seen.dir,
-		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command())})
+		Name: name, Argv: devArgv(s.tabs.cfg().Shell, run.command()), PlacedBy: a.agent})
 	if err != nil {
 		return devReply{}, fmt.Errorf("%s couldn't be started: %w", a.Name, err)
 	}

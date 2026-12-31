@@ -128,7 +128,7 @@ func argAfter(args []string, flag string) string {
 func shows(m protocol.Message) bool {
 	switch m.Type {
 	case protocol.TypeHello, protocol.TypeShow, protocol.TypeActive, protocol.TypeHistory, protocol.TypeNotifications,
-		protocol.TypeClosedTabs, protocol.TypeFind, protocol.TypeAgents, protocol.TypePoints, protocol.TypeRecord,
+		protocol.TypeClosedTabs, protocol.TypeFind, protocol.TypeAgents, protocol.TypePoints, protocol.TypeRecord, protocol.TypeToCopy,
 		protocol.TypeForumAll, protocol.TypeProject, protocol.TypeNext, protocol.TypePrevious, protocol.TypeGoToNumber:
 		return true
 	case protocol.TypeFinished:

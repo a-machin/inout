@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -16,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 	pointStart     = 100 // characters of a point in the tab list
 	pointSaid      = 400 // characters kept of what a session says of one
 	pointNoted     = 30  // characters of a point said again to the session
+
+	// A longer message isn't split. The hook waits a second for the answer, and
+	// taking the secrets out of a very long one could take more than that.
+	pointsRead = 16 << 10
 )
 
 // points takes a hook event from tab's Claude. For a message with several
@@ -33,26 +39,48 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	if e.AgentID != "" {
 		return ""
 	}
+	his, now := false, time.Time{}
+	switch e.Name {
+	case "UserPromptSubmit":
+		now = s.clock()
+		// Noted before any wait: it answers what the session has raised so
+		// far, and nothing it raises later.
+		if his = s.tabs.isHis(tab, e.Prompt); his {
+			s.userPrompted(tab, now)
+		}
+	case "Stop", "StopFailure", "Interrupt", "SessionStart":
+	default:
+		return "" // a tool's hook, say, which waits for nothing here
+	}
+	defer s.tabs.onePointsEvent(tab)()
 	switch e.Name {
 	case "UserPromptSubmit":
 		answering := s.tabs.turn(tab, true)
-		his := s.tabs.isHis(tab, e.Prompt)
 		s.tabs.messageSent(tab, e.Prompt, his)
 		if !his {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
-		now := s.clock()
-		s.userPrompted(tab, now)
-		list, ok := points.Split(e.Prompt)
+		var list points.List
+		read := len(e.Prompt) <= pointsRead
+		ok := false
+		if read {
+			list, ok = points.Split(e.Prompt)
+		}
 		if !ok {
-			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList {
+				lists = nextMessage(lists, false)
+				if !read { // it may have numbers of its own, which a reply can mean
+					lists = onlyNamed(lists, false, false)
+				}
+				return lists
+			})
 			return ""
 		}
 		made := protocol.PointList{ID: strconv.FormatInt(now.UnixNano(), 36), At: now.Unix(),
-			Message: record.Redact(e.Prompt), Intro: record.Redact(list.Intro), Current: true}
+			Message: s.clean(e.Prompt), Intro: s.clean(list.Intro), Current: true}
 		for _, p := range list.Points {
-			made.Points = append(made.Points, protocol.Point{Text: record.Redact(p)})
+			made.Points = append(made.Points, protocol.Point{Text: s.clean(p)})
 		}
 		note := ""
 		s.tabs.update(tab, func(r *store.TabRecord) bool {
@@ -88,9 +116,24 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		if !blocked {
 			s.tabs.messageAnswered(tab, e.Running)
 		}
-		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, e.Reply, ended) })
+		// The answers are worked out with the tabs free, and put in with the
+		// rest the reply changes, so no window sees the turn over before them.
+		if was := s.tabs.pointLists(tab); len(was) > 0 {
+			answers := answersTo(was, e.Reply, s.clean)
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, was, answers, ended) })
+		}
 	}
 	return ""
+}
+
+// clean is text with its secrets taken out. That can take many milliseconds, so
+// it's never called with the lock on the tabs held, and always given the whole
+// of a text: half a password isn't known for one.
+func (s *Server) clean(text string) string {
+	if s.beforeClean != nil {
+		s.beforeClean()
+	}
+	return record.Redact(text)
 }
 
 // nextMessage is lists once the user sends another message, listed when that
@@ -127,16 +170,39 @@ func unsettled(l protocol.PointList) bool {
 	return slices.ContainsFunc(l.Points, func(p protocol.Point) bool { return !p.Gone && !points.State(p.State).Settled() })
 }
 
-// replied is lists with what reply says of each. Bare numbers are about the
-// newest, and count in the first reply after its message and no other. ended is
-// that the turn is over.
-func replied(lists []protocol.PointList, reply string, ended bool) []protocol.PointList {
+// answersTo is what reply says of each of lists, in their order, by the point's
+// number, with the secrets taken out by clean. Bare numbers are about the
+// newest, and count in the first reply after its message and no other.
+func answersTo(lists []protocol.PointList, reply string, clean func(string) string) []map[int]points.Answer {
+	out := make([]map[int]points.Answer, len(lists))
+	for i, l := range lists {
+		out[i] = points.Answers(reply, len(l.Points), l.Tag, l.Named || i < len(lists)-1)
+		for n, a := range out[i] {
+			a.Said = cutText(clean(a.Said), pointSaid)
+			out[i][n] = a
+		}
+	}
+	return out
+}
+
+// replied is lists once a reply has come that says answers of was, which is
+// what they were as it came. All that happens to them meanwhile is that the
+// user dismisses some, and what is dismissed stays so. ended is that the turn
+// is over.
+func replied(lists, was []protocol.PointList, answers []map[int]points.Answer, ended bool) []protocol.PointList {
 	var out []protocol.PointList
-	for i, l := range onlyNamed(lists, true, ended) {
-		l.Points = slices.Clone(l.Points) // windows are sent the old ones
-		for n, a := range points.Answers(reply, len(l.Points), l.Tag, lists[i].Named || i < len(lists)-1) {
-			p := &l.Points[n-1]
-			p.State, p.Said = string(a.State), cutText(record.Redact(a.Said), pointSaid)
+	for _, l := range onlyNamed(lists, true, ended) {
+		// In a damaged file two can have one ID.
+		i := slices.IndexFunc(was, func(w protocol.PointList) bool {
+			return w.ID == l.ID && w.Tag == l.Tag && len(w.Points) == len(l.Points)
+		})
+		if i >= 0 {
+			l.Points = slices.Clone(l.Points) // windows are sent the old ones
+			for n, a := range answers[i] {
+				p := &l.Points[n-1]
+				p.State, p.Said = string(a.State), a.Said
+			}
+			was, answers = was[i+1:], answers[i+1:]
 		}
 		if l.Current || unsettled(l) {
 			out = append(out, l)
@@ -210,6 +276,30 @@ func (ts *Tabs) changePoints(tab string, change func([]protocol.PointList) []pro
 	})
 }
 
+// onePointsEvent waits until tab's points have taken the last event of its
+// Claude's, and has the next wait until done is called. So of two replies the
+// later wins, and a message finds the reply before it read. No other tab waits.
+func (ts *Tabs) onePointsEvent(tab string) (done func()) {
+	ts.mu.Lock()
+	e := ts.tabs[tab]
+	ts.mu.Unlock()
+	if e == nil {
+		return func() {}
+	}
+	e.pointsMu.Lock() // never with ts.mu held
+	return e.pointsMu.Unlock
+}
+
+// pointLists is tab's lists. They are never changed in place.
+func (ts *Tabs) pointLists(tab string) []protocol.PointList {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[tab]; e != nil {
+		return e.tab.Record.Points
+	}
+	return nil
+}
+
 // turn notes whether tab's Claude is on a turn, and says whether it was.
 func (ts *Tabs) turn(tab string, on bool) (was bool) {
 	ts.mu.Lock()
@@ -266,6 +356,7 @@ const wholeTyped = 20
 // typedFor notes that InOut or an agent typed text in tab id, so a message with
 // it isn't the user's.
 func (ts *Tabs) typedFor(id, text string) {
+	text = term.Pasteable(text) // as it arrives
 	text = oneSpace(text)
 	if text == "" {
 		return
@@ -307,7 +398,7 @@ func (e *entry) ownLocked(prompt string) bool {
 // session with, a command, or Claude Code's own notices.
 func (ts *Tabs) isHis(id, prompt string) bool {
 	text := oneSpace(prompt)
-	if text == "" || claude.IsClosingAsk(prompt) || strings.HasPrefix(text, "/") || strings.HasPrefix(text, "<") || strings.HasPrefix(text, "[Request interrupted") ||
+	if text == "" || claude.IsClosingAsk(prompt) || claude.IsTourAsk(prompt) || strings.HasPrefix(text, "/") || strings.HasPrefix(text, "<") || strings.HasPrefix(text, "[Request interrupted") ||
 		strings.HasPrefix(text, "This session is being continued from a previous conversation") {
 		return false
 	}

@@ -1094,7 +1094,7 @@ func (s *Server) typedGiven(tab string, at time.Time) {
 
 // endText is what the session is told of w, which has ended.
 func (s *Server) endText(w *wait) string {
-	return fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(w.Since), w.What, w.Answer)
+	return fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(w.Since), typedLine(w.What), typedWhole(w.Answer))
 }
 
 // leftInBox reports whether what was typed into t, for ended, is in its box

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -301,11 +303,12 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest, pf.heldFor(tab, p.ID)) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
 		}
-		if r.Key == "" && !pf.names(r, p, false) {
-			continue // to all, which isn't worth a turn
+		named := pf.names(r, p, newest || pf.heldFor(tab, p.ID))
+		if !named && (r.Key == "" || slices.Contains(p.Affects, "all")) || s.pastFor(r, p, named) {
+			continue // to all, which isn't worth a turn, or old
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
 			if at := s.dueAt(r, p); s.now().Before(at) {
@@ -507,6 +510,9 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
+		if t := s.tabs.Get(tab); t != nil && t.Term != nil && t.Record.Claude != nil && t.Record.Claude.PID > 0 && !proc.Alive(t.Record.Claude.PID) {
+			s.tabs.endGone(tab, t.Record.Claude.PID, t.Record.Claude.PID == t.Term.ProgramPID()) // before this line, which is the user's
+		}
 		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && entersOwn(t) {
 			s.tabs.sent(tab, false)
 		}
@@ -552,6 +558,11 @@ func entersOwn(t *Tab) bool {
 		return false
 	}
 	if !hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) {
+		return true
+	}
+	if t.Record.Claude == nil && t.Record.SentBy == t.Record.ID && t.Record.Placed == nil {
+		// A Claude's that has ended, so whatever is in front (tmux, say) isn't it. After
+		// one an agent started, it can be the rest of that agent's line.
 		return true
 	}
 	if t.Term == nil {
@@ -795,7 +806,12 @@ func wakeText(p work.Post) string {
 	if from == "A" {
 		from = "the user" // the key their posts are stored under
 	}
+	from, kind := typedLine(from), typedLine(p.Kind)
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
+	hidden := 0
+	if !p.From.Users() {
+		first, hidden = unseen.Text(first)
+	}
 	first = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
 			return ' '
@@ -805,11 +821,54 @@ func wakeText(p work.Post) string {
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."
 	if r := []rune(first); len(r) > wakeLine {
-		first, end = strings.TrimSpace(string(r[:wakeLine-3])), "..."
+		first = strings.TrimSpace(string(r[:wakeLine-3])) + "..."
+		end = ""
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, kind, first+unseen.Note(hidden), end, work.ReadFrom(p.ID))
+}
+
+// typedLine is others' words on one line, for InOut to type into a session: no
+// character of theirs can press a key there, and what doesn't show is taken out
+// and said to be.
+func typedLine(text string) string {
+	text, hidden := unseen.Text(text)
+	return claude.OneLineWhole(text) + unseen.Note(hidden)
+}
+
+// usersLine and usersWhole are typedLine and typedWhole for the user's own words,
+// which lose only what could press a key: control characters, and codes that move the
+// cursor or colour what's after them. Those have no words in them, and the words in
+// any other code stay.
+func usersLine(text string) string {
+	var out []string
+	for _, l := range strings.Split(usersWhole(text), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func usersWhole(text string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case r == '\t' || r == '\r':
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, strings.ReplaceAll(unseen.Wordless.ReplaceAllString(text, ""), "\r\n", "\n")))
+}
+
+// typedWhole is typedLine with all of it and its line breaks.
+func typedWhole(text string) string {
+	text, hidden := unseen.Text(text)
+	return unseen.With(claude.Lines(text, math.MaxInt), hidden)
 }
 
 // projectRecords is the records of the tabs in project.

@@ -112,6 +112,7 @@ type projectCreateArgs struct {
 	About   string `json:"about"`
 	Agent   string `json:"agent"` // what its sessions but the main agent run
 	Model   string `json:"model"`
+	by      string // the tab of the agent whose doing it is, "" for the user
 }
 
 // projectCreated is project-create's answer.
@@ -232,8 +233,8 @@ func (s *Server) registerHarnessCalls() {
 	s.calls["settings"] = func(caller string, raw json.RawMessage) (any, error) {
 		return s.settingsCall(caller, raw, func(questionArgs) (string, error) { return askNobody, nil })
 	}
-	s.calls["project-create"] = s.projectCreate
-	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["project-create"] = s.projectCreate
+	s.callsBy["move-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID      string `json:"id"`
 			Project string `json:"project"`
@@ -256,7 +257,7 @@ func (s *Server) registerHarnessCalls() {
 		if a.ID != caller && family(tabRecords(s.tabs.Listed()), a.ID)[caller] {
 			return nil, fmt.Errorf("%s has this session's own tab under it, which would move too", s.calledTab(a.ID))
 		}
-		said, err := s.moveTab(a.ID, a.Project)
+		said, err := s.moveTab(a.ID, a.Project, s.agentTab(from, pid))
 		if err == nil {
 			s.acted(caller, a.ID, "moved", "")
 		}
@@ -290,13 +291,16 @@ func (s *Server) registerHarnessCalls() {
 		if _, err := s.harnessCaller("role-write", caller, "write a role"); err != nil {
 			return nil, err
 		}
+		if err := noneHidden(a.Content); err != nil {
+			return nil, err
+		}
 		r, err := roles.Write(paths.Roles(), a.Name, a.Content)
 		if err != nil {
 			return nil, err
 		}
 		return r.Path, nil
 	}
-	s.calls["project-grow"] = s.projectGrow
+	s.callsBy["project-grow"] = s.projectGrow
 	s.calls["project-restore"] = s.projectRestoreCall
 	s.calls["project-close"] = s.projectClose
 	s.calls["harness-history"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -676,7 +680,7 @@ func sessionNow(sessionID string) string {
 // and starts its first session there (see makeProject), in the main agent's own
 // repo when it gives no folder. Only the harness puts a new main agent above
 // one a project has.
-func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) {
+func (s *Server) projectCreate(caller string, pid int, raw json.RawMessage) (any, error) {
 	var a projectCreateArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
@@ -696,6 +700,7 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 		a.Cwd = s.ownRepo(r)
 		noRepo = a.Cwd == ""
 	}
+	a.by = s.whoseDoing(caller, pid)
 	made, err := s.makeProject(caller, a)
 	if err != nil {
 		if made.Project != "" { // it's there, though its session isn't
@@ -782,6 +787,9 @@ func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) 
 	if err := settings.CheckAbout(a.About); err != nil {
 		return "", roles.Role{}, err
 	}
+	if _, err := saidPrompt(a.Prompt); err != nil {
+		return "", roles.Role{}, err
+	}
 	if a.Agent != "" || a.Model != "" {
 		if _, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return "", roles.Role{}, err
@@ -809,7 +817,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}
-	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
+	p, err := s.newProject(name, claude.OneLine(a.Ticket), time.Now())
 	if err != nil {
 		return projectCreated{}, err
 	}
@@ -822,7 +830,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		cwd = paths.ProjectDir(p.ID)
 	}
 	tab, err := s.openSession(opener, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
-		Project: p.ID, Root: true})
+		Project: p.ID, Root: true, PlacedBy: a.by})
 	if err != nil {
 		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
 	}
@@ -872,7 +880,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if name == "" {
 		name = p.Name
 	}
-	o := Opening{Cwd: a.Cwd, Prompt: a.Prompt, Title: name}
+	o := Opening{Cwd: a.Cwd, Prompt: a.Prompt, Title: name, PlacedBy: a.by}
 	if o.Cwd == "" {
 		o.Cwd = paths.ProjectDir(p.ID)
 	}
@@ -941,7 +949,7 @@ func (s *Server) putMainAbove(caller string, p work.Project, old store.TabRecord
 // a planner above it. The planner becomes the main agent with key main and
 // the brief as its first prompt, in the project's folder; the session
 // becomes its child with key 0, opened by it.
-func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
+func (s *Server) projectGrow(caller string, pid int, raw json.RawMessage) (any, error) {
 	var a struct {
 		Brief string `json:"brief"`
 	}
@@ -952,6 +960,9 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	}
 	if strings.TrimSpace(a.Brief) == "" {
 		return nil, errors.New("project_grow needs a brief")
+	}
+	if _, err := saidPrompt(a.Brief); err != nil {
+		return nil, err
 	}
 	if _, err := s.callerRecord("project-grow", caller); err != nil {
 		return nil, err
@@ -974,7 +985,7 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	planner, err := s.putMainAbove(caller, p, r, role, Opening{Cwd: paths.ProjectDir(p.ID), Prompt: a.Brief,
-		Title: p.Name})
+		Title: p.Name, PlacedBy: s.whoseDoing(caller, pid)})
 	if err != nil {
 		return nil, err
 	}
@@ -1039,8 +1050,9 @@ func (s *Server) moveRefused(id, project string) error {
 // ordinary session under that main agent, its own sessions staying under
 // it. Moved to the top level it is no one's main agent and loses key main.
 // Project.Main follows on both sides. An archived target is refused, and a
-// project left with no sessions is archived.
-func (s *Server) moveTab(id, project string) (any, error) {
+// project left with no sessions is archived. by is the tab of the agent that
+// asked, "" for the user.
+func (s *Server) moveTab(id, project, by string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
 	if err := s.moveRefused(id, project); err != nil {
@@ -1083,7 +1095,16 @@ func (s *Server) moveTab(id, project string) (any, error) {
 			repos[pid], _, _ = projectRepo(p, list)
 		}
 	}
-	moved := s.tabs.MoveToProject(id, project)
+	moved := s.tabs.MoveToProject(id, project, by)
+	if by == "" {
+		from := map[string]string{}
+		for _, t := range list {
+			if slices.Contains(moved, t.Record.ID) {
+				from[t.Record.ID] = t.Record.ProjectID
+			}
+		}
+		s.sayMoved(from)
+	}
 	for _, m := range mains {
 		if m.ProjectID != "" && mainIn(s.tabs.Listed(), m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {

@@ -31,7 +31,7 @@ func roleClaudes(n int) []*Tab {
 				Cwd: "/Users/someone/code/worktrees/expired-sign-in", Repo: "/Users/someone/code/shop", Key: fmt.Sprintf("1B%d", i),
 				Title: "Expired sign-in", Role: "builder", Emoji: "💎", Created: 1798000000,
 				Claude: &claude.Session{ID: "2fd58d09-d189-4420-b66f-11b7d28ac5d7", State: claude.Working, Since: time.Unix(1798000000, 0),
-					LastAction: "Edit internal/server/tabs.go", Tool: "Bash scripts/test ./internal/server",
+					LastAction: "Edit internal/server/tabs.go", Tool: "Bash: Run the server's tests",
 					LastPrompt: strings.Repeat("Fix it. ", 10), PromptAt: time.Unix(1798000000, 0), Prompts: []int{3, 90, 1200}}},
 		})
 	}

@@ -761,7 +761,7 @@ func TestTwoNotesTabsOfAProject(t *testing.T) {
 	w := windowOn(t, srv, beta.Record.ID)
 	typeKeys(w, beta.Record.ID, "milk")
 	showsNotes(t, beta, "milk")
-	ts.MoveToProject(beta.Record.ID, "alpha")
+	ts.MoveToProject(beta.Record.ID, "alpha", "")
 	ts.DetachAll()
 	next, tabs := startAgain(t)
 	if id, err := next.ensureNotesTab("alpha"); err != nil || id != alpha.Record.ID {

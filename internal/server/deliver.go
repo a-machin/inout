@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // deliverMax is how many deliveries one tab may have waiting, and
@@ -37,6 +38,7 @@ type delivery struct {
 	AfterRestart bool
 	SentTo       string
 	At           time.Time
+	Own          []string // what the user typed in the plugin's box, where Text has it
 }
 
 // same says o is x queued again: what it is, who it is for and what it says.
@@ -405,6 +407,10 @@ func (s *Server) registerDeliverMethods() {
 		case p.Text == "":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give some text"}
 		}
+		typed := s.lastTyped(c.Plugin)
+		if _, err := saidPrompt(p.Text, typed...); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: err.Error()}
+		}
 		// Plugins know a float as its tab, so a float's id means its tab. A
 		// float's own shell belongs to no tab, so nothing can be left for it,
 		// and it mustn't go to its main agent instead.
@@ -412,7 +418,8 @@ func (s *Server) registerDeliverMethods() {
 		if _, _, err := s.barTab(tab); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}
-		x := delivery{Plugin: c.Plugin, ID: p.ID, Text: p.Text, Session: p.Session, Visible: p.Visible, At: time.Now()}
+		x := delivery{Plugin: c.Plugin, ID: p.ID, Text: p.Text, Session: p.Session, Visible: p.Visible, At: time.Now(),
+			Own: slices.DeleteFunc(typed, func(w string) bool { return !strings.Contains(p.Text, w) })}
 		how, g, err := s.queueDelivery(tab, x)
 		switch {
 		case err != nil:
@@ -504,8 +511,11 @@ func directs(role string) bool {
 func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	ans.Taken = true
 	defer func() { s.finishMoved(caller, e, ans.Block != "") }()
-	// The closing questions' turn is for them alone: what waits goes after it.
-	if e.AgentID != "" || e.Name == "UserPromptSubmit" && claude.IsClosingAsk(e.Prompt) {
+	// The closing questions' turn is for them alone, and a tour's for it: what waits goes after it.
+	if e.AgentID != "" || e.Name == "UserPromptSubmit" && (claude.IsClosingAsk(e.Prompt) || claude.IsTourAsk(e.Prompt)) {
+		return ans
+	}
+	if e.Name == "PostToolUse" && s.writesTour(caller) {
 		return ans
 	}
 	if f := s.wakeFactsOf(caller); !f.GoesOn.IsZero() && !(e.Name == "Stop" && time.Since(f.KeptAt) < sameStop) {
@@ -532,7 +542,10 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	// its watcher, as a prompt: in this hook's context it would start nothing.
 	// So is one queued again as InOut restarted: a watcher may be giving it to
 	// Claude already, and says so once it is back.
-	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
+	var now, back []delivery
+	if e.Name != "SessionStart" || !s.writesTour(caller) { // compacted part way through one
+		now, back = s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
+	}
 	var texts []string
 	if e.Name != "SessionStart" {
 		// One typed there started this turn. Any of its hooks says so, as the
@@ -544,7 +557,8 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 		texts, ans.Waits = s.withEnded(texts, caller)
 	}
 	for _, x := range now {
-		texts = append(texts, x.Text)
+		// By itself: a code with no end takes all after it.
+		texts, ans.Own = append(texts, unseen.SaidBut(x.Text, x.Own...)), append(ans.Own, x.Own...)
 	}
 	texts, ans.Finish = s.withFinish(texts, caller, session, e.Name)
 	if e.Name == "Stop" {
@@ -558,7 +572,7 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 		// that what it may do that other sessions may not. A session in a
 		// project is told what the project is about.
 		if rules := s.rulesFor(caller, e); rules != "" {
-			texts, ans.Rules = append([]string{rules}, texts...), true
+			texts, ans.Rules = append([]string{unseen.Said(rules)}, texts...), true
 		}
 		if e.Name == "SessionStart" {
 			if t := s.tabs.Get(caller); t != nil {

@@ -327,8 +327,19 @@ func answersWidth(all []confirmAnswer) int {
 // goThere is what g does in a question about a session.
 const goThere = "go to the session"
 
+// goLabel is what g does in c.
+func (c *confirmation) goLabel() string {
+	if c.here {
+		return "read the session first"
+	}
+	return goThere
+}
+
 // answers is all c's answers, y first when it has one.
 func (c *confirmation) answers() []confirmAnswer {
+	if c.stuck != "" {
+		return []confirmAnswer{{"g", "g", c.yesLabel}, {"x", "x / esc", c.noLabel}}
+	}
 	var all []confirmAnswer
 	if c.yesLabel != "" {
 		all = append(all, confirmAnswer{"y", "y", c.yesLabel})
@@ -338,7 +349,7 @@ func (c *confirmation) answers() []confirmAnswer {
 	}
 	all = append(all, confirmAnswer{"n", "n / esc", c.noLabel})
 	if c.goes != "" {
-		all = append(all, confirmAnswer{"g", "g", goThere})
+		all = append(all, confirmAnswer{"g", "g", c.goLabel()})
 	}
 	if c.other != "" {
 		all = append(all, c.otherAnswer())
@@ -380,12 +391,15 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 // to, and v when there's more to it.
 func (m *Model) confirmHints() []Hint {
 	c := m.confirm
+	if c.stuck != "" {
+		return []Hint{{Key: "g", Label: c.yesLabel, Press: "g"}, {Key: "x/esc", Label: c.noLabel, Press: "x"}}
+	}
 	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
 	if c.mainLabel != "" && !m.askCut() {
 		out = slices.Insert(out, 0, Hint{Key: "m", Label: c.mainLabel, Press: "m"})
 	}
 	if c.goes != "" {
-		out = append(out, Hint{Key: "g", Label: goThere, Press: "g"})
+		out = append(out, Hint{Key: "g", Label: c.goLabel(), Press: "g"})
 	}
 	if !m.askCut() && c.yesLabel != "" {
 		out = slices.Insert(out, 0, Hint{Key: "y", Label: c.yesLabel, Press: "y"})

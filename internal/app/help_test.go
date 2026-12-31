@@ -271,7 +271,7 @@ func decisionsHelpKeymap(t *testing.T, s settings.Settings) (keys.Keymap, []prot
 	pk := []keys.PluginKey{
 		{Key: "ctrl+shift+d", Command: "decisions.overlay", Label: "overlay"},
 		{Key: "prefix D", Command: "decisions.open", Label: "open"},
-		{Key: "prefix q", Command: "tally.reset", Label: "reset"},
+		{Key: "prefix 0", Command: "tally.reset", Label: "reset"},
 	}
 	return keys.Resolve(s).WithPlugins(pk,
 		keys.PluginCommand{ID: "decisions.overlay", Label: "overlay", Plugin: "decisions"},
@@ -363,7 +363,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette, which has every action"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
-		"PLUGIN KEYS": {{Keys: "ctrl+b q", What: "reset"}},
+		"PLUGIN KEYS": {{Keys: "ctrl+b 0", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
 			{Keys: "S", What: "project harness"},
 			{Keys: "e", What: "notes"},
@@ -375,11 +375,11 @@ func TestHelpGroups(t *testing.T) {
 		"AFTER ctrl+b · VIEW": {
 			{Keys: "b", What: "sessions list"},
 			{Keys: "arrows", What: "go to an area"},
-			{Keys: "[ h", What: "copy, by letter"},
+			{Keys: "[ h q", What: "copy, link, menu"},
 			{Keys: "z", What: "hide the lists"},
 			{Keys: "v ]", What: "side view, past"},
 		},
-		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
+		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "0", What: "reset"}},
 	}
 	for heading, w := range rows {
 		got := by[heading]

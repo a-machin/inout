@@ -273,7 +273,7 @@ func TestFindAPullRequestInTheConversations(t *testing.T) {
 		id := fmt.Sprint("f", i)
 		w.send(protocol.Message{Type: protocol.TypeFind, ID: id, Text: text})
 		if i == 0 {
-			if got := w.next("that it's looking", isAnswer(id)); !got.Looking || len(got.Found) != 0 {
+			if got := w.next("that it's looking", isAnswer(id)); !got.Looking || got.Looked || len(got.Found) != 0 {
 				t.Errorf("first: looking %v, %q", got.Looking, pullsSaid(got))
 			}
 		}
@@ -284,12 +284,16 @@ func TestFindAPullRequestInTheConversations(t *testing.T) {
 	}
 	w.send(protocol.Message{Type: protocol.TypeFind, ID: "none", Text: "https://github.com/example/bowls/pull/9"})
 	w.next("that it's looking", isAnswer("none"))
-	if got := w.next("that there's none", isAnswer("none")); got.Looking || len(got.Found) != 0 {
-		t.Errorf("one nobody has: looking %v, %q", got.Looking, pullsSaid(got))
+	if got := w.next("that there's none", isAnswer("none")); got.Looking || !got.Looked || len(got.Found) != 0 {
+		t.Errorf("one nobody has: looking %v, looked %v, %q", got.Looking, got.Looked, pullsSaid(got))
+	}
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "again", Text: "https://github.com/example/bowls/pull/9"})
+	if got := w.next("that there's still none", isAnswer("again")); got.Looking || !got.Looked {
+		t.Errorf("asked again: looking %v, looked %v", got.Looking, got.Looked)
 	}
 	// A number alone doesn't have them read.
 	w.send(protocol.Message{Type: protocol.TypeFind, ID: "number", Text: "#52"})
-	if got := w.next("the number", isAnswer("number")); got.Looking || len(got.Found) != 0 {
+	if got := w.next("the number", isAnswer("number")); got.Looking || got.Looked || len(got.Found) != 0 {
 		t.Errorf("a number: looking %v, %q", got.Looking, pullsSaid(got))
 	}
 	if entries, _ := filepath.Glob(filepath.Join(os.Getenv("INOUT_STATE_DIR"), "search", "*pull*")); len(entries) != 0 {

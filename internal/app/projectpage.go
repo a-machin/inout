@@ -17,11 +17,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What the right of a row says of where its value comes from.
@@ -70,8 +72,9 @@ func problemAbout(problem, key string) bool { return strings.Contains(problem, "
 // has, its name and repo, among the settings a project can have.
 func (m *Model) projectPageRows(id string) []settingRow {
 	info := m.projectInfo(id)
-	name := settingRow{key: "name", label: "Name", kind: rowText, value: cleanLine(info.Name),
-		about: "What the project is called everywhere in InOut."}
+	called, hidden := noneHidden(info.Name) // the value is what's edited, so it can't say so itself
+	name := settingRow{key: "name", label: "Name", kind: rowText, value: claude.OneLine(called),
+		about: "What the project is called everywhere in InOut." + unseen.Note(hidden)}
 	if isHome(info) {
 		name.kind, name.value, name.about = rowFixed, m.projectName(id), "This is the repo's own project, so it's named after the repo's folder."
 	}
@@ -89,6 +92,9 @@ func (m *Model) projectPageRows(id string) []settingRow {
 			r = settingRow{key: set.Name, label: set.Label, kind: rowFixed, value: "never", about: "A repo's own project always stays in the list."}
 		}
 		rows = append(rows, r)
+		if set.Name == whenStuck {
+			rows = append(rows, m.decidesSettingRow(id))
+		}
 		if set.Name == "colour" {
 			rows = append(rows, repoSettingRow(info))
 		}
@@ -105,6 +111,18 @@ func (m *Model) projectPageRows(id string) []settingRow {
 		}
 	}
 	return rows
+}
+
+// decidesSettingRow opens the sliders for project id's sessions. How much they
+// decide is the Decisions plugin's, so it isn't a setting that's changed here.
+func (m *Model) decidesSettingRow(id string) settingRow {
+	r := settingRow{key: decidesRowKey, label: "What its sessions decide", kind: rowOpens, value: "", empty: "›",
+		about: "How much this project's sessions settle without you, from nothing to everything that stays on this computer. A session can have its own."}
+	if m.decides != nil {
+		n, _ := m.projectDecides(id)
+		r.empty = strings.ToLower(decideStops[n-1].name) + " ›"
+	}
+	return r
 }
 
 // What's over a project's rows.

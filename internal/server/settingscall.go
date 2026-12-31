@@ -30,6 +30,7 @@ import (
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -177,11 +178,14 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.settingChanges(r)
 	case a.Project == "" && a.Clear && a.Name == allSettings:
 		return s.clearSettings(who, ask)
+	case a.Name == decidesName:
+		return s.askDecides(r, a, ask)
 	case a.Project == "":
 		return s.ownSettings(a, who, ask)
 	}
 	p, err := s.settingsProject(r, a.Project)
-	if errors.As(err, new(needsYes)) {
+	asked := errors.As(err, new(needsYes))
+	if asked {
 		if err = nil; a.Value != nil || a.Clear { // any session may see them
 			moves, why := s.projectMoves(p, a)
 			if why != nil {
@@ -215,8 +219,10 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 				return nil, errSetAlready
 			}
 		}
-		if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
-			return nil, err
+		if !asked || !strings.EqualFold(a.Name, whenStuckName) { // they've said yes to that very change
+			if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
+				return nil, err
+			}
 		}
 		var c settingslog.Change
 		if a.IfEmpty {
@@ -523,6 +529,13 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 			was, err := settings.RawValue(s.settingsFile, name)
 			if err != nil {
 				return nil, err
+			}
+			// Their prompts are typed as they are. One that's there already is the user's.
+			had := hiddenIn(was)
+			for _, v := range hiddenIn(to) {
+				if !slices.Contains(had, v) {
+					return nil, fmt.Errorf("that value has characters in it that don't show, which the user couldn't see. The first is %s: take them out", unseen.First(v))
+				}
 			}
 			if setupfile.OverHiddenPrompt(was, to) {
 				return nil, errors.New("one of those projects has a prompt that wasn't shown to you, and this would write over it: give it a new prompt, or the user can make the change in Settings")
@@ -998,15 +1011,15 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 		return nil, ""
 	}
 	if !aPluginsSetting(name) {
-		if setupfile.LooksSecret(name, raw) {
-			return nil, looksSecret
+		hidden := false
+		if name == "standingProjects" { // first, so one prompt doesn't hide the other projects
+			raw, hidden = setupfile.StandingSaid(raw)
 		}
-		if name == "standingProjects" {
-			safe, hidden := setupfile.StandingSaid(raw)
-			if hidden {
-				return safe, promptText
-			}
-			return safe, ""
+		switch {
+		case raw != nil && setupfile.LooksSecret(name, raw):
+			return nil, looksSecret
+		case hidden:
+			return raw, promptText
 		}
 		return raw, ""
 	}
@@ -1160,17 +1173,20 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 	c := all[at]
 	if c.Project != "" {
 		p, err := s.settingsProject(r, c.Project)
-		if errors.As(err, new(needsYes)) {
+		asked := errors.As(err, new(needsYes))
+		if asked {
 			moves, why := s.undoMoves(p, c)
 			if why != nil {
 				return nil, why
 			}
 			_, err = s.askForProject(p, moves, ask)
+		} else if err == nil {
+			_, err = s.undoMoves(p, c) // before the user is asked for nothing
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !c.Undone {
+		if !c.Undone && !(asked && strings.EqualFold(c.Name, whenStuckName)) {
 			if err := s.askBudgetChange(ask, p, c.Name, nil, c.From); err != nil {
 				return nil, err
 			}

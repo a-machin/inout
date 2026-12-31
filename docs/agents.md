@@ -75,7 +75,7 @@ make; inout report done
 
 - A report is always about the tab it's run in, and it has to come from a program running there. For one that has detached itself from the tab, such as in tmux or `screen`, InOut asks you once whether it belongs to the tab, and refuses it until you say yes.
 - When an agent does both, what it prints wins.
-- In a Claude's tab neither counts, as Claude's hooks already say.
+- In a Claude's tab Claude's hooks say all of this, and only one thing is taken from the signal: `blocked` with `app=claude-code`, and that it's over. Claude prints that as a prompt appears, where its hook comes about six seconds later.
 - When a program in a shell ends, working and needs you go within a couple of seconds. Finished and stopped stay until you press Enter there.
 - After InOut restarts, what the agent last printed still shows, without a notification, and Enter is left out until the agent says something new. A state from `inout report` is forgotten.
 

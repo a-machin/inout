@@ -724,3 +724,15 @@ func TestTheRowSaysHowFarAlong(t *testing.T) {
 		}
 	}
 }
+
+// One that's blocked on a decision has stopped, and not because it's done.
+func TestTheStateLineMarksADecision(t *testing.T) {
+	blocked := protocol.TabInfo{Kind: "claude", State: "done", Attention: []protocol.Attention{{Source: decisionsPlugin, Text: "blocked on a decision"}}}
+	if got := stateLine(theme.Default(), sessionFacts{Tab: blocked, Now: sessionNow}).text(); !strings.HasPrefix(got, "◆ ✓ finished") {
+		t.Errorf("it says %q", got)
+	}
+	blocked.State = "working"
+	if got := stateLine(theme.Default(), sessionFacts{Tab: blocked, Now: sessionNow}).text(); strings.Contains(got, "◆") {
+		t.Errorf("at work it says %q", got)
+	}
+}

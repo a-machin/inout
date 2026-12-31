@@ -227,6 +227,34 @@ func hookVia(t *testing.T, srv *Server, tab string, pid int, e claude.Event) {
 	}
 }
 
+// A turn that writes a tour isn't told to plugins: the notes plugin would have a
+// model write the session's record again, from the tour.
+func TestPluginsArentToldOfATour(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"claude/userPromptSubmit", "claude/stop"}}, sidePanel)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+	for _, prompt := range []string{"Add the refund", claude.TourAsk("inout"), "Now the tax"} {
+		hookVia(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: prompt})
+		hookVia(t, srv, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	}
+	eventually(t, 5*time.Second, "the last prompt", func() bool {
+		p := heard(msgs, "claude/userPromptSubmit")
+		return len(p) > 0 && p[len(p)-1]["prompt"] == "Now the tax"
+	})
+	eventually(t, 5*time.Second, "its stop", func() bool { return len(heard(msgs, "claude/stop")) >= 2 })
+	if p, n := heard(msgs, "claude/userPromptSubmit"), len(heard(msgs, "claude/stop")); len(p) != 2 || n != 2 {
+		t.Errorf("told of %d prompts and %d stops, and only two weren't the tour's", len(p), n)
+	}
+}
+
 func TestPluginHearsClaude(t *testing.T) {
 	dir := setup(t)
 	subscribe := map[string]any{"subscribe": []string{"claude/sessionStart", "claude/stop", "claude/state"}}
@@ -1512,7 +1540,7 @@ id = "fake.add"
 title = "Add selection"
 
 [[keys]]
-key = "prefix q"
+key = "prefix 0"
 command = "fake.open"
 label = "notes"
 group = "View"
@@ -1579,7 +1607,7 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:   []protocol.PluginKey{{Key: "prefix q", Command: "fake.open", Group: "View", Label: "notes"}},
+		Keys:   []protocol.PluginKey{{Key: "prefix 0", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces: []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
 		Lists: []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},

@@ -119,15 +119,25 @@ func Slug(name string) string {
 // Create adds a project and makes its folder with an empty briefs folder.
 // A name whose slug is taken gets -2, -3 and so on.
 func (s *Store) Create(name, ticket string, now time.Time) (Project, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.CreateAfter(name, ticket, now, func(string) {})
+}
+
+// CreateAfter is Create with first called on the new project's id before
+// there's a project with it. An earlier one can have had that id, when the file
+// was lost.
+func (s *Store) CreateAfter(name, ticket string, now time.Time, first func(id string)) (Project, error) {
 	base := Slug(name)
 	if base == "" {
 		base = "project"
 	}
-	id := base
-	for n := 2; s.index(id) >= 0; n++ {
-		id = fmt.Sprintf("%s-%d", base, n)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.freeID(base)
+	for done := ""; done != id; id = s.freeID(base) {
+		done = id
+		s.mu.Unlock() // first may wait for something that waits for this
+		first(id)
+		s.mu.Lock()
 	}
 	if err := os.MkdirAll(filepath.Join(paths.ProjectDir(id), "briefs"), 0o700); err != nil {
 		return Project{}, err
@@ -139,6 +149,16 @@ func (s *Store) Create(name, ticket string, now time.Time) (Project, error) {
 		return Project{}, err
 	}
 	return p, nil
+}
+
+// freeID is base, or the first of base-2, base-3 and so on that no project has.
+// s.mu must be held.
+func (s *Store) freeID(base string) string {
+	id := base
+	for n := 2; s.index(id) >= 0; n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	return id
 }
 
 // Get is the project with id.

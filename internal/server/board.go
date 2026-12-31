@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -527,12 +525,16 @@ func claudeAtPrompt(tab *Tab) bool {
 // of it: one that ended the paste could press keys. The notes keep their
 // line breaks.
 func boardPrompt(c board.Card) string {
-	text := claude.OneLineWhole(ansi.Strip(c.Title))
-	if notes := claude.Lines(ansi.Strip(c.Notes), math.MaxInt); notes != "" {
+	line, whole := typedLine, typedWhole
+	if c.By.Users() && c.Edited == 0 { // an edit could be anyone's
+		line, whole = usersLine, usersWhole
+	}
+	text, id := line(c.Title), typedLine(c.ID)
+	if notes := whole(c.Notes); notes != "" {
 		text += "\n" + notes
 	}
 	return fmt.Sprintf("The user sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+
-		"Act on it, and move it to done with board_update id %s when it's finished and checked.", c.ID, text, c.ID)
+		"Act on it, and move it to done with board_update id %s when it's finished and checked.", id, text, id)
 }
 
 // cardOn is the card with id on b.

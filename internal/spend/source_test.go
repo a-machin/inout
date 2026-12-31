@@ -44,6 +44,7 @@ var reviewed = map[string]spot{
 	"internal/claudewire/repair.go repairMCP":              {1, "claude mcp get, which calls no model"},
 	"internal/claudewire/wire.go KnowsStops":               {1, "claude --version, which calls no model"},
 	"internal/claudewire/wire.go RegisterMCP":              {1, "claude mcp add and remove, which call no model"},
+	"internal/cli/clicked.go openWith":                     {1, "opens the terminal's own address, or the terminal"},
 	"internal/cli/editdraft.go openEditor":                 {1, "the user's editor"},
 	"internal/cli/plugin.go pluginCmd.build":               {1, "a plugin's build command, as the user installs it"},
 	"internal/cli/pluginhook.go hookRun.run":               {1, "a plugin's hook: plugins are told the setting"},
@@ -59,6 +60,7 @@ var reviewed = map[string]spot{
 	"internal/oneshot/oneshot.go Run":                      {1, "calls a model, and refuses to without a Permit"},
 	"internal/plugin/process.go Start":                     {1, "a plugin's program: plugins are told the setting"},
 	"internal/roles/roles.go claudePlugins":                {1, "claude plugin list, which calls no model"},
+	"internal/server/clicked.go macClickable":              {1, "terminal-notifier, which shows a notification"},
 	"internal/server/update.go binaryProtocol":             {1, "inout version"},
 	"internal/server/waits.go wait.askGH":                  {1, "gh, reading only, for a wait the session set: it calls no model"},
 	"internal/starting/starting.go Detached":               {1, "InOut's own server"},
@@ -82,7 +84,7 @@ var reviewed = map[string]spot{
 	"internal/server/harnesscalls.go Server.putMainAbove":     {1, "the user or an agent makes a session a project"},
 	"internal/server/improve.go Server.openImprover":          {1, "the weekly run, whose Runner has asked"},
 	"internal/server/notesline.go Server.notesLine":           {1, "the user sends a line of the notes, and sends it on themselves"},
-	"internal/server/stopsall.go Server.typeResting":          {1, "what stopped carries on, which the user asks for, and the closing questions and loose ends, for which askClosing and finishLooseEnds ask the setting first"},
+	"internal/server/stopsall.go Server.typeResting":          {1, "what stopped carries on, which the user asks for, and the closing questions and loose ends, a tour, for which askClosing, finishLooseEnds and askTour ask the setting first"},
 	"internal/server/server.go Server.registerTabCalls":       {1, "an agent opens a tab for its own work"},
 	"internal/server/plugins.go Server.registerPluginMethods": {1, "a plugin opens a tab: plugins are told the setting"},
 	"internal/server/calls.go Server.openSession":             {1, "what openSession was given, which is looked at where it's called"},
@@ -97,7 +99,8 @@ var reviewed = map[string]spot{
 
 // notAsked are the uses on the list that nothing asks about yet, and why.
 var notAsked = map[Use]string{
-	Stopped: "goes out as a forum post, which wakes the main agent whatever the setting is",
+	Stopped:  "goes out as a forum post, which wakes the main agent whatever the setting is",
+	TakenOut: "a guard, which low never makes weaker: internal/unseen adds the words wherever others' words go out",
 }
 
 const howTo = `

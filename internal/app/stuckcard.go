@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -28,7 +29,15 @@ const (
 	cardReason   = 2  // lines for what the session is stuck on
 	cardClose    = "×"
 
+	// sameReply is how soon after a session flagged its tab a question at the end
+	// of its reply is taken for the same one. Agents flag as their last step.
+	sameReply = time.Minute
+
 	noCard = "No session is stuck on you"
+	// cardsOnPage is said for the card's key where the page has them (cardsOffPage).
+	cardsOnPage = "This page lists the sessions stuck on you"
+
+	whenStuck = "whenStuck" // the setting
 )
 
 // stuckCards is the tabs with a card to show, the one stuck longest first. One
@@ -36,7 +45,7 @@ const (
 func (m *Model) stuckCards() []*protocol.TabInfo {
 	var out []*protocol.TabInfo
 	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
-		if t.Stuck != nil && m.tellsWith(t) == settings.StuckCard && m.tabInFocus(t) && !m.at(t) {
+		if t.Stuck != nil && m.tellsWith(t) != settings.StuckNotification && m.tabInFocus(t) && !m.at(t) {
 			out = append(out, t)
 		}
 	}
@@ -62,8 +71,24 @@ func byStuck(a, b *protocol.TabInfo) int {
 	return cmp.Or(cmp.Compare(a.Stuck.At, b.Stuck.At), cmp.Compare(a.ID, b.ID))
 }
 
-// tellsWith is how the user wants to hear that t's session is stuck.
-func (m *Model) tellsWith(*protocol.TabInfo) string { return m.set.WhenStuck }
+// tellsWith is how the user wants to hear that t's session is stuck: the
+// session's own way, else its project's, else the setting.
+func (m *Model) tellsWith(t *protocol.TabInfo) string {
+	if t.WhenStuck != "" {
+		return t.WhenStuck
+	}
+	return m.projectTells(t.ProjectID)
+}
+
+// projectTells is tellsWith for project's sessions with none of their own.
+func (m *Model) projectTells(project string) string {
+	if p, ok := m.settingsOf(project); ok {
+		if own, set := (settings.Project{Values: p.Settings}).OwnText(whenStuck); set {
+			return own
+		}
+	}
+	return m.set.WhenStuck
+}
 
 // shownCard is the card to draw and how many others wait behind it: the one the
 // user stepped to, else the one the key goes to, else the oldest. It's nil with
@@ -74,7 +99,7 @@ func (m *Model) shownCard() (t *protocol.TabInfo, others int) {
 		m.mode == modePrefix && m.popupShown, m.notesShowing():
 		return nil, 0
 	}
-	cards := m.stuckCards()
+	cards := m.cardsOffPage()
 	if len(cards) == 0 {
 		return nil, 0
 	}
@@ -83,6 +108,30 @@ func (m *Model) shownCard() (t *protocol.TabInfo, others int) {
 		at = max(m.cardAfter(cards, m.here()), 0)
 	}
 	return cards[at], len(cards) - 1
+}
+
+// cardsOffPage is stuckCards less those the page on screen lists as needing the
+// user. Catch me up and the overview start with them, right where the card goes.
+func (m *Model) cardsOffPage() []*protocol.TabInfo {
+	cards := m.stuckCards()
+	if len(cards) == 0 || m.openScope() != nil { // its float is over the page
+		return cards
+	}
+	// With another float over the page its rows can't be read.
+	var lists func(id string) bool
+	switch p := m.shell.float.(type) {
+	case *catchupPage:
+		waiting := m.waitingSessions()
+		lists = func(id string) bool {
+			return slices.ContainsFunc(waiting, func(s waitingSession) bool { return s.tab.ID == id })
+		}
+	case *overviewPage:
+		ids := p.cards(m)
+		lists = func(id string) bool { return slices.Contains(ids, id) }
+	default:
+		return cards
+	}
+	return slices.DeleteFunc(cards, func(t *protocol.TabInfo) bool { return t.NeedsAttention() && lists(t.ID) })
 }
 
 // cardAfter is the place in cards of the one the key for what needs the user
@@ -125,7 +174,7 @@ func (m *Model) goToCard() tea.Cmd {
 // stepCard shows the card by places after the one showing, going round.
 func (m *Model) stepCard(by int) {
 	t, _ := m.shownCard()
-	cards := m.stuckCards()
+	cards := m.cardsOffPage()
 	if t == nil || len(cards) < 2 {
 		return
 	}
@@ -150,10 +199,13 @@ func (m *Model) dismissCard() {
 func (m *Model) useCard() {
 	if t, _ := m.shownCard(); t == nil {
 		m.notice = noCard
+		if len(m.stuckCards()) > len(m.cardsOffPage()) {
+			m.notice = cardsOnPage
+		}
 		return
 	}
 	if m.overlayRect(cardOverlay{}).W == 0 {
-		m.notice = "The window is too small for the card"
+		m.notice = "There's no room for the card here"
 		return
 	}
 	m.mode = modeCard
@@ -235,8 +287,9 @@ type cardOverlay struct{}
 func (cardOverlay) Name() string { return "card" }
 
 // Rect is the window's top left, or its bottom left while the line being typed
-// on is under that. It's empty where there's room for neither.
-func (cardOverlay) Rect(m *Model, window, _ Rect) Rect {
+// on, or a box to read, is under that. It's empty where there's room
+// for neither.
+func (cardOverlay) Rect(m *Model, window, term Rect) Rect {
 	t, others := m.shownCard()
 	w := min(cardWidth, window.W-4)
 	if t == nil || w < cardMinWidth {
@@ -245,8 +298,18 @@ func (cardOverlay) Rect(m *Model, window, _ Rect) Rect {
 	bottom := m.shellLayout().Bar.Y
 	r := Rect{X: window.X, Y: window.Y, W: w, H: len(m.cardLines(t, others, w-4)) + 2}
 	typing, typed := m.typingRow()
+	var box Rect
+	switch f := m.shell.float.(type) {
+	case paletteFloat:
+		box = FloatMedium(term) // all of it, as it grows while it opens
+	case *looseFloat:
+		box = m.slotRect(f)
+	case *decidesFloat, *tourFloat: // which the user opened to read, over a card that will wait
+		box = m.slotRect(f)
+	}
 	clear := func(r Rect) bool {
-		return r.Y >= window.Y && r.Y+r.H <= bottom && !(typed && typing >= r.Y && typing < r.Y+r.H)
+		over := clip(r, box)
+		return r.Y >= window.Y && r.Y+r.H <= bottom && !(typed && typing >= r.Y && typing < r.Y+r.H) && (over.W == 0 || over.H == 0)
 	}
 	if clear(r) {
 		return r
@@ -254,13 +317,16 @@ func (cardOverlay) Rect(m *Model, window, _ Rect) Rect {
 	if r.Y = bottom - r.H; clear(r) {
 		return r
 	}
+	if r.Y = window.Y; m.mode == modeCard && r.Y+r.H <= bottom {
+		return r // its keys work on it, so it's there to be read
+	}
 	return Rect{}
 }
 
 // typingRow is the row of the line being typed on. A program that hides its
 // cursor to draw one of its own still has it there, as a rule.
 func (m *Model) typingRow() (int, bool) {
-	if c := m.cursorAt(); c != nil {
+	if c := cmp.Or(m.cursorAt(), m.typedAt()); c != nil {
 		return c.Y, true
 	}
 	s := m.screens[m.termID()]
@@ -338,9 +404,13 @@ func (m *Model) cardKeys(t *protocol.TabInfo) string {
 	if m.mode == modeCard {
 		return "" // the bottom bar has them
 	}
+	if !m.saysKeys() {
+		return ""
+	}
 	var out []string
-	goes := m.shownToast() == nil && m.cardGoes() == t.ID
-	if r, ok := m.runaway(); ok && r.next(m.here()) != "" {
+	here := m.here()
+	goes := m.toastToGo(here) == nil && m.nextWaiting(here) == t.ID && m.asideAt(func(a asideAsk) bool { return a.q.Tab == here }) < 0
+	if r, ok := m.runaway(); ok && r.next(here) != "" {
 		goes = false
 	}
 	if k := m.rowKey(keys.GoToNeedsYou); k != "" && goes {
@@ -453,13 +523,36 @@ func (m *Model) besideCard(r Rect) Rect {
 	return r
 }
 
+// asksItsFlag is whether a question at the end of a reply, asked at unix
+// milliseconds asked, is taken for what the session flagged in that reply.
+func asksItsFlag(s *protocol.Stuck, asked int64) bool {
+	after := time.UnixMilli(asked).Sub(time.Unix(s.At, 0))
+	return s.Flag != "" && after > -time.Second && after < sameReply
+}
+
 // toastRepeats is whether t says no more than a card does: the session flagged
-// its tab, or the Decisions plugin has something there.
+// its tab, its reply asks what it flagged, the Decisions plugin has something
+// there, or it has finished as it got stuck and its own card or box is up. A
+// session with no card as the page lists it is still said in the corner: its row
+// can be on the next page, or further down.
 func (m *Model) toastRepeats(t *toast) bool {
-	if t.kind != toastFlagged && t.kind != toastPlugin {
+	return slices.ContainsFunc(m.cardsOffPage(), func(c *protocol.TabInfo) bool {
+		if c.ID != t.tab {
+			return false
+		}
+		switch t.kind {
+		case toastFlagged:
+			return true
+		case toastDone:
+			up, _ := m.shownCard()
+			box := m.mode == modeConfirm && m.confirm.stuckTab == c.ID
+			after := time.Duration(c.Since-c.Stuck.At) * time.Second
+			return (box || up != nil && up.ID == c.ID) && after.Abs() < sameReply
+		case toastPlugin:
+			return c.Stuck.Decision+c.Stuck.Waits != "" && t.plugin == "Decisions"
+		case toastNeedsYou: // it flagged its tab, then ended its reply with the question
+			return asksItsFlag(c.Stuck, t.asked)
+		}
 		return false
-	}
-	return slices.ContainsFunc(m.stuckCards(), func(c *protocol.TabInfo) bool {
-		return c.ID == t.tab && (t.kind == toastFlagged || c.Stuck.Decision+c.Stuck.Waits != "" && t.plugin == "Decisions")
 	})
 }

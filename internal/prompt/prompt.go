@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/oneshot"
 	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Timeout is how long the model has before it's stopped.
@@ -108,7 +109,7 @@ func Improve(j Job) (Brief, error) {
 			return -1
 		}
 		return r
-	}, ansi.Strip(out.Brief)))
+	}, unseen.Out(ansi.Strip(out.Brief))))
 	if text == "" {
 		return Brief{}, errors.New("claude's reply was empty")
 	}

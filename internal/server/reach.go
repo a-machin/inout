@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -24,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -37,24 +39,76 @@ var (
 	errNotKnownIdle = errors.New("may be in a turn InOut didn't see start")
 )
 
+// sentHides is why text a session sends to tab can't be typed there as it is: it
+// has something in it that the user can't see. It's never changed instead, as it can
+// be a command or have a path in it. A shell and what runs in it take keys too.
+func sentHides(tab *Tab, text string) error {
+	first := unseen.First(text)
+	if tab != nil && !runsClaude(tab) && !otherAgent(tab) {
+		first = unseen.First(noKeys(text))
+		if bare := wordsInCode.ReplaceAllString(text, ""); bare != text {
+			first = unseen.Where(text, bare)
+		}
+	}
+	switch {
+	case first == "":
+		return nil
+	case strings.HasPrefix(first, "a return"):
+		first += " (enter presses Enter once it's typed)"
+	}
+	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: send it without them", first)
+}
+
+// wordsInCode is the start of a terminal code that can have words in it, such as a
+// title, with something in it. The start alone is a key held with alt.
+var wordsInCode = regexp.MustCompile(`\x1b[\]PX^_][\x00-\x0c\x0e-\x1a\x1c-\x1f\x7f]*[^[:cntrl:]]`)
+
+// noKeys is text without its control characters but line breaks, which a shell or a
+// program can be sent, so that what's hidden in the rest is looked for alone.
+func noKeys(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// argvHides is why a command can't be run for a session or a plugin: it can't
+// have something in it that the user can't see. Nor can it have a key or a terminal
+// code, even a colour: it isn't typed anywhere, it can start an agent, which would read
+// what's in one, and numbers for colours can spell words.
+func argvHides(argv []string) error {
+	for i, a := range argv {
+		if first := unseen.First(a); first != "" {
+			return fmt.Errorf("the command has characters in it that don't show, which the user couldn't see. The first is %s, in part %d of it: take them out", first, i+1)
+		}
+	}
+	return nil
+}
+
 // typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
-	_, err := s.sendFor(caller, id, text, enter)
+	_, err := s.sendFor(caller, s.whoseDoing(caller, 0), id, text, enter)
 	return err
 }
 
 // sendFor types text into tab id for the session in tab caller, then Enter
 // with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
 // input goroutine, after every key typed there before it. noEnter is why
-// Enter was asked for and left out, nil when it wasn't (see enterHeld).
-func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err error) {
+// Enter was asked for and left out, nil when it wasn't (see enterHeld). by is whose
+// doing it is, as whoseDoing has it.
+func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err error) {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
 		return nil, err
 	}
 	if !s.up(id) {
 		return nil, s.whyAsleep(id)
 	}
-	return s.queueText(id, text, enter, func(tab *Tab) error {
+	if err := sentHides(s.tabs.Get(id), text); err != nil {
+		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
+	}
+	return s.queueText(id, by, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
 			return err
 		}
@@ -62,9 +116,12 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 			return errAsleep // it began to go to sleep meanwhile
 		}
 		from, _ := s.callerRecord("send-tab", caller)
+		if err := sentHides(tab, text); err != nil { // a Claude may have started in it
+			return fmt.Errorf("%s %w", s.calledTab(id), err)
+		}
 		why := typingHeld(tab, openedBy(from, tab.Record))
 		if why == nil {
-			why = untypable(tab, text)
+			why = untypable(tab, text) // which refuses keys in it
 		}
 		if why != nil {
 			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
@@ -76,8 +133,9 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 // queueText has text typed into tab id, then Enter with enter, after every key
 // typed there before it. may is asked then, on the tab's input goroutine, and
 // an error from it is why nothing is typed. typed, when not nil, runs once it
-// has been. What it returns waits for that, and says how it went.
-func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, typed func()) (wait func() (noEnter, err error)) {
+// has been. What it returns waits for that, and says how it went. by is whose doing
+// it is, as for sendFor: "" for the user's.
+func (s *Server) queueText(id, by, text string, enter bool, may func(*Tab) error, typed func()) (wait func() (noEnter, err error)) {
 	var settled atomic.Bool // typed, refused or given up on
 	type answer struct{ noEnter, err error }
 	done := make(chan answer, 1)
@@ -94,6 +152,9 @@ func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, ty
 		if err := may(tab); err != nil {
 			done <- answer{err: err}
 			return
+		}
+		if enter || runsALine(text) {
+			s.tabs.sentBy(id, by)
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {
@@ -120,6 +181,12 @@ func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, ty
 			return a.noEnter, a.err
 		}
 	}
+}
+
+// runsALine is whether text can have a shell run what's on its line by itself:
+// enter does, and so can any other control key but tab.
+func runsALine(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\t' && unicode.IsControl(r) })
 }
 
 // typingHeld is why nothing may be typed into tab now, nil when it may. A

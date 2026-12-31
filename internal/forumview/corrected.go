@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -71,7 +72,7 @@ func strike(lines []string, phrases ...string) []string {
 	all := solid(strings.Join(lines, " "))
 	out := make([]bool, len([]rune(all))) // which of its characters
 	for _, words := range phrases {
-		words = solid(words)
+		words = solid(unseen.Out(words))
 		before, _, ok := strings.Cut(all, words)
 		if !ok || words == "" {
 			continue
@@ -148,7 +149,12 @@ func (m *Model) correctionRows(id string) (lines, labels []string) {
 // strikeText is the markdown text of post id with the words that were wrong
 // struck out where they're plainly in a line of it, and not in code.
 func (m *Model) strikeText(id, text string) string {
-	for _, words := range m.fixed().WrongIn(id) {
+	wrong := m.fixed().WrongIn(id)
+	if len(wrong) > 0 {
+		text = unseen.Said(text) // as the words were read
+	}
+	for _, words := range wrong {
+		words = unseen.Out(words)
 		lines := strings.Split(text, "\n")
 		fenced := false
 		for i, l := range lines {

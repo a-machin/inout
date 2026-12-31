@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // listen waits for the server's next message. The window is drawn once after
@@ -171,6 +172,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.programHintsChanged(hints)
 		m.recordTabs()
 		m.pointsTabs()
+		m.tourTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -226,6 +228,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeDecides:
+		m.decides = msg.Decides
+		m.placeTook() // a project's settings have a row for it
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeProjectSet:
@@ -293,6 +298,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypeToCopy:
+		m.toCopyArrived(msg)
+	case protocol.TypeTour:
+		m.tourArrived(msg)
 	case protocol.TypePoints:
 		m.pointsArrived(msg)
 	case protocol.TypeToast:
@@ -345,9 +354,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeTyping:
 		m.commandComing(msg.ID, msg.Tab)
 	case protocol.TypeTyped:
-		m.commandTyped(msg.ID, msg.Tab, msg.Text)
+		m.commandTyped(msg)
+	case protocol.TypeTypedOver:
+		if c := m.toRead[msg.Tab]; c != nil && c.typed { // else one is on its way
+			delete(m.toRead, msg.Tab)
+		}
 	case protocol.TypeInfo:
-		m.notice = msg.Text
+		m.notice = unseen.Said(msg.Text)
 		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {
 			delete(m.toRead, msg.Tab) // it wasn't typed
 		}
@@ -358,6 +371,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
+		m.toCopyArrived(protocol.Message{ID: msg.ID}) // when it was the copy menu's, there's nothing to come
 		m.repoAnswered(msg.ID)
 		m.pageRefused(msg.ID)
 		m.commandNotTyped(msg.ID)
@@ -384,7 +398,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.shell.list.projectRefused(msg.ID)
 		if msg.ID != "" || m.stoppedAt.IsZero() {
-			m.notice = msg.Text // else it's about a key for what has gone, and the bar says what did
+			m.notice = unseen.Said(msg.Text) // else it's about a key for what has gone, and the bar says what did
 		}
 		m.newAsks = slices.DeleteFunc(m.newAsks, func(a tabAsk) bool { return a.id == msg.ID })
 		if msg.ID != "" && msg.ID == m.reopenAsked {

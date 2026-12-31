@@ -188,7 +188,7 @@ func TestUndoAsksWithoutThePasswordsInAFile(t *testing.T) {
 // told, unless it mentions a password: which words are the password can't be told.
 func TestUndoAsksWithoutAPromptThatMentionsAPassword(t *testing.T) {
 	r := newConfigRun(t)
-	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup-1"}, {"name": "Kitchen", "prompt": "Wash up."}]}`)
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup"}, {"name": "Kitchen", "prompt": "Wash up."}]}`)
 	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "settings": {"standingProjects": [{"name": "Garden", "prompt": "Weed it."}, {"name": "Kitchen", "prompt": "Dry up."}]}}`)
 	r.tab = "t1"
 	asked := inWindow(t, "yes")

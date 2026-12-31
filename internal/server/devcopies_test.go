@@ -225,14 +225,14 @@ func TestOnlyWhatAShellRunsIsACopy(t *testing.T) {
 	id := shell.Record.ID
 	refused := func() bool { return w.srv.noDevCopyTyped(w.b, 0, id, line, true) != nil }
 	eventually(t, busy, "the shell's own copy to be refused", refused)
-	if _, err := w.srv.sendFor(w.b, id, "cd /", true); err != nil {
+	if _, err := w.srv.sendFor(w.b, w.b, id, "cd /", true); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond) // less than an answer about its folder is kept
 	if refused() {
 		t.Error("refused in a folder it has just left for")
 	}
-	if _, err := w.srv.sendFor(w.b, id, "cd "+w.repo+"; sleep 60", true); err != nil {
+	if _, err := w.srv.sendFor(w.b, w.b, id, "cd "+w.repo+"; sleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "what's typed at another program to be let through", func() bool { return !refused() })

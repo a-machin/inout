@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/tour"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -106,6 +107,10 @@ const (
 	// tab Tab, in Name: LooseEndsFinish sends it back to finish them, and the
 	// window hears how that went as an info. LooseEndsFine clears them.
 	TypeLooseEnds = "loose-ends"
+	// TypeTour asks for the tour of tab Tab's change: Message{ID, Tab}. The
+	// answer is another, with Tour. With TourAsk in Name it asks the tab's
+	// session to write one, and an info says why when it can't.
+	TypeTour = "tour"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
 	// the window it closes them at once.
@@ -177,6 +182,11 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeToCopy asks for what the copy menu can't see of tab Tab:
+	// Message{ID, Tab}. The server answers the window that asked with the same ID
+	// and Tab, the agent's last answer as Text and the last web link in the tab as
+	// Link, each "" when there's none it can read.
+	TypeToCopy = "to-copy"
 	// TypePoints asks for tab Tab's Points in full: Message{ID, Tab}. The
 	// server answers the window that asked with the same ID and Tab, and the
 	// Points. TypePointsDismiss takes point Index (from 1) of the list called
@@ -186,6 +196,15 @@ const (
 	// TypeStuckDismiss takes down the card about tab Tab being stuck, whose
 	// Stuck.ID is Name, in every window. Nothing is answered by it.
 	TypeStuckDismiss = "stuck-dismiss"
+	// TypeWhenStuck is how the user hears that tab Tab's session is stuck: Text
+	// is what the whenStuck setting can be, "" for its project's way.
+	TypeWhenStuck = "when-stuck"
+	// TypeDecides is how much sessions decide without the user: the server sends
+	// Decides after welcome and whenever it changes, none while no plugin says.
+	// A window asks for tab Tab's, or project Project's with no Tab, to be step
+	// Index, 0 for the project's or the default. It shows the new one once the
+	// server sends it.
+	TypeDecides = "decides"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -377,9 +396,15 @@ const (
 	// ID the ask's, and TypeTyped that Text is being typed now. They go to the
 	// window that asked, which keeps the user's keys from that shell until the
 	// command has been on screen. An info with the same ID says it wasn't typed.
-	TypeTyping = "typing"
-	TypeTyped  = "typed"
-	TypeReply  = "reply" // the answer to a call
+	// While nobody has entered it, a window that goes to the tab, or whose key
+	// there was dropped (Read), gets a TypeTyped too, with no ID, and no Text when
+	// the server has restarted since. TypeTypedOver says that Tab's has been
+	// entered, to every window whose hello has MarksRead, or that it has none, to
+	// one that goes to it.
+	TypeTyping    = "typing"
+	TypeTyped     = "typed"
+	TypeTypedOver = "typed-over"
+	TypeReply     = "reply" // the answer to a call
 	// TypeNote is a line Claude flagged its tab with (inout look), for a
 	// window on the tab to show for a moment: Tab and Text.
 	TypeNote = "note"
@@ -618,6 +643,16 @@ type Message struct {
 	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
+	// Front, in hello, is how to bring the window's terminal to the front.
+	Front *Front `json:"front,omitempty"`
+	// MarksRead, in hello, says the window marks keys and pastes with Read. One
+	// that doesn't has only the server's short wait after a command is typed.
+	MarksRead bool `json:"marksRead,omitempty"`
+	// Read, on a key or a paste, says the window let it through after a command
+	// typed for the user in Tab was read there. Without it, it does nothing
+	// while the command waits. On a typed message, that a TypeTypedOver will say
+	// when it has been entered: an older server doesn't.
+	Read bool `json:"read,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -682,6 +717,8 @@ type Message struct {
 
 	// paste text, error text, a command's selection.
 	Text string `json:"text,omitempty"`
+	// Link, in to-copy, is the last link in the tab.
+	Link string `json:"link,omitempty"`
 	// Source, in command, is where a selection came from.
 	Source string `json:"source,omitempty"`
 
@@ -739,7 +776,9 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
-	// Leave, with TypeDock, is a strip handing the keys back.
+	// Leave, with TypeDock, is a strip handing the keys back. Text is why, when
+	// it did so by itself. With Rows it's why the strip has just put something
+	// else under the user's keys.
 	Leave bool `json:"leave,omitempty"`
 	// Keep, with TypeDock, is a strip that always has a line for a session
 	// Claude runs in, so its box needn't go while its plugin is asked.
@@ -773,6 +812,8 @@ type Message struct {
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`
+	// Decides is for the decides message.
+	Decides *Decides `json:"decides,omitempty"`
 
 	// list-rows, list-close, list-chosen: a plugin's list, its rows, and
 	// the row picked with which key.
@@ -852,11 +893,15 @@ type Message struct {
 	// Looking is that conversations are being read for the pull request whose
 	// link was asked for, and that another answer comes after this one.
 	Looking bool `json:"looking,omitempty"`
+	// Looked is that they have all been read for it, and none has it.
+	Looked bool `json:"looked,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
 	// points: the tab's lists.
 	Points []PointList `json:"points,omitempty"`
+	// tour: its stops, with the code as it is now.
+	Tour []tour.View `json:"tour,omitempty"`
 
 	// improve: what to do, or how it went.
 	Improve *Improve `json:"improve,omitempty"`
@@ -953,6 +998,17 @@ type Closing struct {
 	Cost *ClosingCost `json:"cost,omitempty"`
 }
 
+// TourAsk is a TypeTour that asks for a new one.
+const TourAsk = "ask"
+
+// Tour is that a session has a tour of its change: when it was written (unix
+// seconds) and its stops, and whether one is being written now.
+type Tour struct {
+	At      int64 `json:"at,omitempty"`
+	Stops   int   `json:"stops,omitempty"`
+	Writing bool  `json:"writing,omitempty"`
+}
+
 // What a TypeLooseEnds asks for.
 const (
 	LooseEndsFinish = "finish"
@@ -987,6 +1043,14 @@ type ClosingCost struct {
 	Output int   `json:"output,omitempty"`
 	About  int   `json:"about,omitempty"`
 	At     int64 `json:"at,omitempty"`
+}
+
+// Front is how the terminal a window is in is brought to the front, each "" when
+// it doesn't say: URL is the address of the pane the window is in, which Warp
+// gives, and App the terminal's bundle id, on a Mac.
+type Front struct {
+	URL string `json:"url,omitempty"`
+	App string `json:"app,omitempty"`
 }
 
 // TabInfo is one tab record in a tabs message.
@@ -1026,6 +1090,8 @@ type TabInfo struct {
 	Closing *Closing `json:"closing,omitempty"`
 	// LooseEnds is what its session says it left undone, nil for nothing.
 	LooseEnds *LooseEnds `json:"looseEnds,omitempty"`
+	// Tour is the tour of its change, nil for none.
+	Tour *Tour `json:"tour,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
@@ -1080,6 +1146,9 @@ type TabInfo struct {
 	SameUntold bool `json:"sameUntold,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
+	// LookSeen is set once the user has gone to the tab since: its session is
+	// still stuck, so it goes on counting, and nothing calls out about it.
+	LookSeen bool `json:"lookSeen,omitempty"`
 	// LookCleared is when a session last put the tab's flag out, as it was
 	// settled (unix seconds): not when A went to the tab.
 	LookCleared int64 `json:"lookCleared,omitempty"`
@@ -1101,10 +1170,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the command line of what has the tab's terminal, its
-	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program. A long one is cut, as every list has it for every
-	// tab and a Claude's can hold its role's whole instructions.
+	// Command is what has the tab's terminal: the command a shell is running,
+	// or the tab's own program. Only its name and a plain word or two are
+	// kept ("npm run dev", or "mysql …"), as the rest can hold a password.
+	// It's empty for a shell at its prompt.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
@@ -1126,6 +1195,9 @@ type TabInfo struct {
 	// Stuck is set while the tab's session, working by itself, can't go on without
 	// the user and they haven't dismissed the card that says so.
 	Stuck *Stuck `json:"stuck,omitempty"`
+	// WhenStuck is the session's own way of saying it's stuck, "" for its
+	// project's.
+	WhenStuck string `json:"whenStuck,omitempty"`
 	// Runaway is set while the tab has, or may have, far too many programs,
 	// which the window warns of.
 	Runaway *Runaway `json:"runaway,omitempty"`
@@ -1560,6 +1632,24 @@ type Decoration struct {
 	Command string `json:"command,omitempty"`
 }
 
+// The steps of how much a session decides without the user.
+const (
+	DecidesNothing = 1 + iota
+	DecidesEasy
+	DecidesMost // all but what's hard to undo
+	DecidesAll  // all that stays on this computer
+)
+
+// Decides is the step of each project and tab that has its own, and of all the
+// others. Kept is the tabs whose own step came from an agent having moved
+// ("moved") or started ("started") them, and not from the user.
+type Decides struct {
+	Projects map[string]int    `json:"projects,omitempty"`
+	Tabs     map[string]int    `json:"tabs,omitempty"`
+	Default  int               `json:"default"`
+	Kept     map[string]string `json:"kept,omitempty"`
+}
+
 // Stuck is what a session can't go on past: Decision, a decision's title, with
 // More others, or what it flagged its tab with, or both. Waits is what a
 // Decisions plugin too old to name them says ("blocked on 2 decisions"). ID is another for
@@ -1910,6 +2000,18 @@ type Key struct {
 	Code    rune   `json:"code,omitempty"`
 	Shifted rune   `json:"shifted,omitempty"`
 	Base    rune   `json:"base,omitempty"`
+}
+
+// Enters reports whether k enters what's at a prompt.
+func (k Key) Enters() bool {
+	mod := uv.KeyMod(k.Mod) &^ (uv.ModCapsLock | uv.ModNumLock | uv.ModShift) // a program is sent the same with shift
+	return k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter || mod == uv.ModCtrl && (k.Code == 'j' || k.Code == 'm')
+}
+
+// Interrupts reports whether k is ctrl+c. In a shell's history search it leaves
+// what was at the prompt before, so it doesn't always clear that.
+func (k Key) Interrupts() bool {
+	return k.Code == 'c' && uv.KeyMod(k.Mod)&^(uv.ModCapsLock|uv.ModNumLock) == uv.ModCtrl
 }
 
 // KeyFrom converts an uv.Key. Key repeat is not carried.

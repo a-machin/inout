@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -264,7 +265,8 @@ func (c *Conn) handshake(ctx context.Context) error {
 	defer stop()
 	c.nc.SetDeadline(time.Now().Add(helloWait))
 	defer c.nc.SetDeadline(time.Time{})
-	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true, TakesActs: true, TakesAsks: true}); err != nil {
+	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true, TakesActs: true, TakesAsks: true, MarksRead: true,
+		Front: &protocol.Front{URL: os.Getenv("WARP_FOCUS_URL"), App: os.Getenv("__CFBundleIdentifier")}}); err != nil {
 		return err
 	}
 	dec := protocol.NewDecoder(c.nc)

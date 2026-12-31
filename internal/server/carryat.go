@@ -204,7 +204,7 @@ func (s *Server) checkCarry() {
 		s.sendCarry()
 		if text := s.runCarry(project, at, now, in); text != "" {
 			s.toastWhenSeen(text)
-			s.tellDesktop(project, text)
+			s.tellDesktop("", project, text)
 		}
 	}
 }

@@ -76,6 +76,7 @@ type Session struct {
 	LookTold    string    `json:"lookTold,omitempty"`
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
+	LookSeen    bool      `json:"lookSeen,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
 	// StuckOwn and StuckTold are the flags it can't go on past, its own and a
 	// main agent's, until the user answers or they're cleared. Unlike Look they
@@ -92,6 +93,12 @@ type Session struct {
 	// as it finished before it was asked.
 	WorkFrom time.Time `json:"workFrom,omitzero"`
 	Changed  bool      `json:"changed,omitempty"`
+	// TourFrom is set while it writes a tour, to when the work before that ended.
+	// The time from then until it stops isn't work, so WorkFrom moves on by it.
+	TourFrom time.Time `json:"tourFrom,omitzero"`
+	// TourOver is that its last turn wrote one, until it does something more: its
+	// Stop can come twice.
+	TourOver bool      `json:"tourOver,omitempty"`
 	Closing  time.Time `json:"closing,omitzero"`
 	// Rested is when the last turn of its conversation was, for a Claude with no
 	// state that InOut has seen to be at rest: started again and not used since,
@@ -121,6 +128,13 @@ type Session struct {
 	// SentBack is when a plugin's hook sent it back to work as it stopped, until it
 	// does something.
 	SentBack time.Time `json:"-"`
+	// Box is the box that Claude itself says is up and needs the user, told from
+	// others by its kind and a hash of what it says, "" for none. It says once it's gone too (see BoxUp), and says it all
+	// again after a restart, so it isn't saved. Under is how the session was before
+	// it, which nothing says again.
+	Box   string    `json:"-"`
+	Under *Under    `json:"under,omitempty"`
+	uses  []toolUse // the last tools about to run, oldest first, which aren't saved
 }
 
 // Shows is the state s is in as the user sees it, and what it asks him: one
@@ -181,6 +195,39 @@ func (s *Session) SetFlags(own, told string) {
 		s.Look += " · "
 	}
 	s.Look += own
+	s.LookSeen = s.LookSeen && s.Look != ""
+}
+
+// LookUnseen reports whether the tab is flagged and the user hasn't been there
+// since.
+func (s Session) LookUnseen() bool { return s.Look != "" && !s.LookSeen }
+
+// SeeLook is the user going to the tab: the line it was flagged with, "" when
+// they've seen it. The tab stays flagged with what it can't go on past.
+func (s *Session) SeeLook() string {
+	if !s.LookUnseen() {
+		return ""
+	}
+	line := s.Look
+	s.LookSeen = true
+	s.keepStuck()
+	return line
+}
+
+// keepStuck has a flag the user has seen say what s is still stuck on, and
+// nothing else: a visit answers nothing. One they haven't seen stays as it is.
+func (s *Session) keepStuck() {
+	if s.LookUnseen() {
+		return
+	}
+	left := func(f StuckOn) string {
+		if slices.Contains(s.StuckDone, f.Line) {
+			return ""
+		}
+		return f.Line
+	}
+	s.SetFlags(left(s.StuckOwn), left(s.StuckTold))
+	s.LookSeen = s.Look != ""
 }
 
 // StuckOn is a flag a session can't go on past, and when it was raised.
@@ -201,6 +248,7 @@ func (s *Session) FlagStuck(own, told string, now time.Time) {
 	if told != "" && told != s.StuckTold.Line {
 		s.StuckTold = StuckOn{told, now}
 	}
+	s.keepStuck()
 }
 
 // StuckFlags is the flags s is stuck on that the user hasn't dismissed, a main
@@ -218,10 +266,14 @@ func (s *Session) DismissStuck() {
 		done = append(done, f.Line)
 	}
 	s.StuckDone = done[max(len(done)-stuckDoneKept, 0):]
+	s.keepStuck()
 }
 
 // Unstick has s stuck on nothing, with nothing dismissed.
-func (s *Session) Unstick() { s.StuckOwn, s.StuckTold, s.StuckDone = StuckOn{}, StuckOn{}, nil }
+func (s *Session) Unstick() {
+	s.StuckOwn, s.StuckTold, s.StuckDone = StuckOn{}, StuckOn{}, nil
+	s.keepStuck()
+}
 
 // TurnOver reports whether s has finished its turn: it is done, or only
 // what it left in the background is still going, or it was started again and
@@ -240,6 +292,7 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
+	Tour        bool      // it was part of the turn that writes a tour
 	Closing     bool      // it was a quiet part of the turn that answers the closing questions
 	Answered    bool      // it ended that turn, quiet or not
 	Asked       time.Time // when that turn began
@@ -339,6 +392,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
+	touring := !s.TourFrom.IsZero()
 	s, effect, quiet := applyClosing(&s, e, now)
 	if quiet {
 		return s, effect
@@ -348,6 +402,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.Model != "" {
 			s.Model = e.Model
 		}
+		if e.Source != "compact" {
+			s = s.NoBox() // it went with the program that had it up
+		}
 		if e.Source == "clear" || before != "" && s.ID != before {
 			s.ClearInChat() // another conversation
 			s.Unstick()
@@ -355,12 +412,25 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
+		// None of the last turn's is waiting, as one that was refused may be here.
+		s = s.useOver(func(u toolUse) bool { return u.agent == "" })
 		effect.FirstPrompt = s.LastPrompt == ""
-		if s.WorkFrom.IsZero() {
-			s.WorkFrom = now
+		ours := IsTourAsk(e.Prompt) // it's no work, and not the user's words
+		switch {
+		case ours:
+			s = StartTour(s, now)
+		default:
+			s = EndTour(s, now)
+			if s.TourOver = false; s.WorkFrom.IsZero() {
+				s.WorkFrom = now
+			}
 		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
-		s = moveTo(s, Working, now)
+		if ownPrompt(e.Prompt) && s.boxStays() {
+			s.Turn, s.Under = now, &Under{State: Working, Since: now}
+		} else {
+			s = moveTo(s, Working, now)
+		}
 		s.LookFlagged, s.SentBack = false, time.Time{}
 		if !e.Own && !ownPrompt(e.Prompt) {
 			s.ClearInChat()
@@ -368,7 +438,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		// A turn Claude starts itself (a background agent reporting back) has
 		// no prompt of A's: the last one stays.
-		if line := firstLine(e.Prompt); line != "" {
+		if line := firstLine(e.Prompt); line != "" && !ours {
 			s.LastPrompt = line
 			s.PromptAt = now
 		}
@@ -376,12 +446,20 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.NotificationType != "" && !asks[e.NotificationType] {
 			break
 		}
+		if s.Box != "" && boxed[e.NotificationType] {
+			break // the user has been told of it, and in better words
+		}
 		s = moveTo(s, NeedsYou, now)
 		s.NeedsYou = oneLine(e.Message)
 		effect.Became = NeedsYou
 	case "PreToolUse":
 		s.Tool = toolLine(e)
+		s = s.willUse(e)
 		if e.AgentID == "" {
+			if !s.TurnEnded.IsZero() { // that turn is over, and this is another
+				s = EndTour(s, now)
+			}
+			s.TourOver = false
 			s.Background, s.TurnEnded = 0, time.Time{}
 			s.SentBack = time.Time{}
 		}
@@ -393,8 +471,10 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s = moveTo(s, Working, now)
 		}
 	case "PostToolUse", "PostToolUseFailure":
-		// A tool only runs once the question was answered.
-		if s.State == NeedsYou {
+		s = s.useOver(func(u toolUse) bool { return u.id != "" && u.id == e.ToolID })
+		// A tool only runs once the question was answered. With a box still up
+		// it's another tool, such as a subagent's.
+		if s.State == NeedsYou && s.Box == "" {
 			s = moveTo(s, Working, now)
 		}
 		s.Changed = s.Changed || e.Changed
@@ -409,15 +489,18 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// With background work still running, Claude starts another turn when
 		// it finishes, and the Stop after that one says done.
 		s.Background = e.Running
-		if e.Running > 0 {
+		switch {
+		case e.Running > 0 && s.boxStays():
+			s.Under, s.TurnEnded = &Under{State: Working, Since: now}, now
+		case e.Running > 0:
 			s = moveTo(s, Working, now)
-			s.TurnEnded = now
-		} else {
+			s.NeedsYou, s.TurnEnded = "", now
+		default:
 			s = moveTo(s, Done, now)
-			s.TurnEnded = time.Time{}
+			s.NeedsYou, s.TurnEnded = "", time.Time{}
 			effect.Became = Done
 		}
-		s.NeedsYou, s.SentBack = "", time.Time{}
+		s.SentBack = time.Time{}
 		// The same reply again is the hook coming twice, or one already settled.
 		if q := e.InChat; q != nil && q.Key != s.AskedKey && q.Key != s.PendingKey {
 			s.Pending, s.PendingAt, s.PendingKey = q.Question, now.Round(0), q.Key
@@ -429,7 +512,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		s.Tool, s.Background, s.TurnEnded, s.SentBack = "", 0, time.Time{}, time.Time{}
 		if e.Name == "Interrupt" && (e.Source == "user" || e.Source == "") {
-			s = moveTo(s, Paused, now)
+			if s = moveTo(s, Paused, now); touring {
+				s = moveTo(s, Done, now)
+			}
+			break
+		}
+		if touring { // the work had finished before it, so nothing's left part way
+			s = moveTo(s, Done, now)
 			break
 		}
 		s = moveTo(s, Error, now)
@@ -447,7 +536,43 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Unstick()
 		}
 	}
+	if s.State == Done || s.State == Paused || s.State == Error {
+		s = EndTour(s, now)
+	}
+	switch e.Name {
+	case "UserPromptSubmit", "PreToolUse":
+		effect.Tour = !s.TourFrom.IsZero()
+	case "SessionStart", "SessionEnd":
+	default:
+		effect.Tour = touring || s.TourOver
+	}
 	return s, effect
+}
+
+// StartTour is s as it starts the turn that writes a tour.
+func StartTour(s Session, now time.Time) Session {
+	if !s.TourFrom.IsZero() {
+		return s
+	}
+	if s.TourFrom = s.Since; s.Since.IsZero() { // InOut or its Claude was started again
+		if s.TourFrom = now; !s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
+	}
+	return s
+}
+
+// EndTour is s once that turn is over, with the time it took left out of its
+// work. By the clock on the wall, as Go's own stops while the Mac sleeps.
+func EndTour(s Session, now time.Time) Session {
+	if s.TourFrom.IsZero() {
+		return s
+	}
+	if !s.WorkFrom.IsZero() {
+		s.WorkFrom = s.WorkFrom.Round(0).Add(now.Round(0).Sub(s.TourFrom.Round(0)))
+	}
+	s.TourFrom, s.TourOver = time.Time{}, true
+	return s
 }
 
 // resets finds when a usage limit ends in what Claude says about it: "You've
@@ -550,10 +675,14 @@ const apiError = "API Error: "
 // stopLength is the most characters stopReason gives, "…" included.
 const stopLength = 60
 
-// toolLine is the tool e is for with what it works on ("Edit state.go").
+// toolLine is the tool e is for with what it works on ("Edit state.go"), or what a
+// command is for ("Bash: Run the tests"), else its program ("Bash: make").
 func toolLine(e Event) string {
 	if e.ToolSummary == "" {
 		return e.ToolName
+	}
+	if e.ToolName == "Bash" {
+		return "Bash: " + e.ToolSummary
 	}
 	return e.ToolName + " " + e.ToolSummary
 }
@@ -584,13 +713,134 @@ func StartOver(s Session) Session {
 
 // Answered is s after a key was typed in its tab: answering an ask (approving,
 // or Esc) always takes a key, so a Claude that needed A is working again
-// from now.
+// from now, or as it was if it had stopped before a box came up.
 func Answered(s Session, now time.Time) Session {
 	if s.State != NeedsYou || s.AtStart { // a key there may only move the choice
 		return s
 	}
-	return moveTo(s, Working, now)
+	return s.afterBox(now)
 }
+
+// Under is how a session was as a box came up over it. One can come up when no
+// turn is under way, to sign in to something say, and then no hook follows it.
+type Under struct {
+	State     State     `json:"state,omitempty"`
+	Since     time.Time `json:"since,omitzero"`
+	TurnEnded time.Time `json:"turnEnded,omitzero"`
+	Lifts     time.Time `json:"lifts,omitzero"`
+	Stopped   string    `json:"stopped,omitempty"`
+}
+
+// BoxUp is s once Claude has said box is up, which only the user can answer, and
+// whether it wasn't up already. asks is what it asks. It's said as the box
+// appears, where the Notification hook comes once nothing has been typed for six
+// seconds.
+func (s Session) BoxUp(box, asks string, now time.Time) (Session, bool) {
+	if s.State == NeedsYou && s.Box == box {
+		return s, false
+	}
+	s = StartOver(s)
+	under := s.Under
+	if s.State != NeedsYou {
+		under = &Under{State: s.State, Since: s.Since, TurnEnded: s.TurnEnded, Lifts: s.Lifts, Stopped: s.Stopped}
+	}
+	s = moveTo(s, NeedsYou, now)
+	s.NeedsYou, s.Box, s.Under = asks, box, under
+	return s, true
+}
+
+// BoxGone is s once Claude has said that box is no longer up, whoever answered
+// it: at work again, or as it was if it had stopped before the box came.
+func (s Session) BoxGone(now time.Time) Session {
+	if s.State != NeedsYou || s.Box == "" && s.Under == nil { // it can go while InOut restarts
+		return s
+	}
+	return s.afterBox(now)
+}
+
+// boxStays reports whether a box is up that a turn beginning or ending behind it
+// leaves there, as it's a background subagent's.
+func (s Session) boxStays() bool { return s.State == NeedsYou && s.Box != "" }
+
+// NoBox is s with no box up and no tool about to run, as its program has gone.
+func (s Session) NoBox() Session {
+	s.Box, s.Under, s.uses = "", nil, nil
+	return s
+}
+
+// afterBox is s once what it needed the user for is answered.
+func (s Session) afterBox(now time.Time) Session {
+	u := s.Under
+	if u == nil || u.State == Working {
+		return moveTo(s, Working, now)
+	}
+	s = moveTo(s, u.State, now)
+	s.Since, s.TurnEnded, s.Lifts, s.Stopped = u.Since, u.TurnEnded, u.Lifts, u.Stopped
+	return s
+}
+
+// AsksLeave is what a permission box asks, from what Claude says it's about:
+// "approve Bash: make test", with the whole command or the file's path. Those are
+// never shown, only what the tool's own hook said it's for, and nothing of that
+// when it could be for either of two.
+func (s Session) AsksLeave(about string) string {
+	asks := "Claude needs your permission"
+	rest, ok := strings.CutPrefix(about, LeaveToUse)
+	tool, of, _ := strings.Cut(rest, ":")
+	if !ok || len(tool) > 80 || !toolName.MatchString(tool) {
+		return asks
+	}
+	var is []toolUse
+	for _, u := range s.uses {
+		if u.use == CommandKey(of) {
+			is = append(is, u)
+		}
+	}
+	does := ""
+	if len(is) > 0 {
+		// Claude has names of its own for some, such as Update for Edit.
+		if !slices.ContainsFunc(is, func(u toolUse) bool { return u.tool != is[0].tool }) {
+			tool = is[0].tool
+		}
+		if !slices.ContainsFunc(is, func(u toolUse) bool { return u.does != is[0].does }) {
+			does = is[0].does
+		}
+	}
+	asks += " to use " + tool
+	if does != "" {
+		asks += ": " + does
+	}
+	return asks
+}
+
+// LeaveToUse starts what Claude says of a box that asks for leave to use a tool.
+const LeaveToUse = "approve "
+
+// toolUse is a tool about to run, or running: which use of it, as Event.Use has
+// it, what for, Claude's id for it, and the subagent whose it is.
+type toolUse struct{ tool, use, does, id, agent string }
+
+// usesKept is how many of those are kept, as the hook that says one is over can be
+// lost.
+const usesKept = 50
+
+// willUse is s with the tool e is for about to run. The list is made afresh here
+// and in useOver, as copies of s share it.
+func (s Session) willUse(e Event) Session {
+	if e.Use != "" {
+		s.uses = append(slices.Clone(s.uses[max(0, len(s.uses)-usesKept+1):]), toolUse{e.ToolName, e.Use, e.Does, e.ToolID, e.AgentID})
+	}
+	return s
+}
+
+// useOver is s without the uses that over reports.
+func (s Session) useOver(over func(toolUse) bool) Session {
+	s.uses = slices.DeleteFunc(slices.Clone(s.uses), over)
+	return s
+}
+
+// boxed are the notices that come after a box Claude has said is up.
+var boxed = map[string]bool{"permission_prompt": true, "elicitation_dialog": true, "elicitation_url_dialog": true}
 
 // moveTo puts s in state, with Since = now when that is a change. Leaving
 // NeedsYou clears what was asked. Working that stops to wait on A keeps when
@@ -601,7 +851,7 @@ func moveTo(s Session, state State, now time.Time) Session {
 	}
 	prev, started := s.State, s.Since
 	if prev == NeedsYou {
-		s.NeedsYou = ""
+		s.NeedsYou, s.Box, s.Under = "", "", nil
 	}
 	s.Stopped, s.Lifts = "", time.Time{}
 	s.State = state

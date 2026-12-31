@@ -91,8 +91,10 @@ type client struct {
 	takesChanges bool
 	takesAsks    bool      // its hello said it shows InOut's own questions
 	takesActs    bool      // and that it does what an agent asks of it (act.go)
+	marksRead    bool      // it marks the keys it lets through with Read (toread.go)
 	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
+	front        protocol.Front   // how a click on a notification brings it up (clicked.go)
 	views        map[string]*view // the tabs it shows
 	focused      string
 	// searchFrom is the tab A goes back to on leaving search, while it
@@ -292,7 +294,7 @@ func (c *client) answer(m protocol.Message) {
 	} else if m.Op == improveRunOwn {
 		reply.Error = "only InOut says whose a call is"
 	} else {
-		m.PID = peerPID(c.conn)
+		m.PID = callerPID(c.conn)
 		if m.Op == improveRunOp && c.srv.usersOwn(m.PID, m.Caller, nil) {
 			m.Op = improveRunOwn
 		}
@@ -388,6 +390,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
+		c.front = frontOf(m.Front)
+		c.marksRead = m.MarksRead
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
@@ -395,6 +399,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
+		c.srv.sendDecides([]*client{c})
 		c.srv.sendAsksTo(c)
 		c.srv.sendAwayTo(c)
 		c.srv.sendFinishTo(c)
@@ -438,6 +443,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
+			if c.unread(id, m, tm) {
+				return
+			}
 			c.srv.tabs.keyed(id)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
@@ -450,6 +458,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypePaste:
 		c.inputIn(m, "a paste", func(id string, tm *term.Term) {
+			if c.unread(id, m, tm) {
+				return
+			}
 			if m.Text != "" {
 				c.srv.drafting(id, true)
 			}
@@ -610,12 +621,24 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeStuckDismiss:
 		c.srv.used(c)
 		c.srv.dismissStuck(m.Tab, m.Name)
+	case protocol.TypeWhenStuck:
+		c.srv.used(c)
+		if err := c.srv.setWhenStuck(m.Tab, m.Text); err != nil {
+			c.fail(m.ID, err.Error())
+		}
+	case protocol.TypeDecides:
+		c.srv.used(c)
+		if err := c.srv.askSteps(m.Tab, m.Project, m.Index); err != nil {
+			c.fail(m.ID, err.Error())
+		}
 	case protocol.TypeEndWaits:
 		go c.srv.endedByUser(m.Tab, m.ID) // it writes a file
 	case protocol.TypeImprove:
 		c.improve(m)
 	case protocol.TypeRecord:
 		c.record(m)
+	case protocol.TypeToCopy:
+		go c.toCopy(m) // it reads a file
 	case protocol.TypeFind:
 		c.find(m)
 	case protocol.TypeClose:
@@ -835,6 +858,11 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.carryAt(m.Project, m.Text)
 	case protocol.TypeClosing:
 		go c.askClosing(m.Tab)
+	case protocol.TypeTour:
+		if m.Name == protocol.TourAsk {
+			c.srv.used(c)
+		}
+		go c.tour(m)
 	case protocol.TypeLooseEnds:
 		c.srv.used(c)
 		go c.looseEnds(m)
@@ -1200,14 +1228,15 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		if !in.untilStarted(c.srv, typed) {
 			return
 		}
-		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
+		clears := m.Key != nil && m.Key.Interrupts() // it runs nothing, so it never waits
+		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) && !clears {
 			// Pressed before they can have read what was typed for them. The wait
 			// starts again, or a held enter, or a line still being typed, would
 			// outlast it.
 			in.waitFrom(typed)
 			if !in.saidQuiet {
 				in.saidQuiet = true
-				c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Your keys did nothing, as this command has only just been typed for you. Read it first, then press enter"})
+				c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Read the command first, then press enter: it has only just been typed for you"})
 			}
 			return
 		}
@@ -1993,7 +2022,7 @@ func (c *client) afterMoves(slow bool, f func()) {
 // asked: one that A has closed since isn't an error.
 func (c *client) moveTab(m protocol.Message, was bool) {
 	delete(c.notMoved, m.Tab)
-	if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
+	if _, err := c.srv.moveTab(m.Tab, m.Project, ""); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
 		if c.notMoved == nil {
 			c.notMoved = map[string]time.Time{}
 		}
@@ -2092,6 +2121,7 @@ func (c *client) runView(v *view) {
 	var lastWheel, lastMouse, lastMotion bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
+	c.tellToRead(v.tab)
 	for {
 		select {
 		case <-v.stop:

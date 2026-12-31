@@ -90,10 +90,13 @@ func (s *Server) boxAnswered(id string, e claude.Event) {
 	}
 }
 
-// enterAnswers is the user pressing enter in tab id. An agent that isn't
-// Claude tells InOut of no prompt, so that is its answer.
+// enterAnswers is the user pressing enter in tab id. Only Claude tells InOut of a
+// prompt, so in another agent's tab, or a shell's, that is the answer. In a tab's
+// float with no agent in it, such as a pinned text, it says nothing to that tab's.
 func (s *Server) enterAnswers(id string) {
-	if t := s.tabs.Get(id); t != nil && t.Record.Kind == agentKind {
+	switch t := s.tabs.Get(id); {
+	case t == nil || t.Record.Kind == "claude":
+	case t.Record.Kind == agentKind || t.Record.FloatOf == "":
 		s.userPrompted(id, s.clock())
 	}
 }
@@ -103,6 +106,7 @@ func (s *Server) enterAnswers(id string) {
 func (s *Server) userPrompted(id string, now time.Time) {
 	for _, id := range slices.Compact([]string{id, s.lookTab(id)}) {
 		s.tabs.changeClaude(id, func(c *claude.Session) bool {
+			c.SeeLook() // answered from elsewhere, nobody has been to it
 			c.Unstick()
 			c.UserPromptAt = now
 			return true

@@ -12,9 +12,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // highlightsMost is how many of the summary's highlights are shown.
@@ -228,7 +227,7 @@ func visible(s string) string {
 // clean is s with escape sequences and control characters taken out and tabs
 // as spaces, for a line that's only read.
 func clean(s string) string {
-	s = strings.ReplaceAll(ansi.Strip(s), "\t", "    ")
+	s = strings.ReplaceAll(unseen.Said(s), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1

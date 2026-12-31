@@ -413,6 +413,10 @@ func loadRecords() ([]store.TabRecord, error) {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
+			// One from before a visit left a flag up still counts as needing the user.
+			if c := records[i].Claude; c != nil {
+				c.FlagStuck("", "", time.Time{})
+			}
 			// InOut stopped before it knew whether a plugin had this one.
 			if c := records[i].Claude; c != nil && c.Pending != "" {
 				c.Ask(c.PendingAt)
@@ -479,6 +483,9 @@ type Server struct {
 	// beforeArchive, when a test sets it, runs between autoArchive reading
 	// a project and archiving it.
 	beforeArchive func(id string)
+	// beforeClean, when a test sets it, runs before the secrets are taken out
+	// of each text kept with a list of points.
+	beforeClean func()
 	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
 	// waiting for no windows needn't wait for its next look.
 	updaterDone chan struct{}
@@ -493,8 +500,11 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	programs *programWatch // how many each tab has (runaway.go)
-	runs     tabRuns       // the terminal sessions their commands have (runs.go)
+	// clickable shows a notification that goes to its session when it's
+	// clicked, and reports false when nothing here can (see clicked.go).
+	clickable func(note) bool
+	programs  *programWatch // how many each tab has (runaway.go)
+	runs      tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -533,12 +543,17 @@ type Server struct {
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
 	attention   map[string]map[string]pluginCall // by tab, then plugin id
+	decides     *protocol.Decides                // what the Decisions plugin last said, nil while it hasn't
+	decidesWas  *protocol.Decides                // the same, kept while the plugin is off
+	stepsGone   map[string]int                   // the step each closed tab had of its own
+	stepsFile   sync.Mutex                       // held while they're saved
 	stuckAgain  stuckAgain
 	callTimes   callTimes
 	popups      map[string]*popup
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
 	lists       map[string]*listRows
+	typedInto   map[string][]string // by plugin id, what the user typed in its boxes (see lastTyped)
 	plugInputs  map[string]*pluginInput
 
 	// notices is each plugin's allowance of notifications, under noticeMu.
@@ -583,6 +598,7 @@ type Server struct {
 	// projectSet is each project's own settings as last read, under
 	// projectSetMu, which is held while the windows are told.
 	projectSetMu sync.Mutex
+	decidesMu    sync.Mutex // held as windows are sent decides
 	// projectRecordMu is held from reading a project's name or repo to its
 	// change being in the list of changes. It's taken before projectSetMu.
 	projectRecordMu sync.Mutex
@@ -707,6 +723,8 @@ type Server struct {
 	draftMu sync.Mutex
 	drafts  map[string]*draftSwap
 
+	toRead sync.Mutex // held while windows are told of a command to read (toread.go)
+
 	finds finds // what was said in every session (see find.go)
 }
 
@@ -766,6 +784,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		clickable:      macClickable,
 		programs:       newProgramWatch(),
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
 		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
@@ -886,6 +905,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPinCalls()
 	s.registerSessionNotesCalls()
 	s.registerLooseEndsCalls()
+	s.registerTourCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
 	s.registerRepoCalls()
@@ -960,13 +980,21 @@ func (s *Server) registerTabCalls() {
 		if err != nil {
 			return nil, err
 		}
+		own := false // typed in the user's own shell
+		if hidden := argvHides(a.Argv); hidden != nil || hides(a.Prompt) {
+			if own = s.usersOwn(pid, caller, nil); !own && hidden != nil {
+				return nil, hidden
+			}
+		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+			Own:  own,
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, PlacedBy: s.whoseDoing(caller, pid)})
 		if err != nil {
 			return nil, err
 		}
 		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
+	s.calls["notification-clicked"] = s.notificationClicked
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
@@ -1573,7 +1601,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Stuck: stuck[r.ID], Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Stuck: stuck[r.ID], WhenStuck: r.WhenStuck, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)
@@ -1598,6 +1626,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		info.Closing = s.closingOf(r)
 		info.LooseEnds = looseEndsOf(r)
+		info.Tour = tourOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it
@@ -1646,6 +1675,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+				info.LookSeen = c.LookSeen
 			}
 			if !c.LookCleared.IsZero() {
 				info.LookCleared = c.LookCleared.Unix()

@@ -207,12 +207,8 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 	}
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	rows, h, y := m.railRows(), sh.Rail.H-2, c.Y-sh.Rail.Y-1
-	top := m.railTop(rows, h)
-	above, below, _, _ := hidden(rows, top, h)
-	arrow := h > 2 && (y == 0 && above > 0 || y == h-1 && below > 0)
-	if i := top + y; y >= 0 && y < h && i < len(rows) && !arrow {
-		switch r := rows[i]; {
+	if r, more, _, ok := m.railRowAt(c.Y); ok && more == 0 {
+		switch {
 		case r.Kind == col1Harness:
 			return m.GoToFixed("", "harness"), true
 		case r.Kind == col1Top, r.isProject():

@@ -30,9 +30,12 @@ const (
 	ManyPrograms   Use = "too-many-programs"
 	StoppedCommand Use = "stopped-command"
 	LooseEnds      Use = "loose-ends"
+	Tour           Use = "tour"
 
 	FinishLooseEnds Use = "finish-loose-ends"
 	Corrected       Use = "corrected"
+	TakenOut        Use = "taken-out"
+	WhoIsWoken      Use = "who-is-woken"
 )
 
 // OnLow is what low does to a Use.
@@ -66,8 +69,8 @@ var list = []Entry{
 		"The session opens and waits for the user."},
 	{AboutAsk, "A main agent is asked once to write what its project is about", Stops,
 		"The user can write it in the project's settings."},
-	{ForumWake, "A forum post starts a turn in the session it names", Held,
-		"A post marked as able to wait comes with the session's next turn, and never wakes it. The others still do."},
+	{ForumWake, "A forum post starts a turn in the session it names, and one to all in up to three that wait for it: who wrote the post it answers and, when its author wrote that one, who answered it", Held,
+		"A post marked as able to wait comes with the session's next turn, and never wakes it. One to all wakes nobody, and its author is told so. The others still do."},
 	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
 		"The work would stay stopped, with nobody told."},
 	{SamePlace, "A session about to edit what another has changed is told so, in a line of about 50 tokens", Stops,
@@ -96,10 +99,16 @@ var list = []Entry{
 		"Only the user's yes to stopping it sends this, and it starts no turn. Without it the Claude may run the command again."},
 	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
 		"No session is told. The tool is still there for one that's asked to use it."},
+	{Tour, "A session is asked for a tour of the change it made, in one turn", Stops,
+		"It's only ever asked for, so it always goes ahead, and the question says what it costs."},
 	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
 		"It's only ever asked for, so it always goes ahead."},
 	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,
 		"It's told in at most 60, without the old words. Going on with what was withdrawn would cost more."},
+	{TakenOut, "A session given others' words with characters in them that don't show is told how many were taken out, in at most 30 tokens each time", Kept,
+		"It's rare, and what's taken out nearly always costs more. Without it the session would take what's left for the whole."},
+	{WhoIsWoken, "A session that posts to the forum is told which finished sessions the post wakes and which it doesn't, in at most 400 tokens and mostly under 80", Shorter,
+		"It's told only the names, in at most 200. Without them sessions can wait for a post they already have."},
 }
 
 // List is everything that spends tokens.
