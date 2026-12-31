@@ -59,6 +59,8 @@ func sentHides(tab *Tab, text string) error {
 		first += " (enter presses Enter once it's typed)"
 	case strings.HasPrefix(first, unusualSpace):
 		do = plainSpaces
+	case strings.HasPrefix(first, unusualBreak):
+		do = plainBreaks
 	case shell && strings.HasPrefix(first, "a terminal code"):
 		do = "to press Escape, send that by itself and then the rest, or else send it without the code"
 	}
@@ -70,6 +72,9 @@ func sentHides(tab *Tab, text string) error {
 const (
 	unusualSpace = "an unusual space"
 	plainSpaces  = "use plain spaces all through it"
+
+	unusualBreak = "an unusual line break"
+	plainBreaks  = "use plain line breaks all through it"
 )
 
 // wordsInCode is the start of a terminal code that can have words in it, such as a
@@ -98,6 +103,8 @@ func argvHides(argv []string) error {
 			switch {
 			case strings.HasPrefix(first, unusualSpace):
 				do = plainSpaces
+			case strings.HasPrefix(first, unusualBreak):
+				do = plainBreaks
 			case strings.HasPrefix(first, "a terminal code"):
 				do = `take it out, or for a colour write the escape out, as in printf '\033[32m'`
 			}

@@ -316,6 +316,7 @@ func reason(err error) string {
 // secretLine is the first line of text that looks like it holds a secret, 0
 // for none.
 func secretLine(text string) int {
+	text = strings.NewReplacer("\u2028", " ", "\u2029", " ").Replace(text) // which no editor counts as a line
 	clean := record.Redact(text)
 	if clean == text {
 		return 0

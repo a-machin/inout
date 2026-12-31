@@ -370,13 +370,13 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 			t.Errorf("%q gave %v", what, err)
 		}
 	}
-	for what, do := range map[string]string{"a\u2003b": "use plain spaces", "\x1b[32mok": `\033[32m`, "a\u200bb": "take them out"} {
+	for what, do := range map[string]string{"a\u2003b": "use plain spaces", "a\u2028b": "use plain line breaks", "\x1b[32mok": `\033[32m`, "a\u200bb": "take them out"} {
 		if err := argvHides([]string{"echo", what}); err == nil || !strings.Contains(err.Error(), do) {
 			t.Errorf("%+q gave %v, without %q", what, err, do)
 		}
 	}
 	shell := &Tab{Record: store.TabRecord{Kind: "shell"}}
-	for what, do := range map[string]string{"\x1b^ifoo": "send that by itself", "a\u2003b": "use plain spaces", "a\u200bb": "without them"} {
+	for what, do := range map[string]string{"\x1b^ifoo": "send that by itself", "a\u2003b": "use plain spaces", "a\u2028b": "use plain line breaks", "a\u200bb": "without them"} {
 		if err := sentHides(shell, what); err == nil || !strings.Contains(err.Error(), do) {
 			t.Errorf("%+q to a shell gave %v, without %q", what, err, do)
 		}

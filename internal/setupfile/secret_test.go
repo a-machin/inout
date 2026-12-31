@@ -74,6 +74,7 @@ func TestTheLineOfASecretIsItsOwn(t *testing.T) {
 	for text, want := range map[string]int{
 		"# note\u200b\npassword: maple77":       2,
 		"# note\u200b\npass\u200bword: maple77": 2,
+		"a\u2028b\npassword: maple77\nc":        2,
 		"password: maple77\n# note\u200b":       1,
 		"# note\u200b":                          0,
 	} {
