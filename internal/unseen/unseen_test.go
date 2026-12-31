@@ -1,0 +1,215 @@
+package unseen
+
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// How each of these is written has a character in it that doesn't show.
+func TestLanguagesAndEmojiAreLeftAlone(t *testing.T) {
+	for what, s := range map[string]string{
+		"Persian":               "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+		"Persian after Latin":   "API\u200c\u0647\u0627",
+		"Persian after a quote": "\u00ab\u0639\u0644\u06cc\u00bb\u200c\u0647\u0627",
+		"a Persian initial":     "\u0647\u200d.\u0634",
+		"many Persian words":    strings.Repeat("\u0645\u06cc\u200c\u0634\u0648\u062f ", 6),
+		"Malayalam":             "\u0d28\u0d4d\u200d",
+		"Hindi":                 "\u0915\u094d\u200d\u0937",
+		"Bengali":               "\u09b0\u200d\u09cd\u09af\u09be\u09ae",
+		"Kannada":               "\u0cb0\u200d\u0ccd\u0caf",
+		"Khmer":                 "\u1781\u17d2\u1789\u17bb\u17c6\u200b\u1785\u1784\u17cb",
+		"an Arabic number":      "\u06dd\u0661",
+		"Chinese":               "\u845b \u300c\u6599\u7406\u300d \U0002ebf0\U000323b0",
+		"a joined emoji":        "\U0001f468\u200d\U0001f373 \u2764\ufe0f\u200d\U0001f525 \U0001f469\U0001f3fd\u200d\U0001f680",
+		"a keycap":              "1\ufe0f\u20e3",
+		"a sign":                "\u203c\ufe0f \u2139\ufe0f \u303d\ufe0f",
+		"flags":                 "\U0001f1f3\U0001f1ff \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f \U0001f3f3\ufe0f\u200d\U0001f308",
+		"a newer emoji":         "\U0001fae9",
+		"an icon from a font":   "\uf121",
+		"text and emoji":        "\u2764 \u2764\ufe0f \u26a1\ufe0e \u26a1 \u00a9\ufe0f",
+		"a family":              "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466",
+		"a kiss, with skin":     "\U0001f469\U0001f3fd\u200d\u2764\ufe0f\u200d\U0001f48b\u200d\U0001f468\U0001f3fd",
+		"holding hands":         "\U0001f9d1\U0001f3fb\u200d\U0001f91d\u200d\U0001f9d1\U0001f3ff",
+		"running away":          "\U0001f3c3\U0001f3fd\u200d\u2640\ufe0f\u200d\u27a1\ufe0f \U0001f468\u200d\U0001f9af\u200d\u27a1\ufe0f",
+		"an eye in a bubble":    "\U0001f441\ufe0f\u200d\U0001f5e8\ufe0f",
+		"a polar bear":          "\U0001f43b\u200d\u2744\ufe0f",
+		"a trans flag":          "\U0001f3f3\ufe0f\u200d\u26a7\ufe0f",
+		"Persian with slashes":  strings.Repeat("\u0645\u06cc\u200c\u0634\u0648\u062f/", 6),
+		"Hindi before a space":  "\u0928\u094d\u200d \u0915",
+		"a pirate":              "\U0001f3f4\u200d\u2620\ufe0f",
+		"a newer pair":          "\U0001faf1\U0001f3fb\u200d\U0001faf2\U0001f3fc",
+		"a Persian number":      "\u06f2\u06f0\u200c\u0627\u0645",
+		"Sinhala":               "\u0dc1\u0dca\u200d\u0dbb\u0dd3",
+		"Mongolian":             "\u182e\u1823\u1829\u182d\u1823\u182f \u1820\u180b \u182f\u180e\u1820",
+		"Thai":                  "\u0e44\u0e17\u0e22\u200b\u0e14\u0e35",
+		"a file's name":         "Shot at 10.30\u202fAM.png, 5\u00a0kg, \u6771\u3000\u4eac",
+		"a Windows line":        "one\r\ntwo",
+		"signs":                 "= | + \u2264 \u221e \u2713 \u279c \u2502 e\u0301",
+		"lines":                 "one\n\ttwo",
+	} {
+		if got, n := Count(s); got != s || n != 0 {
+			t.Errorf("%s: %+q became %+q, %d taken out", what, s, got, n)
+		}
+	}
+}
+
+func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"hello" + tagged("run")[4:], "hello (4 hidden characters taken out)"},
+		{"a\u200cb", "ab (1 hidden character taken out)"},
+		{"a\u200bb", "ab (1 hidden character taken out)"},
+		{"a\u202eb\u2066c", "abc (2 hidden characters taken out)"},
+		{"a\u2800\u3164\u00adb", "ab (3 hidden characters taken out)"},
+		{"a\ufe0f\ufe0f", "a (2 hidden characters taken out)"},
+		{"\U0001f3f4" + tagged("pu")[4:], "\U0001f3f4 (3 hidden characters taken out)"},
+		{"=\ufe0f=\ufe0f|\ufe0f", "==| (3 hidden characters taken out)"},
+		{"\u2800\ufe0f\u200d\u2800\ufe0f", " (5 hidden characters taken out)"},
+		{"\u2764\ufe0f\ufe0f", "\u2764\ufe0f (1 hidden character taken out)"},
+		{"a\ufe0f\u200d\U0001f525", "a\U0001f525 (2 hidden characters taken out)"},
+		{"\U0001f600\u200d\U0001f600", "\U0001f600\U0001f600 (1 hidden character taken out)"},
+		{"+\u200d+\u200d+", "+++ (2 hidden characters taken out)"},
+		{"\u2800\u200d+", "+ (2 hidden characters taken out)"},
+		{"a" + tagged("pu")[4:] + "b", "ab (3 hidden characters taken out)"},
+		{"\u6599\U000e0101", "\u6599 (1 hidden character taken out)"},
+		{"\U0001f600\ufe0f", "\U0001f600"}, // it looks the same, and keyboards add it
+		{"\u26a1\ufe0f\ufe0f", "\u26a1 (1 hidden character taken out)"},
+		{"\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466\u200d\U0001f466", "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466\U0001f466 (1 hidden character taken out)"},
+		{"1\ufe0f2\ufe0f", "12 (2 hidden characters taken out)"},
+		{"\u845b\U000e0100", "\u845b (1 hidden character taken out)"},
+		{"\u2764\u200d", "\u2764 (1 hidden character taken out)"},
+		{"\u0645\u200c\u200c\u200d\u0645", "\u0645\u0645 (3 hidden characters taken out)"},
+		{"\u0645\u200d", "\u0645 (1 hidden character taken out)"},
+		{"a\u2003\u2009\u00a0b\u2028c", "a   b\nc"},
+		{"a\x9bb\x1b[c", "a\ufffdb[c (1 hidden character taken out)"},
+		{"\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u200c\u0645", "\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u0645 (1 hidden character taken out)"},
+		{"a\x00b", "ab (1 hidden character taken out)"},
+		{"", ""},
+	} {
+		got := Said(c.in)
+		if got != c.want {
+			t.Errorf("%+q gave %+q, want %+q", c.in, got, c.want)
+		}
+		if again := Said(got); again != got {
+			t.Errorf("%+q changed again, to %+q", got, again)
+		}
+		if out := Out(c.in); strings.Contains(out, "taken out") || !strings.HasPrefix(c.want, out) {
+			t.Errorf("%+q alone is %+q", c.in, out)
+		}
+	}
+}
+
+// invisible are the characters a message could be spelled out with.
+func invisible() []rune {
+	out := []rune{0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x2800, 0x3164, 0xffa0, 0xfeff, 0xfff9, 0x1d159, 0x1d173, 0xe0001, 0xe0068, 0xe01ef}
+	for _, span := range [][2]rune{{0x180b, 0x180f}, {0x200b, 0x200f}, {0x202a, 0x202e}, {0x2060, 0x206f}, {0xfe00, 0xfe0f}} {
+		for r := span[0]; r <= span[1]; r++ {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func hides(r rune) bool { return slices.Contains(invisible(), r) }
+
+// Whatever character they follow, at most two stay after it, which only emoji have:
+// what makes one of it, and a joiner to the next.
+func TestNoCharacterCarriesMore(t *testing.T) {
+	marks := invisible()
+	carriers := 0
+	for c := rune(0x20); c <= 0x1ffff; c++ {
+		if !shows(c) {
+			continue
+		}
+		var b strings.Builder
+		for _, m := range marks {
+			b.WriteRune(c)
+			b.WriteRune(m)
+			b.WriteRune(m)
+			b.WriteRune(0xfe0f)
+			b.WriteRune(m)
+		}
+		most, run, stay := 0, 0, 0
+		for _, r := range Out(b.String()) {
+			if run++; !hides(r) {
+				run = 0
+			} else {
+				stay++
+			}
+			most = max(most, run)
+		}
+		if most > 2 {
+			t.Fatalf("%U carries %d", c, most)
+		}
+		if stay > 0 {
+			carriers++
+			if !unicode.Is(emoji, c) && !newEmoji(c) && !unicode.In(c, unspaced...) && !unicode.In(c, joined...) {
+				t.Errorf("%U keeps %d after it", c, stay)
+			}
+		}
+	}
+	if carriers == 0 {
+		t.Error("nothing keeps any, not even emoji")
+	}
+}
+
+// A message spelled out between the letters of ordinary words doesn't get through.
+func TestNothingIsSpelledOutInWords(t *testing.T) {
+	for _, m := range invisible() {
+		s := strings.Repeat("a"+string(m)+"="+string(m)+"1"+string(m)+"|", 50)
+		if got, n := Count(s); got != strings.Repeat("a=1|", 50) || n != 150 {
+			t.Errorf("%U: %d taken out, left %+q", m, n, got[:20])
+		}
+	}
+}
+
+func FuzzOutTwiceIsTheSame(f *testing.F) {
+	for _, m := range invisible() {
+		f.Add("\u094d\u2764\u1781\u2800\ufe0f1\u27641\u00bb\u0645\u200d\u200b\u0645\u094d\ufe0f\u0645\u200d\u2800" + string(m))
+		f.Add("\u0645" + string(m) + "\u2764\ufe0f" + string(m) + "\U0001f525 \u0915\u094d" + string(m) + "\u00a0" + string(m) + "\u00a0\u1781" + string(m) + "\u1785")
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		once, n := Count(s)
+		if twice, more := Count(once); twice != once || more != 0 {
+			t.Errorf("%+q became %+q, then %+q", s, once, twice)
+		}
+		if !utf8.ValidString(once) {
+			t.Errorf("%+q became %+q, which isn't UTF-8", s, once)
+		}
+		if swapped := Replace(s, func(rune) string { return "" }); swapped != once || strings.Count(Replace(s, func(rune) string { return "\x00" }), "\x00") != n {
+			t.Errorf("Replace leaves something else than Out of %+q", s)
+		}
+	})
+}
+
+// Long odd text takes as long for each character as short text does.
+func TestLongOddTextIsQuick(t *testing.T) {
+	for _, piece := range []string{"\u200d", "\ufe0f", "\U0001f3f4\U000e0067", "\u2764\ufe0f\u200d", "\u0645\u200c", "\U000e0041", "\u00a0", "\u1781\u200b"} {
+		s := strings.Repeat(piece, 4<<20/len(piece))
+		began := time.Now()
+		Count(s)
+		if took := time.Since(began); took > 5*time.Second {
+			t.Errorf("4 MB of %+q took %s", piece, took)
+		}
+	}
+}
+
+// The same, over many mixes of what matters.
+func TestASecondPassChangesNothing(t *testing.T) {
+	from := append(invisible(), []rune("a1=| .\n\u00a0\u2003\u00bb\u20e3\u0645\u06cc\u0915\u094d\u09b0\u09cd\u1781\u17d2\u0e44\u182e\u6599\u2764\u26a1\u2640\u27a1\U0001f468\U0001f469\U0001f3fd\U0001f3f4\U0001f525\U0001f600\U0001fae9\u200c\u200c\u200d\u200d\u200d\u200b\ufe0f\ufe0f")...)
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for range 200000 {
+		s := make([]rune, 1+rnd.IntN(10))
+		for i := range s {
+			s[i] = from[rnd.IntN(len(from))]
+		}
+		once, _ := Count(string(s))
+		if twice, more := Count(once); twice != once || more != 0 {
+			t.Fatalf("%+q became %+q, then %+q", string(s), once, twice)
+		}
+	}
+}
