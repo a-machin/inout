@@ -1978,9 +1978,9 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	go ts.refreshFacts(id, false)
 }
 
-// factsBranch is how refreshFacts reads a folder's branch: branchOf, unless
-// a test holds the refresh there.
-var factsBranch = branchOf
+// factsPlace is how refreshFacts looks for a folder's checkout: gitPlaceOf,
+// unless a test holds the refresh there.
+var factsPlace = gitPlaceOf
 
 // recordLookEvery is how often a tab with no record file found yet has the
 // decisions folder searched for one.
@@ -2028,8 +2028,9 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		}
 	}()
 
-	branch := factsBranch(cwd)
-	ts.keepTree(id, cwd)
+	place := factsPlace(cwd)
+	branch := place.branch
+	ts.keepTree(id, cwd, place.worktree())
 	auto = auto.refresh(ts.autoPath(r))
 	shown := auto.shownFor(session)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
