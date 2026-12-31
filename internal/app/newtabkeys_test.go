@@ -586,6 +586,9 @@ func TestAForumAskedForFromColumn2GetsWhatsTyped(t *testing.T) {
 			h.m.now = func() time.Time { return time.Now().Add(awaitFor + time.Second) }
 			h.update(tabLateMsg{})
 			wantFocus(t, h, BlockList, "once it's late")
+			if !strings.HasPrefix(h.m.notice, "2 characters not sent. ") {
+				t.Errorf("it says %q", h.m.notice)
+			}
 			h.stillTyping()
 		})
 	}

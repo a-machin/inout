@@ -418,7 +418,7 @@ func (m *Model) passedOver(id string) {
 }
 
 // syncTabTyped follows every message: what was typed for a tab is sent to it
-// once it's there, and dropped when it isn't coming.
+// once it's there, and dropped when it isn't coming, which the bottom bar says.
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
 	m.reopenHere()
@@ -427,17 +427,20 @@ func (m *Model) syncTabTyped() {
 	m.cameAsk, m.cameTab = "", ""
 	m.askLost(came)
 	m.asked = slices.DeleteFunc(m.asked, func(a askedTab) bool { return !m.isComing(a.id) })
-	typed := m.tabTyped
+	typed, lost := m.tabTyped, stoppedKeys{}
 	m.tabTyped = nil
 	for _, t := range typed {
 		if t.ask != came {
 			if m.isComing(t.ask) {
 				m.tabTyped = append(m.tabTyped, t)
+			} else {
+				lost.add(t.msg)
 			}
 			continue
 		}
 		m.sendTyped(tab, t.msg)
 	}
+	m.notSent(lost.chars)
 }
 
 // forgetAsk has message ask no longer waited on, its tab being here as far as
@@ -547,6 +550,7 @@ func (m *Model) giveUpLate() {
 		f.before = slices.DeleteFunc(f.before, func(a shellAsk) bool {
 			if late(a.at) {
 				m.notice = newTabLate
+				m.notSent(heldChars(a.held))
 			}
 			return late(a.at)
 		})

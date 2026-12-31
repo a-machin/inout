@@ -97,7 +97,12 @@ func (m *Model) typingStopped(msg tea.Msg) bool {
 		}
 		return true
 	}
-	m.typeAnew()
+	if !m.sendStopped() {
+		m.stoppedAt = time.Time{} // key drops what's held, and says so
+		if _, key := msg.(tea.KeyPressMsg); !key || m.link != linkUp {
+			m.dropStopped()
+		}
+	}
 	return false
 }
 
@@ -492,6 +497,7 @@ func (m *Model) called(f Float) string {
 // nowTyping notes that A has typed key, "" for a paste, in what has the keys.
 func (m *Model) nowTyping(key string) {
 	m.lastTyped = lastTyped{in: m.shell.float, key: key, at: m.now()}
+	m.wentInto = ""
 }
 
 // typedAway ends A typing: they've done something else.

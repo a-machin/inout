@@ -474,11 +474,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectPicker:
 		m.openProjectPicker()
 	case keys.LastProject:
-		cmd := m.lastProject()
-		if m.notice != noLastProject {
-			m.Focus(BlockTerminal) // as the previous session does
-		}
-		return cmd
+		return m.lastProject()
 	case keys.MoveTab:
 		return m.moveSession()
 	case keys.CloseTab:

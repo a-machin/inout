@@ -277,7 +277,7 @@ func (f *scopeFloat) show(m *Model, name string) {
 		return
 	}
 	m.leaveCopy()
-	m.dropHeld()
+	m.loseHeld()
 	f.pick(m, name)
 	m.syncShow()
 	f.arrive(m)
@@ -646,7 +646,7 @@ func (m *Model) followScopes() {
 			was := f.tab
 			f.tab = f.found(m)
 			if was != "" && f.tab != was && f == m.openScope() {
-				m.dropHeld() // it was for that one, which never came back
+				m.loseHeld() // it was for that one, which never came back
 			}
 		}
 	}

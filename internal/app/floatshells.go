@@ -154,8 +154,9 @@ func (f *scopeFloat) await(m *Model, msg protocol.Message, title string) {
 	m.leaveCopy()
 	if f.coming != "" {
 		f.before = append(f.before, shellAsk{f.ask, f.askAt, m.floatHeld})
+		m.dropHeld()
 	}
-	m.dropHeld()
+	m.loseHeld()
 	if f.on != "" {
 		f.back = f.on
 	}
@@ -232,6 +233,7 @@ func (m *Model) shellRefused(id string) {
 // goes back to the tab A asked from, or closes when it opened for this one.
 // What A types goes nowhere until they've paused, as it was for that one.
 func (f *scopeFloat) goBack(m *Model, why string) {
+	lost := heldChars(m.floatHeld)
 	if f.back == "" {
 		m.takeDownFloats(func(x Float) bool { return x == Float(f) })
 	} else {
@@ -240,6 +242,7 @@ func (f *scopeFloat) goBack(m *Model, why string) {
 		f.before = before
 	}
 	m.stopTyping(cmp.Or(why, newTabLate))
+	m.notSent(lost)
 }
 
 // after is what f shows once its shell or pin id has gone: the next one, else

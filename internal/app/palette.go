@@ -1190,9 +1190,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	}
 	switch it.kind {
 	case palProject:
-		cmd := m.SelectProject(it.project)
-		m.Focus(BlockList)
-		return cmd
+		return m.intoProject(it.project)
 	case palSession:
 		if !m.isTab(it.tabID) {
 			return nil

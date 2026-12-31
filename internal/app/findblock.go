@@ -554,8 +554,8 @@ func (b *findBlock) open(m *Model, h findHit) bool {
 	return at.Project == h.Project && (h.Tab == "" || at.Tab == h.Tab)
 }
 
-// enter goes to the highlighted hit and closes search: into column 2 for a
-// project, the terminal for a session, and a post in its project's forum.
+// enter goes to the highlighted hit and closes search: to what a project
+// opens, the terminal for a session, and a post in its project's forum.
 func (b *findBlock) enter(m *Model) tea.Cmd {
 	h, ok := b.hit()
 	if !ok {
@@ -564,7 +564,7 @@ func (b *findBlock) enter(m *Model) tea.Cmd {
 	cmd := b.land(m)
 	m.closeSearch(true)
 	if h.Group == findProjects {
-		m.Focus(BlockList)
+		m.keysInto(h.Project)
 		return cmd
 	}
 	if h.Group == findForum {

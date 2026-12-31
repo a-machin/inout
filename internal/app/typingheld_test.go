@@ -317,6 +317,59 @@ func TestTypingHeldGoesBackToItsProgram(t *testing.T) {
 	}
 }
 
+// A key can come after the pause and before the window has been woken for it.
+// What's held goes first, or the bar says that it doesn't.
+func TestAKeyBeforeThePauseIsNoticed(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	land(h, "b3")
+	typeText(h, "xy")
+	land(h, "b1")
+	h.srv.take()
+	step(typingPause)
+	typeText(h, "z")
+	if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "xyz" {
+		t.Errorf("it went to %v, want xyz to b1", to)
+	}
+
+	for name, next := range map[string]func(h *harness){
+		"a key":   func(h *harness) { h.press("z") },
+		"a paste": func(h *harness) { h.update(tea.PasteMsg{Content: "z"}) },
+	} {
+		h := columnWindow(t, BlockTerminal)
+		step := h.clock()
+		typeText(h, "a")
+		listOf(h, "b1")
+		typeText(h, "hello")
+		h.srv.take()
+		step(typingPause)
+		next(h)
+		if !strings.HasPrefix(h.m.notice, "5 characters not sent") {
+			t.Errorf("%s: the bar says %q", name, h.m.notice)
+		}
+		h.srv.take()
+		h.press("w")
+		if h.m.notice != "" {
+			t.Errorf("%s: still says %q", name, h.m.notice)
+		}
+	}
+}
+
+// What's dropped is said even when the bar has come to say something else.
+func TestWhatsDroppedIsSaidOverAnotherNotice(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	listOf(h, "b1")
+	typeText(h, "hello")
+	h.m.notice = "Copied"
+	paused(h, step)
+	if want := "5 characters not sent. Copied"; h.m.notice != want {
+		t.Errorf("the bar says %q, want %q", h.m.notice, want)
+	}
+}
+
 // Typing while the server restarts is kept for the tab it was typed in, and
 // sent once that's back. InOut's own keys aren't typing.
 func TestTypingThroughAServerRestart(t *testing.T) {

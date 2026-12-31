@@ -465,6 +465,9 @@ type Model struct {
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
 
+	// wentInto is the tab a project picked by name opened, until the user types,
+	// for the bottom bar (listHint).
+	wentInto   string
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
 	// reviewOn is the tab that took the user to, or one they've gone on to since,

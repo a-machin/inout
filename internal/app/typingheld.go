@@ -105,26 +105,59 @@ func (m *Model) stopOver() {
 	if m.stoppedAt.IsZero() || m.now().Sub(m.stoppedAt) < typingPause {
 		return
 	}
-	held, says := m.stopped, strings.HasSuffix(m.notice, typeAgain)
-	m.typeAnew()
-	if len(held.msgs) > 0 && held.tab != "" && m.programKeys() == held.tab {
-		for _, msg := range held.msgs {
-			m.sendTyped(held.tab, msg)
-			m.drafts(msg)
-		}
-		m.nowTyping("")
+	says := strings.HasSuffix(m.notice, typeAgain)
+	if m.sendStopped() {
 		if says {
 			m.notice = ""
 		}
 		return
 	}
-	if !says {
-		return // the notice is about something else by now
+	if says {
+		m.notice = stoppedWhy(m.notice)
 	}
-	m.notice = stoppedWhy(m.notice)
-	if n := held.count(); n != "" {
-		m.notice = strings.TrimSuffix(n+" not sent. "+m.notice, ". ")
+	n := m.stopped.chars
+	m.typeAnew()
+	m.notSent(n)
+}
+
+// sendStopped sends what's held to the program it's for and has the keys work
+// again, if that program has them now, and reports whether it did.
+func (m *Model) sendStopped() bool {
+	held := m.stopped
+	if len(held.msgs) == 0 || held.tab == "" || m.programKeys() != held.tab {
+		return false
 	}
+	m.typeAnew()
+	for _, msg := range held.msgs {
+		m.sendTyped(held.tab, msg)
+		m.drafts(msg)
+	}
+	m.nowTyping("")
+	return true
+}
+
+// notSent has the bottom bar say that n characters that were held go nowhere,
+// before what it says already.
+func (m *Model) notSent(n int) {
+	said := characters(n)
+	if said == "" {
+		return
+	}
+	m.notice = strings.TrimSuffix(said+" not sent. "+m.notice, ". ")
+}
+
+// heldChars is how many characters msgs, keys and pastes, come to, less what's
+// been rubbed out.
+func heldChars(msgs []protocol.Message) int {
+	var held stoppedKeys
+	for _, msg := range msgs {
+		if msg.Key != nil {
+			held.add(tea.KeyPressMsg(msg.Key.UV()))
+		} else {
+			held.add(tea.PasteMsg{Content: msg.Text})
+		}
+	}
+	return held.chars
 }
 
 // dropStopped is typeAnew for one of InOut's own keys or a click, which the
