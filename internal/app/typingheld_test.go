@@ -810,6 +810,22 @@ func TestTheStripHandingTheKeysBackHoldsTyping(t *testing.T) {
 	}
 }
 
+// The plugin keeps the last answer a few seconds so it can be undone, and gives
+// the keys back only then. What's typed next is a message to Claude.
+func TestTypingAfterTheLastAnswerReachesTheSession(t *testing.T) {
+	for _, wait := range []time.Duration{100 * time.Millisecond, 4900 * time.Millisecond, 6 * time.Second} {
+		h, step := stripWindow(t)
+		h.press("1", "enter")
+		step(wait)
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+		h.srv.take()
+		typeText(h, "quick reply")
+		if to := typedFor(h.srv.take()); to["a1"] != "quick reply" {
+			t.Errorf("given back after %v, typing went to %v", wait, to)
+		}
+	}
+}
+
 // With a float or a box over the strip the keys are for that, and held once it
 // has gone.
 func TestTheStripHandingBackUnderSomethingHoldsOnceThatGoes(t *testing.T) {
