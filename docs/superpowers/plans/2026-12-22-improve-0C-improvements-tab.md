@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A tab in InOut's global float where Ash reads a weekly run's summary and diff, accepts or rejects changes, and goes to the session that made them.
+**Goal:** A tab in InOut's global float where the user reads a weekly run's summary and diff, accepts or rejects changes, and goes to the session that made them.
 
 **Architecture:** A built-in plugin with a trivial main process and a Bubble Tea tab program. A reader builds a `Review` from the run folder and `inout improve diff --json`; the model draws it and holds marks; applying is one `inout improve apply` call.
 

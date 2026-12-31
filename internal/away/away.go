@@ -1,4 +1,4 @@
-// Package away works out what happened while Ash was away, from records
+// Package away works out what happened while the user was away, from records
 // InOut already has. It reads nothing itself and calls no model: what it's
 // given goes in, and facts come out, each with where it came from.
 package away
@@ -45,7 +45,7 @@ const (
 
 var kindOrder = []string{Merged, Direct, Finished, Stopped, Closed, Done, Answered, Called, Posted, Archived}
 
-// Project is one of Ash's projects.
+// Project is one of the user's projects.
 type Project struct {
 	ID, Name, About, Repo string
 	Archived              bool
@@ -61,13 +61,13 @@ type Session struct {
 	Name, Project    string
 	State            string // as protocol.TabInfo.State has it
 	Since            int64
-	Waiting          bool   // it wants Ash now, by its state or a plugin's word
+	Waiting          bool   // it wants the user now, by its state or a plugin's word
 	Asks             string // what it asked, or the line it or a plugin raised, while it waits
 	Summary          string
 	SummaryAt        int64
 	Open             bool
 	ClosedAt         int64
-	OnPurpose        bool   // Ash or an agent closed it, rather than it ending
+	OnPurpose        bool   // the user or an agent closed it, rather than it ending
 	Why              string // why it stopped or closed
 	Repo, Branch     string // Branch is the last InOut saw it on, "" when it saw none
 	BranchSeen       int64  // when InOut last knew it was there, 0 for never
@@ -116,7 +116,7 @@ type Input struct {
 
 func (in Input) during(at int64) bool { return at >= in.From && at <= in.To }
 
-// Build is what happened from in.From to in.To, the projects that need Ash
+// Build is what happened from in.From to in.To, the projects that need the user
 // most first.
 func Build(in Input) protocol.Away {
 	out := protocol.Away{From: in.From, To: in.To, Read: true}
@@ -260,7 +260,7 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 }
 
 // posts puts each post that says something happened with its project, and each
-// that needs Ash and has no answer with its questions.
+// that needs the user and has no answer with its questions.
 func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post) {
 	asks := in.unanswered(project, posts)
 	fixes := work.FixesOf(posts)
@@ -281,8 +281,8 @@ func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post
 	}
 }
 
-// unanswered is the posts that need Ash and have no answer, by their place,
-// each with why it no longer matters. An answer is his own reply, one from a
+// unanswered is the posts that need the user and have no answer, by their place,
+// each with why it no longer matters. An answer is their own reply, one from a
 // main agent or its author saying it's settled, or one in the decisions pane.
 // What's still asked in the pane or on the session's tab is counted there.
 func (in Input) unanswered(project string, posts []work.Post) map[int]string {

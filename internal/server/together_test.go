@@ -253,7 +253,7 @@ func TestCodexFromStartToEnd(t *testing.T) {
 			}
 			j.finished()
 
-			// It asks. Only Ash answers.
+			// It asks. Only the user answers.
 			if said := j.sends("ask me"); said != "ok" {
 				t.Errorf("once it has read the post: %q", said)
 			}
@@ -266,7 +266,7 @@ func TestCodexFromStartToEnd(t *testing.T) {
 			heardBy(t, j.dir, j.id, "answer: y")
 			j.finished()
 
-			// As it works, a message is left for Ash to send.
+			// As it works, a message is left for the user to send.
 			if said := j.sends("take your time"); said != "ok" {
 				t.Errorf("once it has its answer: %q", said)
 			}
@@ -408,7 +408,7 @@ func smallestAgent(t *testing.T, paste, tool bool, end string) {
 		if _, fail := j.call("project-close", nil); !strings.Contains(fail, "may be working") {
 			t.Errorf("%s closing the project: %q", when, fail)
 		}
-		// With pasting on the text is left for Ash, who clears it.
+		// With pasting on the text is left for the user, who clears it.
 		pressed := time.Now()
 		j.win.send(protocol.Message{Type: protocol.TypeKey, Tab: j.id, Key: &protocol.Key{Code: 'u', Mod: int(uv.ModCtrl)}})
 		eventually(t, 5*time.Second, "the key", func() bool { return !j.ts.Get(j.id).Keyed.Before(pressed) })
@@ -418,7 +418,7 @@ func smallestAgent(t *testing.T, paste, tool bool, end string) {
 		}
 	}
 	unknown("before it's used")
-	// Ash uses it as they like.
+	// The user uses it as they like.
 	j.win.typeText(j.id, "mine\r")
 	heardBy(t, j.dir, j.id, "message: mine")
 	unknown("after a message")

@@ -129,7 +129,7 @@ func awayRowOf(t *testing.T, p *awayPage, text string) string {
 	return ""
 }
 
-// A window left up, or one InOut opened again by itself, isn't Ash being back.
+// A window left up, or one InOut opened again by itself, isn't the user being back.
 func TestAwayOpeningByItselfIsntBeingBack(t *testing.T) {
 	h := awayWindow(t)
 	if m := h.srv.last(t, protocol.TypeAway); m.Away == nil || m.Away.From != awayLeft {

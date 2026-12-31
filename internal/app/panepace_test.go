@@ -28,9 +28,9 @@ func pacedSplit(t *testing.T) (r *pacedRun, open, other string) {
 	return r, open, other
 }
 
-// What a pane without the keys prints is drawn as Ash types in the one beside
+// What a pane without the keys prints is drawn as the user types in the one beside
 // it, and in a quarter of a second at most.
-func TestAPaneWithoutTheKeysIsDrawnAsAshTypesInAnother(t *testing.T) {
+func TestAPaneWithoutTheKeysIsDrawnAsTheUserTypesInAnother(t *testing.T) {
 	r, _, other := pacedSplit(t)
 	for i := range 10 {
 		r.send(tea.KeyPressMsg{Code: 'x', Text: "x"})

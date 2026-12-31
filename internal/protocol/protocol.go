@@ -352,13 +352,13 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
-	// TypeAway, to a window, says Ash has been away: Away has from when to
+	// TypeAway, to a window, says the user has been away: Away has from when to
 	// when, with Read false. It comes after a window's hello, and to every
 	// window at the first key or click after the break. Once a window has
 	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened, and
 	// the answer, to that window only, has the same type, with Read true. With no
-	// fields Ash is opening the page. With Away it's about Away's time, for a
-	// page that opened or is read again by itself, which isn't Ash being back.
+	// fields the user is opening the page. With Away it's about Away's time, for a
+	// page that opened or is read again by itself, which isn't the user being back.
 	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open. Its repo has one between its projects, and any
@@ -538,7 +538,7 @@ type Theme struct {
 }
 
 // TypeSplits is every split there is (Splits), which the windows share. A
-// window sends it each time Ash changes one, only to a server whose welcome has
+// window sends it each time the user changes one, only to a server whose welcome has
 // TakesSplits, with Asked counting its changes on this connection. The server
 // keeps them and sends them to every window, before its first tab list too,
 // with Asked the last of that window's changes it had taken: one from before
@@ -879,7 +879,7 @@ type Message struct {
 	// first, at most 2000.
 	ForumAll []ProjectPost `json:"forumAll,omitempty"`
 
-	// away: what happened while Ash was away.
+	// away: what happened while the user was away.
 	Away *Away `json:"away,omitempty"`
 
 	// notifications, notified: history entries, newest first.
@@ -1562,7 +1562,7 @@ type Moment struct {
 	Since int64 `json:"since"`
 }
 
-// Away is a time Ash was away, From to To in unix seconds, and, once Read,
+// Away is a time the user was away, From to To in unix seconds, and, once Read,
 // what happened in it. None is that no such time is on record, or it's long
 // past, so From to To is the last few days.
 type Away struct {
@@ -1616,7 +1616,7 @@ type ProjectPost struct {
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
-// is who wrote it, their key and title ("1C1 Session policy"), and At when
+// is who wrote it, their key and title ("1C1 Picnic weekend"), and At when
 // (unix seconds).
 type ForumPost struct {
 	ID   string `json:"id"`

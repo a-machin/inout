@@ -1,6 +1,6 @@
 package app
 
-// These tests are about a key Ash presses only ever reaching what's on screen
+// These tests are about a key the user presses only ever reaching what's on screen
 // with the keys, and what happens to one that can't: it's held, the bottom bar
 // shows it, and it never goes to another program (typing.go, typingheld.go).
 
@@ -65,7 +65,7 @@ func TestWhatComesAfterEnterWaitsASecond(t *testing.T) {
 	}
 }
 
-// What opens by itself has the keys only once Ash can have seen it: a key in
+// What opens by itself has the keys only once the user can have seen it: a key in
 // the moment after goes nowhere.
 func TestAKeyJustAsSomethingOpensIsntItsOwn(t *testing.T) {
 	for _, name := range []string{"a panel", "a space", "an input", "space-open"} {
@@ -94,7 +94,7 @@ func TestAKeyJustAsSomethingOpensIsntItsOwn(t *testing.T) {
 	h.server(selfOpened["an input"].come)
 	typeText(h, "x")
 	if got := h.m.plugInput.input.Value(); got != "x" {
-		t.Errorf("with Ash not typing the input has %q", got)
+		t.Errorf("with the user not typing the input has %q", got)
 	}
 }
 
@@ -188,7 +188,7 @@ var draftFloats = map[string]struct {
 }
 
 // An agent's goto never closes a float with a line half typed in it, however
-// long Ash has stopped to think.
+// long the user has stopped to think.
 func TestAGotoLeavesAFloatWithALineHalfTyped(t *testing.T) {
 	for in, f := range draftFloats {
 		t.Run(in, func(t *testing.T) {
@@ -214,13 +214,13 @@ func TestAGotoLeavesAFloatWithALineHalfTyped(t *testing.T) {
 	}
 }
 
-// Sent, or Ash moving the window themselves, and the float closes as ever.
+// Sent, or the user moving the window themselves, and the float closes as ever.
 func TestAFloatWithNothingHalfTypedCloses(t *testing.T) {
 	for how, then := range map[string]func(h *harness, step func(time.Duration)){
-		"sent":        func(h *harness, step func(time.Duration)) { h.press("enter"); step(typingFor); land(h, "a2") },
-		"ctrl+c":      func(h *harness, step func(time.Duration)) { h.press("ctrl+c"); step(typingFor); land(h, "a2") },
-		"Ash's own":   func(h *harness, step func(time.Duration)) { h.m.focusAsInput("a2") },
-		"another tab": func(h *harness, step func(time.Duration)) { h.press("ctrl+shift+n"); step(typingFor); land(h, "a2") },
+		"sent":           func(h *harness, step func(time.Duration)) { h.press("enter"); step(typingFor); land(h, "a2") },
+		"ctrl+c":         func(h *harness, step func(time.Duration)) { h.press("ctrl+c"); step(typingFor); land(h, "a2") },
+		"the user's own": func(h *harness, step func(time.Duration)) { h.m.focusAsInput("a2") },
+		"another tab":    func(h *harness, step func(time.Duration)) { h.press("ctrl+shift+n"); step(typingFor); land(h, "a2") },
 	} {
 		h := waitWindow(t)
 		step := h.clock()

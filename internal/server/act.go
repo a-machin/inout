@@ -2,7 +2,7 @@ package server
 
 // This file is an agent running one of InOut's actions by name (the act call:
 // inout act). Which it may run, and why not the rest, is internal/acts. The
-// window Ash last typed in does what a window does, with its keys' own code;
+// window the user last typed in does what a window does, with its keys' own code;
 // what's done to a tab goes through the calls agents already have, so their
 // rules hold here too.
 

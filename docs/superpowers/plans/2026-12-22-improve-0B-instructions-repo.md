@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Tests use `t.TempDir()` for `INOUT_INSTRUCTIONS_HOME`, `INOUT_STATE_DIR`, `INOUT_CONFIG_DIR` and `HOME`. Nothing reads Ash's real files.
+- Tests use `t.TempDir()` for `INOUT_INSTRUCTIONS_HOME`, `INOUT_STATE_DIR`, `INOUT_CONFIG_DIR` and `HOME`. Nothing reads the user's real files.
 - No macOS-only paths or commands. No new dependencies.
 - Messages: `Initial snapshot`; `Hand edit: <up to 5 paths> and N more`; `Weekly improvements <id>: accepted N of M`.
 - Plain UK English, no em-dashes.

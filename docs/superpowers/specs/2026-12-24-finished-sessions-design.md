@@ -1,6 +1,6 @@
 # Finished sessions
 
-24 December 2026. A finished session's Claude holds 107 to 230 MB until somebody closes it. Nobody did, as telling a finished one from an idle one meant going into it. InOut now says which are finished, to a project's main agent and to Ash. It never closes one for looking finished.
+24 December 2026. A finished session's Claude holds 107 to 230 MB until somebody closes it. Nobody did, as telling a finished one from an idle one meant going into it. InOut now says which are finished, to a project's main agent and to the user. It never closes one for looking finished.
 
 ## What counts
 

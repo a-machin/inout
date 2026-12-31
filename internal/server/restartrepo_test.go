@@ -22,7 +22,7 @@ func TestRestartKeepsTheSavedRepoUntilGitSaysOtherwise(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	inProject(first, id, "ab-616", "", "", "")
+	inProject(first, id, "ab-642", "", "", "")
 	eventually(t, 5*time.Second, "the tab's repo", func() bool { return first.Get(id).Colour != "" })
 	colour := first.Get(id).Colour
 	first.DetachAll()
@@ -44,7 +44,7 @@ func TestRestartKeepsTheSavedRepoUntilGitSaysOtherwise(t *testing.T) {
 		if len(list) != 1 {
 			t.Fatalf("%s: %d tabs listed", when, len(list))
 		}
-		got, _, _ := projectRepo(work.Project{ID: "ab-616"}, list)
+		got, _, _ := projectRepo(work.Project{ID: "ab-642"}, list)
 		if got != repo || list[0].Record.Repo != repo {
 			t.Errorf("%s: the project is in %q and the tab in %q, want %q", when, got, list[0].Record.Repo, repo)
 		}

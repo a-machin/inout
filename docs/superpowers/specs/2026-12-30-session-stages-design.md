@@ -2,7 +2,7 @@
 
 Each session with a git worktree of its own says how far its work has got, as a short word on its row and a line in its Session block. Nothing moves for it, unless you turn on grouping by stage, which came second and is at the end of this page.
 
-Ash's yes had two conditions.
+The user's yes had two conditions.
 
 **"Doesn't cost too much tokens": it costs none.** Token use: none unasked, on low and high alike. It's worked out from git and from the test runs `scripts/test` already keeps. No model is called, nothing is typed into a session, no hook says more and there's no new tool.
 
@@ -41,7 +41,7 @@ It goes backwards by itself, as nothing is remembered but the last test run: eac
 
 A session with a linked git worktree, when no other session that could have a stage is in it. Main agents and the planner, repo, reviewer, scout, standing, writer and improver roles have none. Nor does a worktree on main or a batch branch.
 
-In the main checkout there's none: what's changed there may be Ash's or another session's.
+In the main checkout there's none: what's changed there may be the user's or another session's.
 
 ## When it looks
 

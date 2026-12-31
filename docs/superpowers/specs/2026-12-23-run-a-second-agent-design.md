@@ -48,7 +48,7 @@ An agent with nowhere for a role's text gets it at the top of the first message,
 ## Typing
 
 InOut doesn't know another agent's state, so it never presses Enter there. The rule is at the one place text from a session or plugin is typed, so nothing goes round it. send_to_tab types the text, leaves out Enter and says so. It refuses:
-- anything while Ash has something half typed there, unless the caller opened the tab (as today)
+- anything while the user has something half typed there, unless the caller opened the tab (as today)
 - text with a line break when the agent hasn't turned on bracketed paste, as the first line could be sent
 - text with other control characters, as one could end the paste
 

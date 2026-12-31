@@ -141,7 +141,7 @@ func TestClosingLeavesOneThatWentOn(t *testing.T) {
 func TestArchivingWaitsForTheAnswers(t *testing.T) {
 	srv, ts, id, hook := answeringOne(t)
 	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
-	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-642", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	project := ts.Get(id).Record.ProjectID
@@ -305,7 +305,7 @@ func TestClosingWithAFloat(t *testing.T) {
 // what's done in a float meanwhile doesn't bring the project back.
 func TestTheMainAgentClosesLastAfterTheAnswers(t *testing.T) {
 	srv, ts, id, hook := answeringOne(t)
-	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-642", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	project := ts.Get(id).Record.ProjectID

@@ -68,7 +68,7 @@ A asked that projects can be closed. A new `project_close` tool archives a proje
 The redesign (branch rd-final) had grown its own restore and archive rules. Where the two met:
 
 - **Moving a tab into an archived project is refused**, as the redesign has it, in place of "moved into it" under "Coming back" above. Restore the project first.
-- **One way to restore.** `u` in Archived, `project_restore`, carrying on with `project_create`, a reopened tab and a waking session all go through the server's `restoreWith`. Asking for a project back is refused while another live project has its name, as the redesign has it. A session waking can't be refused, or it would wait on Ash unseen, so its project comes back as "Name (2)".
+- **One way to restore.** `u` in Archived, `project_restore`, carrying on with `project_create`, a reopened tab and a waking session all go through the server's `restoreWith`. Asking for a project back is refused while another live project has its name, as the redesign has it. A session waking can't be refused, or it would wait on the user unseen, so its project comes back as "Name (2)".
 - **A restart leaves the tabs of a project that archived itself.** The redesign closes an archived project's tabs as a restart brings them back. That now applies only to one archived by hand, told apart by `tabsKept` in work.json.
 - **Tabs still coming back after a restart** count: archiving and closing close them, and a project whose only tab is one of them isn't empty.
 - **A float counts as part of its tab's project**, so a Claude working in one keeps the project from archiving itself. So does a window that is in the project with nothing open.
@@ -78,13 +78,13 @@ The redesign (branch rd-final) had grown its own restore and archive rules. Wher
 Added after the review of the whole branch:
 
 - **A Claude with no state is idle.** After the Mac restarts, a resumed Claude has no state until it's prompted. Counting that as "unknown" would have kept most projects from ever archiving or closing.
-- **A session blocked on a decision is waiting on Ash**, though its own state is done. It keeps its project from archiving itself and holds up `project_close`. A flag on its own still doesn't hold up closing.
+- **A session blocked on a decision is waiting on the user**, though its own state is done. It keeps its project from archiving itself and holds up `project_close`. A flag on its own still doesn't hold up closing.
 - **Standing is saved on the project** (`standing` in work.json) at each start, so a settings file that can't be read doesn't let one archive itself.
 - **A project that archived itself also comes back** when a window goes to one of its tabs, another project posts to its forum, or a session in it woke just as the last server stopped. One archived by hand doesn't.
 
 Added when the repo main agent, repo board, tab recovery and harness memory were merged in:
 
-- **A repo's home never archives itself**, as a standing project never does, nor when its last session is moved out. The harness, its main agent or Ash can still close it by hand.
+- **A repo's home never archives itself**, as a standing project never does, nor when its last session is moved out. The harness, its main agent or the user can still close it by hand.
 - **Tab history says why.** A tab closed by `project_close` says "its project was finished, so it was closed", the main agent's included. One closed by archiving from the window says "its project was archived".
 - **A home that comes back** after its repo got another home comes back as an ordinary project, whichever way it's restored.
-- **A project emptied by a move stays while its forum, board or notes are on screen**, so notes don't close as Ash types in them. It archives itself after its quiet day like any other.
+- **A project emptied by a move stays while its forum, board or notes are on screen**, so notes don't close as the user types in them. It archives itself after its quiet day like any other.

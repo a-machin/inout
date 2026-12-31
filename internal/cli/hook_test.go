@@ -353,9 +353,9 @@ func forumServerSays(t *testing.T, f string, wait time.Duration) *[]string {
 }
 
 func TestHookDeliversPendingPosts(t *testing.T) {
-	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p17","from":{"key":"1C1","title":"Session policy"},"kind":"contract","text":"Use the new rule."},{"id":"p18","from":{"key":"A"},"kind":"note","text":"Heads up"}]}`, 0)
+	forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p17","from":{"key":"1C1","title":"Picnic weekend"},"kind":"contract","text":"Use the new rule."},{"id":"p18","from":{"key":"A"},"kind":"note","text":"Heads up"}]}`, 0)
 	for _, event := range []string{"UserPromptSubmit", "PostToolUse"} {
-		want := `{"hookSpecificOutput":{"hookEventName":"` + event + `","additionalContext":"New in the AB-616 forum:\n- 1C1 Session policy, contract (p17): Use the new rule.\n- A, note (p18): Heads up"}}` + "\n"
+		want := `{"hookSpecificOutput":{"hookEventName":"` + event + `","additionalContext":"New in the AB-642 forum:\n- 1C1 Picnic weekend, contract (p17): Use the new rule.\n- A, note (p18): Heads up"}}` + "\n"
 		if got := runHook(event); got != want {
 			t.Errorf("%s output\n%q\nwant\n%q", event, got, want)
 		}
@@ -368,13 +368,13 @@ func TestHookDeliversPendingPosts(t *testing.T) {
 // What it read that was corrected goes after the new posts, in the server's
 // words, and is said to be given without them.
 func TestHookTellsOfCorrections(t *testing.T) {
-	note := `{"project":"ab-616","ids":["p3","p4"],"text":"p1 by 1A1 said \"twice\". Now (p4): a fifth."}`
+	note := `{"project":"ab-642","ids":["p3","p4"],"text":"p1 by 1A1 said \"twice\". Now (p4): a fifth."}`
 	for posts, want := range map[string][2]string{
-		"": {"Corrected since you read it:", `{"ids":null,"corrected":[{"project":"ab-616","ids":["p3","p4"]}]}`},
+		"": {"Corrected since you read it:", `{"ids":null,"corrected":[{"project":"ab-642","ids":["p3","p4"]}]}`},
 		`"posts":[{"id":"p5","corrects":"p2","from":{"key":"A"},"kind":"note","text":"x"}],`: {
-			"New in the AB-616 forum:\n- A, note (p5, corrects p2): x\n\nCorrected since you read it:", `{"ids":["p5"],"corrected":[{"project":"ab-616","ids":["p3","p4"]}]}`},
+			"New in the AB-642 forum:\n- A, note (p5, corrects p2): x\n\nCorrected since you read it:", `{"ids":["p5"],"corrected":[{"project":"ab-642","ids":["p3","p4"]}]}`},
 	} {
-		ops := forumServerSays(t, `{"project":"AB-616",`+posts+`"corrected":[`+note+`]}`, 0)
+		ops := forumServerSays(t, `{"project":"AB-642",`+posts+`"corrected":[`+note+`]}`, 0)
 		var got struct {
 			HookSpecificOutput struct {
 				AdditionalContext string `json:"additionalContext"`
@@ -398,7 +398,7 @@ func TestHookCutsLongPost(t *testing.T) {
 		lines = append(lines, "line "+strconv.Itoa(i))
 	}
 	text, _ := json.Marshal(strings.Join(lines, "\n"))
-	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p17","from":{"key":"1C1"},"kind":"note","text":`+string(text)+`}]}`, 0)
+	forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p17","from":{"key":"1C1"},"kind":"note","text":`+string(text)+`}]}`, 0)
 	var got struct {
 		HookSpecificOutput struct {
 			AdditionalContext string `json:"additionalContext"`
@@ -414,7 +414,7 @@ func TestHookCutsLongPost(t *testing.T) {
 }
 
 func TestHookSilentWhenServerSlow(t *testing.T) {
-	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 5*time.Second)
+	forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 5*time.Second)
 	start := time.Now()
 	got := runHook("UserPromptSubmit")
 	if d := time.Since(start); d > 500*time.Millisecond {
@@ -434,7 +434,7 @@ func TestHookNothingOutsideProject(t *testing.T) {
 
 // The forum text is added to what plugins queued, in one output.
 func TestHookMergesForumWithQueuedText(t *testing.T) {
-	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
+	forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
 	oldCall := call
 	call = func(ctx context.Context, op, caller string, args, out any) error {
 		if op == "hook" {
@@ -443,7 +443,7 @@ func TestHookMergesForumWithQueuedText(t *testing.T) {
 		}
 		return oldCall(ctx, op, caller, args, out)
 	}
-	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the AB-616 forum:\n- A, note (p1): x"}}` + "\n"
+	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the AB-642 forum:\n- A, note (p1): x"}}` + "\n"
 	if got := runHook("PostToolUse"); got != want {
 		t.Fatalf("output %q, want %q", got, want)
 	}
@@ -452,7 +452,7 @@ func TestHookMergesForumWithQueuedText(t *testing.T) {
 // A subagent's hook gets no posts and doesn't use them up; the main
 // Claude's hook acknowledges what it printed, after printing it.
 func TestHookSubagentSkipsForumAndAcknowledges(t *testing.T) {
-	ops := forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
+	ops := forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
 	if got := runHookWith("PostToolUse", `,"agent_id":"sub1"`); got != "" {
 		t.Fatalf("a subagent's hook printed %q", got)
 	}
@@ -601,7 +601,7 @@ func TestHookSaysTheRulesWerePrinted(t *testing.T) {
 // A post from another project says how to answer it, by id, and one from the
 // top level, which has no project to answer in, doesn't.
 func TestHookSaysHowToAnswerAnotherProject(t *testing.T) {
-	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"main","title":"Shop","home":"Shop","homeId":"shop-2"},"kind":"question","text":"Which way?"},{"id":"p2","from":{"title":"Harness","home":"no project"},"kind":"note","text":"Hi"}]}`, 0)
+	forumServerSays(t, `{"project":"AB-642","posts":[{"id":"p1","from":{"key":"main","title":"Shop","home":"Shop","homeId":"shop-2"},"kind":"question","text":"Which way?"},{"id":"p2","from":{"title":"Harness","home":"no project"},"kind":"note","text":"Hi"}]}`, 0)
 	got := runHook("PostToolUse")
 	if !strings.Contains(got, `Which way?\n(an answer reaches them only with forum_post's project set to shop-2)\n- `) || strings.Count(got, "an answer reaches them") != 1 {
 		t.Errorf("got %s", got)

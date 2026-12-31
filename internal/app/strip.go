@@ -427,7 +427,7 @@ type barSpan struct {
 	x, w int
 	cmd  string
 	jump bool
-	away bool // opens what happened while Ash was away
+	away bool // opens what happened while the user was away
 	// opened goes to what an agent has just opened.
 	opened bool
 	// leave ends focus mode.

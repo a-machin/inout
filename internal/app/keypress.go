@@ -43,7 +43,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.link != linkUp {
 		if m.link == linkUnreachable {
 			mid := m.now().Sub(m.lastTyped.at) < typingPause
-			if m.nowTyping(k); k == "q" && !mid { // else it's a word Ash is in the middle of
+			if m.nowTyping(k); k == "q" && !mid { // else it's a word the user is in the middle of
 				return tea.Quit
 			}
 			return nil
@@ -288,7 +288,7 @@ func (m *Model) keepsScroll(k string) bool {
 		a, ok := m.keymap.AfterPrefix(k)
 		return ok && (a == keys.CopyMode || a == keys.Grab || a == keys.CopyMenu || m.toSide(a))
 	case modeGrab, modeCopyMenu:
-		return true // they're on the rows Ash is reading
+		return true // they're on the rows the user is reading
 	}
 	return false
 }

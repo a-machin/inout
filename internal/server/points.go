@@ -85,7 +85,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		note := ""
 		s.tabs.update(tab, func(r *store.TabRecord) bool {
 			// The session may still be answering something else by bare
-			// numbers, his last list or an agent's, so this one's have to be
+			// numbers, the user's last list or an agent's, so this one's have to be
 			// told from them.
 			n := len(r.Points)
 			made.Named = answering || n > 0 && !r.Points[n-1].Ended
@@ -152,7 +152,7 @@ func nextMessage(lists []protocol.PointList, listed bool) []protocol.PointList {
 	return out
 }
 
-// onlyNamed is lists once a reply may be about something else than his last
+// onlyNamed is lists once a reply may be about something else than the user's last
 // message: from then on an answer has to name its point. answered is that the turn
 // it was sent in has replied or stopped, and ended that no turn is going.
 func onlyNamed(lists []protocol.PointList, answered, ended bool) []protocol.PointList {
@@ -382,7 +382,7 @@ func (ts *Tabs) typedByInOut(id, text string) {
 }
 
 // ownLocked reports whether prompt, just sent to e's Claude, is what InOut
-// typed and nothing more: with something of the user's in it, it's his.
+// typed and nothing more: with something of the user's in it, it's theirs.
 func (e *entry) ownLocked(prompt string) bool {
 	text := oneSpace(prompt)
 	i := slices.Index(e.byInOut, text)

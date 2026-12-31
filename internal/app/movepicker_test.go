@@ -18,11 +18,11 @@ func moveProjects() []protocol.ProjectInfo {
 	return []protocol.ProjectInfo{
 		{ID: "dr", Name: "Decisions revamp", Repo: "/r/inout", Main: "m", Working: 3, NeedsYou: 1, Done: 6},
 		{ID: "io", Name: "InOut", Repo: "/r/inout"},
-		{ID: "ab616", Name: "AB-616 Session policy", Repo: "/r/kitchen-timer"},
+		{ID: "ab642", Name: "AB-642 Picnic weekend", Repo: "/r/kitchen-timer"},
 		{ID: "adr", Name: "RFC-117 Shopping API", Repo: "/r/kitchen-timer"},
-		{ID: "ab478", Name: "AB-478 PR 65 review", Repo: "/r/kitchen-timer"},
+		{ID: "ab425", Name: "AB-425 PR 12 review", Repo: "/r/kitchen-timer"},
 		{ID: "old", Name: "AB-1 Old", Repo: "/r/kitchen-timer", Archived: true},
-		{ID: "tickets", Name: "AB-478/AB-887 tickets"},
+		{ID: "tickets", Name: "AB-425/AB-864 tickets"},
 	}
 }
 
@@ -93,8 +93,8 @@ func TestMovePicker(t *testing.T) {
 	h.press("m")
 	// This project and the archived one are left out.
 	wantPicker(t, h, "m", "/ ▏", "⌂ Top level", "inout", "InOut",
-		"kitchen-timer", "AB-616 Session policy", "RFC-117 Shopping API", "AB-478 PR 65 review",
-		"No repo", "AB-478/AB-887 tickets", "+ New project…")
+		"kitchen-timer", "AB-642 Picnic weekend", "RFC-117 Shopping API", "AB-425 PR 12 review",
+		"No repo", "AB-425/AB-864 tickets", "+ New project…")
 	f := h.m.OpenFloatNow()
 	if r := h.m.slotRect(f); r != (Rect{X: 69, Y: y, W: 32, H: 14}) || f.Dims() {
 		t.Errorf("the picker is at %+v, dims %v; want it beside row %d", r, f.Dims(), y)
@@ -104,8 +104,8 @@ func TestMovePicker(t *testing.T) {
 	}
 	// Letters type, j and k too; matching ignores case.
 	h.press("a", "b")
-	wantPicker(t, h, "sd", "/ ab▏", "kitchen-timer", "AB-616 Session policy", "AB-478 PR 65 review",
-		"No repo", "AB-478/AB-887 tickets", "+ New project…")
+	wantPicker(t, h, "sd", "/ ab▏", "kitchen-timer", "AB-642 Picnic weekend", "AB-425 PR 12 review",
+		"No repo", "AB-425/AB-864 tickets", "+ New project…")
 	h.press("j", "k")
 	wantPicker(t, h, "sdjk", "/ abjk▏", "No project matches.", "+ New project…")
 	h.press("backspace", "backspace")
@@ -113,7 +113,7 @@ func TestMovePicker(t *testing.T) {
 		t.Fatalf("typing sent %+v", sent)
 	}
 	h.press("enter")
-	wantMoved(t, h, "enter", "5J1", "ab616")
+	wantMoved(t, h, "enter", "5J1", "ab642")
 	if pickerUp(h) {
 		t.Fatal("enter left the picker up")
 	}
@@ -124,7 +124,7 @@ func TestMovePicker(t *testing.T) {
 		keys []string
 		to   string
 	}{
-		{[]string{"down"}, "io"}, {[]string{"ctrl+j", "ctrl+n"}, "ab616"},
+		{[]string{"down"}, "io"}, {[]string{"ctrl+j", "ctrl+n"}, "ab642"},
 		{[]string{"down", "down", "down", "ctrl+k", "ctrl+p"}, "io"}, {[]string{"down", "up", "up"}, ""},
 		{[]string{"down", "down", "down", "down", "down"}, "tickets"},
 		{[]string{"t", "o", "p"}, ""}, // ⌂ Top level is matched by its name
@@ -236,10 +236,10 @@ func TestMovePickerKeepsFilter(t *testing.T) {
 	projects[2].Archived = true
 	projects = append(projects, protocol.ProjectInfo{ID: "ab9", Name: "AB-9 New", Repo: "/r/aaa"})
 	h.server(moveTabs(h, projects))
-	wantPicker(t, h, "a tabs message", "/ ab▏", "kitchen-timer", "AB-478 PR 65 review", "aaa", "AB-9 New",
-		"No repo", "AB-478/AB-887 tickets", "+ New project…")
+	wantPicker(t, h, "a tabs message", "/ ab▏", "kitchen-timer", "AB-425 PR 12 review", "aaa", "AB-9 New",
+		"No repo", "AB-425/AB-864 tickets", "+ New project…")
 	h.press("enter")
-	wantMoved(t, h, "enter", "5J1", "ab478")
+	wantMoved(t, h, "enter", "5J1", "ab425")
 }
 
 // The picker goes when its session closes; another one closing is nothing
@@ -329,12 +329,12 @@ func TestMoveTabActionOpensPicker(t *testing.T) {
 func TestMovePickerMainAgent(t *testing.T) {
 	h := moveWindow(t, "m")
 	msg := moveTabs(h, moveProjects())
-	msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "m2", Key: "main", Name: "main", Kind: "claude", ProjectID: "ab616"})
+	msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "m2", Key: "main", Name: "main", Kind: "claude", ProjectID: "ab642"})
 	h.server(msg)
 	h.m.Focus(BlockTerminal)
 	h.m.OpenMovePicker("m", 5)
 	h.press("a", "b")
-	wantPicker(t, h, "a main agent", "/ ab▏", "kitchen-timer", "AB-478 PR 65 review", "No repo", "AB-478/AB-887 tickets")
+	wantPicker(t, h, "a main agent", "/ ab▏", "kitchen-timer", "AB-425 PR 12 review", "No repo", "AB-425/AB-864 tickets")
 }
 
 // The window's own keys work over the picker, and a refusal shows as any
@@ -360,7 +360,7 @@ func TestMovePickerPaste(t *testing.T) {
 	h := moveWindow(t, "5K1")
 	h.press("m")
 	h.update(tea.PasteMsg{Content: "AB-6\n"})
-	wantPicker(t, h, "a paste", "/ AB-6 ▏", "kitchen-timer", "AB-616 Session policy", "+ New project…")
+	wantPicker(t, h, "a paste", "/ AB-6 ▏", "kitchen-timer", "AB-642 Picnic weekend", "+ New project…")
 	// Into a new project's name too.
 	h.press("down", "enter", "ctrl+u")
 	h.update(tea.PasteMsg{Content: "Pasted"})

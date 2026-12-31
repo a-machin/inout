@@ -1269,7 +1269,7 @@ func TestNewTabJoinsOpenersProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.update(in.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	ts.update(in.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = "ab-642"; return true })
 	a, err := ts.Open(in.Record.ID, Opening{Kind: "shell"})
 	if err != nil {
 		t.Fatal(err)
@@ -1278,11 +1278,11 @@ func TestNewTabJoinsOpenersProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Record.ProjectID != "ab-616" || b.Record.ProjectID != "" {
+	if a.Record.ProjectID != "ab-642" || b.Record.ProjectID != "" {
 		t.Fatalf("projects = %q, %q", a.Record.ProjectID, b.Record.ProjectID)
 	}
 	c, err := ts.Open(in.Record.ID, Opening{Kind: "shell", Under: true})
-	if err != nil || c.Record.ProjectID != "ab-616" {
+	if err != nil || c.Record.ProjectID != "ab-642" {
 		t.Fatalf("child project = %+v, %v", c, err)
 	}
 }
@@ -1305,12 +1305,12 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 		store.TabRecord{ID: "g", Parent: "c1", Order: 3},
 		store.TabRecord{ID: "sib", Order: 4},
 	)
-	got := ts.MoveToProject("s", "ab-616", "")
+	got := ts.MoveToProject("s", "ab-642", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c1", "c2", "g", "s"}) {
 		t.Fatalf("moved %v", got)
 	}
-	for id, want := range map[string]string{"s": "ab-616", "c1": "ab-616", "c2": "ab-616", "g": "ab-616", "sib": ""} {
+	for id, want := range map[string]string{"s": "ab-642", "c1": "ab-642", "c2": "ab-642", "g": "ab-642", "sib": ""} {
 		if p := ts.Get(id).Record.ProjectID; p != want {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}
@@ -1330,12 +1330,12 @@ func TestMoveToProjectLeavesOtherProjects(t *testing.T) {
 		store.TabRecord{ID: "away", Parent: "s", ProjectID: "inout", Order: 2},
 		store.TabRecord{ID: "awaykid", Parent: "away", ProjectID: "inout", Order: 3},
 	)
-	got := ts.MoveToProject("s", "ab-616", "")
+	got := ts.MoveToProject("s", "ab-642", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c", "s"}) {
 		t.Fatalf("moved %v", got)
 	}
-	for id, want := range map[string]string{"s": "ab-616", "c": "ab-616", "away": "inout", "awaykid": "inout"} {
+	for id, want := range map[string]string{"s": "ab-642", "c": "ab-642", "away": "inout", "awaykid": "inout"} {
 		if p := ts.Get(id).Record.ProjectID; p != want {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}

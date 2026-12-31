@@ -1,10 +1,10 @@
 # Choosing an agent in the window
 
-Ash can start a session on Codex, or on an agent of his own, without knowing a command or asking a Claude to do it.
+The user can start a session on Codex, or on an agent of their own, without knowing a command or asking a Claude to do it.
 
-## What Ash does
+## What the user does
 
-The prefix then `C` ("new, pick agent" in the prefix menu, "New session on an agent" in the palette) drops a small list from the top of the session's area, like the project switcher's. The agent a new session would run here is first, marked `default`. Enter starts the highlighted one, as a new session in the project he's looking at, and the keys go to it.
+The prefix then `C` ("new, pick agent" in the prefix menu, "New session on an agent" in the palette) drops a small list from the top of the session's area, like the project switcher's. The agent a new session would run here is first, marked `default`. Enter starts the highlighted one, as a new session in the project they're looking at, and the keys go to it.
 
     ╭ New session on ───────────────────╮
     │ Claude  default                   │

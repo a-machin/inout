@@ -1,8 +1,8 @@
 # The settings place
 
-Built on `settings-background`. The look is 1M1's (direction A so far); this is what it does and how it's made. Ash asked for this to be built without waiting for approval, so the choices below are 1E1's calls.
+Built on `settings-background`. The look is 1M1's (direction A so far); this is what it does and how it's made. The user asked for this to be built without waiting for approval, so the choices below are 1E1's calls.
 
-## What changes for Ash
+## What changes for the user
 
 Prefix then `,` opens Settings, a tab of the global float, from anywhere. Groups are down the left, the settings of one group in the middle, and the selected one at the right: what it does, its choices, what it was before, what it usually is, and when a change counts.
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** built natively in one session (the tasks share one package's types), then a fresh reviewer on the whole diff and a cold reader of the role. Steps use checkbox syntax.
 
-**Goal:** a weekly run with nothing done by Ash, and `inout improve run | ready | status`.
+**Goal:** a weekly run with nothing done by the user, and `inout improve run | ready | status`.
 
 **Architecture:** `internal/improve/run` holds the schedule, `last-run.json`, the run's steps and `ready`. `internal/server/improve.go` gives it a session, notifications and a tab's activity, and runs two loops. `internal/cli/improve_run.go` is a thin command.
 

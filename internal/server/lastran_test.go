@@ -21,13 +21,13 @@ func TestRanCommandLeavesSecretsOut(t *testing.T) {
 		"make":                          {"/usr/bin/make"},
 		"docker compose up …":           {"docker", "compose", "up", "web"},
 		"mysql …":                       {"mysql", "-u", "root", "-phunter2"},
-		"psql …":                        {"psql", "postgres://ash:pw@db/x"},
+		"psql …":                        {"psql", "postgres://sam:pw@db/x"},
 		"curl …":                        {"curl", "-H", "Authorization: Bearer abc", "https://x"},
 		"env …":                         {"env", "TOKEN=abc", "make"},
 		"vault login …":                 {"vault", "login", "hunter"},
 		"redis-cli auth …":              {"redis-cli", "auth", "hunter"},
 		"sshpass …":                     {"sshpass", "hunter"},
-		"htpasswd …":                    {"htpasswd", "users", "ash", "hunter"},
+		"htpasswd …":                    {"htpasswd", "users", "sam", "hunter"},
 		"python3 manage.py runserver …": {"python3", "/srv/app/manage.py", "runserver", "8000"},
 		"bash deploy.sh":                {"bash", "./deploy.sh"},
 		"tail …":                        {"tail", "-f", "log"},
@@ -123,7 +123,7 @@ func TestARestoredCommandTabSaysWhatItRan(t *testing.T) {
 }
 
 // What a shell runs by itself as it starts, from its own files, leaves what
-// ran before. The first thing Ash types there takes its place.
+// ran before. The first thing the user types there takes its place.
 func TestAShellsOwnStartIsntWhatRan(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)

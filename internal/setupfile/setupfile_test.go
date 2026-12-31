@@ -445,7 +445,7 @@ func TestSecretsAreLeftOut(t *testing.T) {
 
 func TestAnOldShippedRoleIsntCarried(t *testing.T) {
 	c := computer(t, "darwin")
-	c.has(t, "roles/scout.md", c.text("roles/scout.md")+"\nAsh's own rule.\n")
+	c.has(t, "roles/scout.md", c.text("roles/scout.md")+"\nThe user's own rule.\n")
 	data, _ := save(t, c)
 	f, _ := Parse(data)
 	if got := f.Folders["roles"]; len(got) != 1 || got[0].ID != "scout" {

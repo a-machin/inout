@@ -1,8 +1,8 @@
 # 0A Two panes
 
-This document outlines how the session panel shows two or more existing tabs at once, with one of them getting what Ash types. Adding a tab from the window, resizing, keeping splits after a restart and scrolling a pane without the keys are separate work and not in scope.
+This document outlines how the session panel shows two or more existing tabs at once, with one of them getting what the user types. Adding a tab from the window, resizing, keeping splits after a restart and scrolling a pane without the keys are separate work and not in scope.
 
-## What Ash sees
+## What the user sees
 
 ```
 + shop > builder ----- keys go to the program ++ shop > main agent ------------------+
@@ -33,13 +33,13 @@ Picked the tree: `layout.Panes`, a plain value with JSON tags. A leaf has a tab,
 | A new field for the pane with the keys beside `focused` | `focused` could go on meaning "on screen" | About 120 of its 143 uses mean the keys or the place in the project tree, and every one would have to change |
 | **`focused` stays the tab with the keys, and the panes come from the split holding it** | Those 120 stay as they are. The 23 others are drawing and sizes | What's drawn has to ask for the panes |
 
-Picked the second, having sorted every use. The model holds `splits`, and the split on screen is the one `focused` is in. So there's no second place saying what's on screen, and decision 3 (what going to a tab does) is one function, `splitWith(tab)`. If Ash wants "the tab takes over the pane" instead, that's the function to change.
+Picked the second, having sorted every use. The model holds `splits`, and the split on screen is the one `focused` is in. So there's no second place saying what's on screen, and decision 3 (what going to a tab does) is one function, `splitWith(tab)`. If the user wants "the tab takes over the pane" instead, that's the function to change.
 
 Moving to another pane is going to its tab, with everything that already does: copy mode ends, a strip gives the keys back, column 2 follows its project.
 
 **Pop-ups** such as an offer or the pins stay over the whole panel, not the pane, as a pane of 42 columns is too small for some.
 
-**The side view** covers the panel when Ash goes to it, as it does in a window with no room beside the session.
+**The side view** covers the panel when the user goes to it, as it does in a window with no room beside the session.
 
 **The strip** runs along the bottom of the whole split, not inside a pane, and shows the decisions of the pane with the keys, saying whose they are. Inside a pane its rows would come out of that session's height, so every move between panes would resize two programs. Its closed row stays for as long as the strip's program runs, whichever sessions have decisions: the plugin only says how many rows a session wants once that session has the keys, so waiting to be told would resize every pane on the first move to one. A split only shows when its panes fit above that closed box. Opened, it takes no more than leaves every pane its least. A click on a pane from inside the strip only moves the keys, as closing the strip moves the cells under the press.
 
@@ -66,7 +66,7 @@ A goto to a pane uses that pane's size, not the size of the one with the keys, s
 
 ## Typing
 
-Ash going to another pane, by key or click, holds nothing: they asked, and they can see both. When the pane with the keys closes by itself, or an agent's goto moves the keys to another pane, the next keys are held as they are today when the session on screen changes. Both already follow from `focused` changing.
+The user going to another pane, by key or click, holds nothing: they asked, and they can see both. When the pane with the keys closes by itself, or an agent's goto moves the keys to another pane, the next keys are held as they are today when the session on screen changes. Both already follow from `focused` changing.
 
 A program that got a mouse press keeps the drag and the release wherever the pointer goes, as today, so a drag never reports to a second pane. A wheel notch over a pane without the keys does nothing until 1H decides what it scrolls.
 

@@ -1,12 +1,12 @@
 # Improvements tab: design
 
-This document outlines the screen where Ash reviews what a weekly run wants to change in their instruction files. The calls in it are Claude's, recorded in the decisions pane (group "Weekly improvements build").
+This document outlines the screen where the user reviews what a weekly run wants to change in their instruction files. The calls in it are Claude's, recorded in the decisions pane (group "Weekly improvements build").
 
 ## Why
 
-A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory and settings. Ash asked for "a diff of everything the session is changing, viewable like a git diff, with a short summary of the key highlights on top", and a way to ask the session about it.
+A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory and settings. The user asked for "a diff of everything the session is changing, viewable like a git diff, with a short summary of the key highlights on top", and a way to ask the session about it.
 
-## What Ash sees
+## What the user sees
 
 `ctrl+b I` opens the global float on the Improvements tab. `ctrl+|` opens the float on whichever tab it was last on.
 
@@ -42,7 +42,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 | page up / page down, wheel | scroll without moving the cursor |
 | `a` / `r` | mark this change to accept or reject, and move to the next. The same key again takes the mark off |
 | `A` / `R` | the same for the rest of the file |
-| `E` | mark everything left to accept, except what can run something on this machine (below) and changes to lines where Ash rejected one before (`A` leaves those out too, and they say so under their header) |
+| `E` | mark everything left to accept, except what can run something on this machine (below) and changes to lines where the user rejected one before (`A` leaves those out too, and they say so under their header) |
 | enter | asks, then applies every mark in one go |
 | `s` | go to the session |
 | esc | cancels the question, else closes the float |
@@ -59,7 +59,7 @@ One call for the whole review:
 
 `inout improve apply <id> --hunks <path>:<n>,... --reject <path>:<n>,... --head <commit> --json`
 
-- `--head` is the commit Ash was looking at. If the session has committed since, nothing is written. The tab re-reads the diff, keeps the marks whose change is still there, and says to check again.
+- `--head` is the commit the user was looking at. If the session has committed since, nothing is written. The tab re-reads the diff, keeps the marks whose change is still there, and says to check again.
 - A change that couldn't be applied because the file has changed since goes back to having no verdict, with "couldn't apply: <reason>" in red on its header until the next apply.
 - Changes with a verdict say `accepted` or `rejected`. An accepted one can't be marked again.
 - A file with a `blocked` reason shows the reason, and its changes can't be marked or counted.
@@ -70,7 +70,7 @@ One call for the whole review:
 
 ### Going to the session and back
 
-`s` writes `focus.json` (the path, number and header of the change Ash is on), then asks InOut to go to the session, which closes the float. The session answers "why this one?" from `focus.json`. `ctrl+|` comes back to the tab with the cursor where it was. `focus.json` is also written whenever the tab goes out of sight, so it's right when Ash reaches the session another way.
+`s` writes `focus.json` (the path, number and header of the change the user is on), then asks InOut to go to the session, which closes the float. The session answers "why this one?" from `focus.json`. `ctrl+|` comes back to the tab with the cursor where it was. `focus.json` is also written whenever the tab goes out of sight, so it's right when the user reaches the session another way.
 
 When the session's tab is closed, a line under the title says so and `s` isn't in the hints.
 

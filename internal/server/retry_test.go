@@ -162,7 +162,7 @@ func TestAFailedResumeIsNotTriedWhenItCantHelp(t *testing.T) {
 	}
 }
 
-// One that Ash ended, or that asked to close, isn't tried again.
+// One that the user ended, or that asked to close, isn't tried again.
 func TestAClaudeEndedByHandIsNotTriedAgain(t *testing.T) {
 	dir := setup(t)
 	flakyClaude(t, dir)()

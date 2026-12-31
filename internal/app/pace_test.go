@@ -197,7 +197,7 @@ func TestTheLastStateIsAlwaysDrawn(t *testing.T) {
 	}
 }
 
-// What Ash does in InOut itself is drawn at once, however lately the last
+// What the user does in InOut itself is drawn at once, however lately the last
 // drawing was.
 func TestInputIsDrawnAtOnce(t *testing.T) {
 	for _, msg := range []tea.Msg{
@@ -363,8 +363,8 @@ func TestOtherNewsDoesntHoldUpTheEcho(t *testing.T) {
 	}
 }
 
-// The first screen of a tab Ash has just gone to is drawn as it comes, though
-// what he typed last went to another, and so is a program's at a new size.
+// The first screen of a tab the user has just gone to is drawn as it comes, though
+// what they typed last went to another, and so is a program's at a new size.
 func TestTheFirstScreenAfterASwitchOrAResizeIsDrawnAtOnce(t *testing.T) {
 	r := pacedWindowRun(t, 5*time.Millisecond)
 	was := r.open()

@@ -11,7 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/work"
 )
 
-// Ash left on 9 Dec at 18:00 and came back on 24 Dec at 9:00.
+// The user left on 9 Dec at 18:00 and came back on 24 Dec at 9:00.
 var (
 	left = time.Date(2026, 12, 9, 18, 0, 0, 0, time.Local)
 	back = time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local)
@@ -264,20 +264,20 @@ func TestNoLiveQuestionIsFolded(t *testing.T) {
 		decisions []Decision
 		repos     map[string]Repo
 	}{
-		"its session is open":                     {[]Session{session("s", "p")}, d1, nil},
-		"its session crashed":                     {[]Session{closed(func(s *Session) { s.OnPurpose = false })}, d1, nil},
-		"asked again after its session closed":    {[]Session{closed(nothing)}, []Decision{question("d1", "s", day(15))}, nil},
-		"its conversation is open in another tab": {[]Session{closed(nothing), func() Session { s := session("other", "p"); s.Conversation = "c-s"; return s }()}, d1, nil},
-		"asked after the merge":                   {[]Session{branch("login", nothing)}, []Decision{question("d1", "s", day(13))}, shop(merge)},
-		"commits since the merge":                 {[]Session{branch("login", nothing)}, d1, shop(Commit{ID: "a1", Merged: "l5", At: day(12), Subject: "Merge login"})},
-		"a branch with no commits of its own yet": {[]Session{branch("stacked", nothing)}, d1, shop(Commit{ID: "a1", Merged: "b9", At: day(12), Subject: "Merge basket"})},
-		"a session on main":                       {[]Session{branch("main", nothing)}, d1, shop(Commit{ID: "a1", Merged: "m9", At: day(12), Subject: "Merge main"})},
-		"merged, but the session waits on him":    {[]Session{branch("login", func(s *Session) { s.Waiting = true })}, d1, shop(merge)},
-		"merged, but the session is working":      {[]Session{branch("login", func(s *Session) { s.State = "working" })}, d1, shop(merge)},
-		"the folder is still there":               {[]Session{branch("unborn", nothing)}, d1, shop()},
-		"only the folder has gone":                {[]Session{branch("login", func(s *Session) { s.FolderGone = true })}, d1, shop()},
-		"git didn't answer":                       {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(11) })}, d1, nil},
-		"asked after its branch was deleted":      {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(9) })}, d1, shop()},
+		"its session is open":                       {[]Session{session("s", "p")}, d1, nil},
+		"its session crashed":                       {[]Session{closed(func(s *Session) { s.OnPurpose = false })}, d1, nil},
+		"asked again after its session closed":      {[]Session{closed(nothing)}, []Decision{question("d1", "s", day(15))}, nil},
+		"its conversation is open in another tab":   {[]Session{closed(nothing), func() Session { s := session("other", "p"); s.Conversation = "c-s"; return s }()}, d1, nil},
+		"asked after the merge":                     {[]Session{branch("login", nothing)}, []Decision{question("d1", "s", day(13))}, shop(merge)},
+		"commits since the merge":                   {[]Session{branch("login", nothing)}, d1, shop(Commit{ID: "a1", Merged: "l5", At: day(12), Subject: "Merge login"})},
+		"a branch with no commits of its own yet":   {[]Session{branch("stacked", nothing)}, d1, shop(Commit{ID: "a1", Merged: "b9", At: day(12), Subject: "Merge basket"})},
+		"a session on main":                         {[]Session{branch("main", nothing)}, d1, shop(Commit{ID: "a1", Merged: "m9", At: day(12), Subject: "Merge main"})},
+		"merged, but the session waits on the user": {[]Session{branch("login", func(s *Session) { s.Waiting = true })}, d1, shop(merge)},
+		"merged, but the session is working":        {[]Session{branch("login", func(s *Session) { s.State = "working" })}, d1, shop(merge)},
+		"the folder is still there":                 {[]Session{branch("unborn", nothing)}, d1, shop()},
+		"only the folder has gone":                  {[]Session{branch("login", func(s *Session) { s.FolderGone = true })}, d1, shop()},
+		"git didn't answer":                         {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(11) })}, d1, nil},
+		"asked after its branch was deleted":        {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(9) })}, d1, shop()},
 		"changed after its replacement": {[]Session{session("s", "p")}, func() []Decision {
 			l := later(func(d *Decision) { d.Supersedes = "d1" })
 			l[0].Updated = day(13)
@@ -398,7 +398,7 @@ func reply(id, to, key, tab, kind, text string) work.Post {
 	return work.Post{ID: id, At: day(12), From: work.From{Key: key, Tab: tab}, Kind: kind, Text: text, ReplyTo: to}
 }
 
-// A post that says it needs Ash is a question until it's answered: by him, by
+// A post that says it needs the user is a question until it's answered: by them, by
 // a main agent saying it's settled, or in the decisions pane.
 func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
 	const asks = "Which colour should the login button be?"
@@ -423,9 +423,9 @@ func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
 		why       string
 	}{
 		"nobody answered":                     {want: "post"},
-		"he replied":                          {later: []work.Post{reply("p2", "p1", "A", "", "note", "green")}},
-		"he replied to an answer":             {later: []work.Post{reply("p2", "p1", "1B", "x", "note", "either"), reply("p3", "p2", "A", "", "note", "green")}},
-		"he wrote something else":             {later: []work.Post{reply("p2", "", "A", "", "note", "green")}, want: "post"},
+		"the user replied":                    {later: []work.Post{reply("p2", "p1", "A", "", "note", "green")}},
+		"the user replied to an answer":       {later: []work.Post{reply("p2", "p1", "1B", "x", "note", "either"), reply("p3", "p2", "A", "", "note", "green")}},
+		"the user wrote something else":       {later: []work.Post{reply("p2", "", "A", "", "note", "green")}, want: "post"},
 		"a main agent says it's settled":      {later: []work.Post{reply("p2", "p1", "main", "m", "status", "Settled: green.")}},
 		"a main agent says it'll ask":         {later: []work.Post{reply("p2", "p1", "main", "m", "note", "I'll ask.")}, want: "post"},
 		"another session says it's settled":   {later: []work.Post{reply("p2", "p1", "1B", "x", "status", "Settled: green.")}, want: "post"},

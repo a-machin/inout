@@ -28,7 +28,7 @@ var (
 // mayTouch says whether the tab caller (the tab or float whose Claude is
 // asking) may do op to target, and why not when it may not. This is the
 // only place the rule lives. A main agent (see mainAgent) may do any of them
-// to any tab, in any project and at the top level (Ash, 23 December, in
+// to any tab, in any project and at the top level (the user, 23 December, in
 // place of the 3 December rule, d536, which held them to tabs they opened).
 // For every other session that rule stands:
 //

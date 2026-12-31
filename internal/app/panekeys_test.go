@@ -129,7 +129,7 @@ func TestAClickGivesAPaneTheKeysAndReachesItsProgram(t *testing.T) {
 			t.Fatalf("b was told %+v, want a press at 5,7", *m.Mouse)
 		}
 		if m.Type == protocol.TypeShow && !m.Input {
-			t.Fatalf("the move isn't Ash's own: %+v", m)
+			t.Fatalf("the move isn't the user's own: %+v", m)
 		}
 	}
 	h.update(release(rightPane.X+6, 8))
@@ -220,7 +220,7 @@ func TestAWheelOverAnotherPaneLeavesTheKeys(t *testing.T) {
 	}
 }
 
-// What Ash was typing in goes, and the rest of the line isn't the next pane's.
+// What the user was typing in goes, and the rest of the line isn't the next pane's.
 func TestTheNextKeysAreHeldWhenAPaneCloses(t *testing.T) {
 	h := splitWindow(t)
 	h.press("r", "m")
@@ -243,7 +243,7 @@ func TestTypingGoesOnWhenAnotherPaneCloses(t *testing.T) {
 	h.wantSent("typing as b goes", "key:a")
 }
 
-// An agent's goto to the other pane while Ash types: the rest isn't sent there.
+// An agent's goto to the other pane while the user types: the rest isn't sent there.
 func TestTheNextKeysAreHeldWhenAGotoMovesThem(t *testing.T) {
 	h := splitWindow(t)
 	h.press("r", "m")

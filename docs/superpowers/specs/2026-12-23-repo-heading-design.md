@@ -1,6 +1,6 @@
 # A repo's heading is its own project
 
-Column 1 listed a repo's own project (the one whose main agent is the repo's, `Home` in `protocol.ProjectInfo`) as one more project under the repo. Ash wants it to stand apart, as Top level does. The repo's heading already looks different and has the repo's colour, so the heading becomes that project.
+Column 1 listed a repo's own project (the one whose main agent is the repo's, `Home` in `protocol.ProjectInfo`) as one more project under the repo. The user wants it to stand apart, as Top level does. The repo's heading already looks different and has the repo's colour, so the heading becomes that project.
 
 ```
 before                        after

@@ -108,6 +108,11 @@ type words struct{ about, find string }
 // commandWords are the words for the commands of the plugins InOut comes with.
 // Another plugin's can only be said to be its own.
 var commandWords = map[string]words{
+	"decisions.overlay": {"Lists every decision that waits for you, from all your sessions, in the global float.", "questions answer all waiting"},
+	"decisions.session": {"Goes to the open session's decisions, in the strip under it, and back.", "questions answer this session strip"},
+	"decisions.pane":    {"Opens the open session's decisions in a panel over the terminal.", "questions answer panel"},
+	"decisions.every":   {"Opens the decisions panel with every session's decisions in it.", "questions answer panel all sessions"},
+	"decisions.blocked": {"Goes to a decision that a session can't carry on without.", "questions stuck waiting blocked"},
 	"improvements.show": {"Shows what the weekly suggestions would change in the files that tell Claude how to work, to accept or reject.", "suggested weekly review improvements"},
 	"links.show":        {"Lists the links in this session, to open or pin one.", "urls web"},
 	"notes.picker":      {"Lists every note in this project, to open one.", "notes picker find search"},

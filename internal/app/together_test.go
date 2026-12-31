@@ -63,7 +63,7 @@ func TestCatchUpChangesGoesToTheProject(t *testing.T) {
 }
 
 // Going to another project's Changes from Catch me up and back doesn't open
-// the session under it: its row is still there, nothing tells the server Ash
+// the session under it: its row is still there, nothing tells the server the user
 // saw it, and closing Catch me up is back where it was opened.
 func TestCatchUpChangesAndBackSeesNoSession(t *testing.T) {
 	tabs := catchupTabs()

@@ -1,10 +1,10 @@
 # One place for dev servers
 
-Each project has a list of the programs it needs running, such as its site. InOut starts each one once. A session that needs one asks for it and gets the one that's there, with its address and which folder and commit it runs from. Ash sees them in the sessions list, under SERVERS.
+Each project has a list of the programs it needs running, such as its site. InOut starts each one once. A session that needs one asks for it and gets the one that's there, with its address and which folder and commit it runs from. The user sees them in the sessions list, under SERVERS.
 
 The moment it's for: three sessions have each started their own copy of the site on three ports, the Mac is crawling, and nobody knows which one has the fix in it.
 
-Token use: one line as a session starts (and again after it's cleared, compacted or resumed), only in a project with a server Ash has agreed to, at most 60 tokens on high and none on low, where SERVERS says it's off. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "stops": a session on low can still run `inout dev`.
+Token use: one line as a session starts (and again after it's cleared, compacted or resumed), only in a project with a server the user has agreed to, at most 60 tokens on high and none on low, where SERVERS says it's off. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "stops": a session on low can still run `inout dev`.
 
 ## The limits, set before building
 
@@ -21,7 +21,7 @@ Token use: one line as a session starts (and again after it's cleared, compacted
 | What was done | What happened |
 |---|---|
 | Both asked for the site at once | One started. Both had its address, folder and commit, and the one in the other worktree was told its code isn't in it |
-| The other session restarted it from its own worktree | Ash's question named who was using it. A no left it running, a yes moved it |
+| The other session restarted it from its own worktree | The user's question named who was using it. A no left it running, a yes moved it |
 | InOut restarted | The same process carried on, and the next ask got it |
 | The site was ended from outside | It says the status it ended with and the last it wrote |
 | Something else had the port | Nothing was started, and it said which program, process and folder |
@@ -36,7 +36,7 @@ Token use: one line as a session starts (and again after it's cleared, compacted
 | `inout dev start web` | Gives the one that's running. If none is, starts it from the checkout the caller is in and waits until it answers, up to a minute |
 | `inout dev restart web` | Stops it and starts it from the checkout the caller is in |
 | `inout dev stop web` | Stops it |
-| `inout dev add web --port 5173 [--folder site] [--url http://...] -- npm run dev` | Puts it on the list, once Ash has said yes |
+| `inout dev add web --port 5173 [--folder site] [--url http://...] -- npm run dev` | Puts it on the list, once the user has said yes |
 | `inout dev remove web` | Takes it off the list, when it isn't running |
 
 `inout server` was taken: it runs InOut's own server.
@@ -60,9 +60,9 @@ That isn't your checkout, which is ~/recipe (main), so your changes aren't in it
 
 `folder` is inside the checkout, unless it's a full path. `url` is for a site that isn't at `http://localhost:<port>`.
 
-**What Ash agreed to** is kept apart, in `dev-servers.json` in the state folder: each entry exactly as it was when he said yes. InOut starts an entry only when it's the same now. One that was changed in the file is put to him, with the command and folder, at the next start. That's a guard against a mistake, as InOut's other questions are, and not a wall: an agent with a shell runs as Ash.
+**What the user agreed to** is kept apart, in `dev-servers.json` in the state folder: each entry exactly as it was when they said yes. InOut starts an entry only when it's the same now. One that was changed in the file is put to them, with the command and folder, at the next start. That's a guard against a mistake, as InOut's other questions are, and not a wall: an agent with a shell runs as the user.
 
-**The program** runs in an ordinary command tab at the end of the project, in a group called Servers, started by the user's shell so it finds what a shell of his would. The tab is how he reads its output and closes it. Its record says which server it is, so no session's own call counts as Ash's from there. It carries on while InOut restarts, as any tab does. If its program has gone when InOut comes back, it stays stopped rather than coming back as a shell.
+**The program** runs in an ordinary command tab at the end of the project, in a group called Servers, started by the user's shell so it finds what a shell of theirs would. The tab is how they read its output and close it. Its record says which server it is, so no session's own call counts as the user's from there. It carries on while InOut restarts, as any tab does. If its program has gone when InOut comes back, it stays stopped rather than coming back as a shell.
 
 **One at a time.** Looking for a running one and starting one are done under one lock for each server, so two sessions asking at once get the same one. While InOut is still bringing tabs back after a restart, a server's tab counts as there.
 
@@ -74,9 +74,9 @@ That isn't your checkout, which is ~/recipe (main), so your changes aren't in it
 
 **Who is using it** is every session that has asked for it since it started and is still open.
 
-**Who may stop or restart it**: any session in the project when no other is using it, and Ash always. Otherwise Ash is asked, and told who is using it.
+**Who may stop or restart it**: any session in the project when no other is using it, and the user always. Otherwise the user is asked, and told who is using it.
 
-## What Ash sees
+## What the user sees
 
 In the sessions list, over SESSIONS, only for a project with a list:
 
@@ -104,7 +104,7 @@ SERVERS 2
 
 ## Our calls
 
-They're in the plan, `C09-plan.md` in the project's folder, for Ash to change.
+They're in the plan, `C09-plan.md` in the project's folder, for the user to change.
 
 ## What a yes covers (added after the merge reader's findings)
 

@@ -14,12 +14,12 @@ import (
 // that is dozens of drawings a second, whether or not anyone could see the
 // difference. Paced is the window with its drawings spaced out:
 //
-//   - what Ash does (a key, a click, a paste, the wheel, a resize) is drawn at
+//   - what the user does (a key, a click, a paste, the wheel, a resize) is drawn at
 //     once, and so is the first answer to it, so typing never waits;
 //   - what goes to a program changes little until the program answers, so its
 //     drawing waits up to frame for the answer to be in it: one drawing for a
 //     letter, not two, and the letter isn't kept waiting by the first;
-//   - with the themes pop-up open what Ash does waits for the last drawing's
+//   - with the themes pop-up open what the user does waits for the last drawing's
 //     own time to pass, so holding an arrow draws the themes there's time for
 //     and never falls behind;
 //   - for inputFor after that, what may be more of the answer waits a frame, or
@@ -46,7 +46,7 @@ type Paced struct {
 	last         tea.View // the last drawing
 	began, ended time.Time
 
-	input time.Time // when Ash last did something
+	input time.Time // when the user last did something
 	owed  string    // the tab whose rows are the answer, "" once they are drawn
 
 	draw bool      // the next View draws
@@ -224,9 +224,9 @@ func (m *Model) tookInput(msg protocol.Message) {
 	m.inputTab = cmp.Or(msg.Tab, m.termID())
 }
 
-// mayAnswer reports whether msg may be the answer to what Ash just did:
+// mayAnswer reports whether msg may be the answer to what the user just did:
 // anything but rows of tabs that neither got it nor have the keys now. A tab
-// Ash has just gone to has been given nothing yet.
+// the user has just gone to has been given nothing yet.
 func (m *Model) mayAnswer(msg serverMsg) bool {
 	term, strip := m.termID(), m.stripIn()
 	return msg.has(func(msg protocol.Message) bool {

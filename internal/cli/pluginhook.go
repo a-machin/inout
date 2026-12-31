@@ -104,15 +104,30 @@ type hookRun struct {
 	hook plugin.ClaudeHook
 }
 
-// hooksFor is the hooks to run for ev: those of each turned-on plugin that
-// was granted claude.hooks, in install order. A plugin whose manifest can't
-// be read is left out.
+// hooksFor is the hooks to run for ev: those of each built-in that isn't turned
+// off, by id, then of each turned-on plugin that was granted claude.hooks, in
+// install order. A plugin whose manifest can't be read is left out.
 func hooksFor(ev claude.Event) []hookRun {
 	reg, err := plugin.LoadRegistry(paths.PluginsFile())
 	if err != nil {
 		return nil
 	}
 	var runs []hookRun
+	add := func(m *plugin.Manifest) {
+		for _, h := range m.ClaudeHooks {
+			if h.Event == ev.Name && (h.Matcher == "" || h.Matcher == ev.ToolName) {
+				runs = append(runs, hookRun{m, h})
+			}
+		}
+	}
+	for _, b := range plugin.Builtins() {
+		if in, listed := reg.Plugins[b.ID]; listed && !in.Enabled {
+			continue
+		}
+		if m, err := plugin.BuiltinManifest(b); err == nil {
+			add(m)
+		}
+	}
 	for _, id := range reg.IDs {
 		in := reg.Plugins[id]
 		if !in.Enabled || plugin.IsBuiltin(id) || !slices.Contains(in.Granted, "claude.hooks") {
@@ -122,11 +137,7 @@ func hooksFor(ev claude.Event) []hookRun {
 		if err != nil || m.ID != id || refused(m, in) {
 			continue
 		}
-		for _, h := range m.ClaudeHooks {
-			if h.Event == ev.Name && (h.Matcher == "" || h.Matcher == ev.ToolName) {
-				runs = append(runs, hookRun{m, h})
-			}
-		}
+		add(m)
 	}
 	return runs
 }

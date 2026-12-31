@@ -1,0 +1,151 @@
+schema = 1
+id = "decisions"
+name = "Decisions"
+version = "0.1.0"
+description = "Claude's questions and decisions for you to answer"
+api = 1
+
+activation = ["startup"]
+permissions = [
+  "tabs.read",
+  "tabs.write",
+  "tabs.decorate",
+  "claude.events",
+  "claude.tools",
+  "claude.deliver",
+  "claude.hooks",
+  "ui.notify",
+]
+instructions = "instructions.md"
+
+# One tab in the global float, whose frame, title and bottom bar InOut draws:
+# what waits, the big picture and the dashboard. It belongs to no session.
+[[spaces]]
+id = "decisions.overlay"
+title = "Decisions"
+icon = "◆"
+kind = "tab"
+scope = "global"
+command = ["tab"]
+
+[[commands]]
+id = "decisions.overlay"
+title = "Decisions: all decisions"
+space = "decisions.overlay"
+
+# The strip of the session on screen, with the keys. A command of a panel
+# docked below is sent to serve.
+[[commands]]
+id = "decisions.session"
+title = "Decisions: this session"
+panel = "decisions.strip"
+
+[[keys]]
+key = "ctrl+shift+d"
+command = "decisions.session"
+group = "Global"
+
+[[keys]]
+key = "prefix D"
+command = "decisions.overlay"
+group = "Global"
+
+[[commands]]
+id = "decisions.pane"
+title = "Decisions: show pane"
+panel = "decisions"
+
+# The command palette runs it, and p in the decisions tab sends serve's every
+# action, which does the same. serve shows the panel and switches the window's
+# pane to every session.
+[[commands]]
+id = "decisions.every"
+title = "Decisions: every session"
+
+[[commands]]
+id = "decisions.blocked"
+title = "Decisions: open blocked question"
+
+[[panels]]
+id = "decisions"
+title = "Decisions"
+command = ["pane"]
+perWindow = true
+
+[[panels]]
+id = "decisions.strip"
+title = "Decisions strip"
+command = ["pane", "strip"]
+dock = "below"
+perWindow = true
+
+[[decorations]]
+slot = "tab.badge"
+
+[[decorations]]
+slot = "strip"
+
+[[decorations]]
+slot = "topbar"
+
+[[claudeHooks]]
+event = "PreToolUse"
+matcher = "AskUserQuestion"
+command = ["hook"]
+timeout = 5
+
+[[claudeHooks]]
+event = "Stop"
+command = ["hook"]
+timeout = 5
+
+[[claudeHooks]]
+event = "SessionStart"
+command = ["hook"]
+timeout = 5
+
+[[mcpTools]]
+name = "decisions_add"
+inputSchema = "schemas/decisions_add.json"
+description = '''
+Puts one question, decision, assumption, go-ahead or review finding to the person in the decisions pane, instead of in chat or with AskUserQuestion. Use it whenever you would ask "should I" or "which do you prefer", and for every problem a review finds, each a finding with a recommendation. Not for what you can read in the code, status updates, or cheap choices that are plainly yours.
+
+Write it for someone who has not read the conversation. One call per decision, from the main session only: a subagent reports back to it. Call decisions_list first, and never ask again what is open or answered. Then say how many you added in one line in chat, don't list them there, and carry on with what doesn't depend on the answer. You are told when there is one, and read it with decisions_get: never assume it. If the call is refused, fix what it names and call again.'''
+
+[[mcpTools]]
+name = "decisions_list"
+inputSchema = "schemas/decisions_list.json"
+description = "Lists this session's decisions that are open, answered but not sent, or parked. It starts with the session's step. Call it at the start of a conversation, after /clear or compaction, and before adding a decision. Sent ones, and those taken as your call, are left out."
+
+[[mcpTools]]
+name = "decisions_update"
+inputSchema = "schemas/decisions_update.json"
+description = '''
+Changes a decision of yours that is in the pane: adds options, moves the recommendation, or withdraws one that events have settled. The earlier version is kept.
+
+A message that starts "On decision <n> · <title>:" is the person asking about d<n>, not the answer: reply in chat, and call this only if your reply changes the decision. Never withdraw one to get round an answer you are waiting for. Not for a subagent.'''
+
+[[mcpTools]]
+name = "decisions_answer"
+inputSchema = "schemas/decisions_answer.json"
+description = 'Records an answer the person gave in chat instead of the pane. Use it only when their own message answers a decision in the pane: "happy with your recommendations" answers every open one you gave a recommendation, with that option, one call each. Never answer without their words. It counts as sent.'
+
+[[mcpTools]]
+name = "decisions_get"
+inputSchema = "schemas/decisions_get.json"
+description = "Reads one decision in full, from any session: its answer, if it has one, then the rest as JSON. When you are told a decision was answered, read it with this and act on it, with any condition they put on it."
+
+[[mcpTools]]
+name = "decisions_calls"
+inputSchema = "schemas/decisions_calls.json"
+description = "Lists what was decided as Claude's own call, in every repository, newest first: the option, reason, impact, step and tab, and whether the person agreed, overruled it or hasn't looked. For summing up what was decided without them."
+
+[[mcpTools]]
+name = "decisions_session"
+inputSchema = "schemas/decisions_session.json"
+description = "Keeps this session's record, which the person reads beside every decision you add; an add is refused without one. Call it at the start of real work, when the plan or focus changes, and when a plan step finishes. Only the fields you give are replaced. Links are matched by url, and none is removed."
+
+[[mcpTools]]
+name = "decisions_outcome"
+inputSchema = "schemas/decisions_outcome.json"
+description = "Records what came of a decision once you've acted on its answer, or on your own call: each call adds to the record. It closes your own call once a check has passed its impact. Don't act on one that is the person's to answer, hard-to-undo or leaves-machine before they answer."

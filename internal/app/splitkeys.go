@@ -116,7 +116,7 @@ func (m *Model) toPanes() bool {
 }
 
 // panesToChange is the split on screen, for a key that changes where its panes
-// go. It's false when Ash couldn't see that, and the bottom bar says why.
+// go. It's false when the user couldn't see that, and the bottom bar says why.
 func (m *Model) panesToChange() (layout.Panes, bool) {
 	if !m.toPanes() {
 		return layout.Panes{}, false
@@ -183,7 +183,7 @@ func even(p layout.Panes) layout.Panes {
 	return p
 }
 
-// splitLast puts the tab Ash was last in, that isn't a pane here already, beside
+// splitLast puts the tab the user was last in, that isn't a pane here already, beside
 // this one: a session, a main agent, or the notes, a forum or a board, which
 // recentTabs leaves out. The window's own visits go when it closes, and the
 // saved sessions are next.
@@ -283,7 +283,7 @@ func (m *Model) putBeside(id string, at *besidePane) {
 	}
 }
 
-// followVisited notes the tab with the keys as the last one Ash was in, for
+// followVisited notes the tab with the keys as the last one the user was in, for
 // lastPane. It runs after every message, so it does nothing until that changes.
 func (m *Model) followVisited() {
 	if m.focused == "" || len(m.visited) > 0 && m.visited[0] == m.focused || m.shell.focus != BlockTerminal || m.nothingOpen() {
@@ -292,7 +292,7 @@ func (m *Model) followVisited() {
 	m.visited = slices.DeleteFunc(recentFirst(m.focused, m.visited), func(id string) bool { return !m.isTab(id) })
 }
 
-// lastPane goes to the pane of this split Ash was in before this one, or to the
+// lastPane goes to the pane of this split the user was in before this one, or to the
 // next one when they've been in no other.
 func (m *Model) lastPane() {
 	if !m.toPanes() {

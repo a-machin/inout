@@ -113,7 +113,7 @@ func (g *gates) letAllOut(j *joined, want standing) {
 	eventually(j.t, 5*time.Second, fmt.Sprintf("the server to be at %+v", want), func() bool { return j.server() == want })
 }
 
-// Ash picks the empty project pc, goes straight back to a2 and opens the global
+// The user picks the empty project pc, goes straight back to a2 and opens the global
 // float, all before the window hears the server's answer to the pick. Every message is let
 // through by hand, so the order is always the same.
 func TestGoingBackFromAnEmptyProjectAsAFloatOpens(t *testing.T) {

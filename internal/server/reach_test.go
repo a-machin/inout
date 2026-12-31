@@ -90,7 +90,7 @@ func TestWhoReachesWhichTab(t *testing.T) {
 	}
 }
 
-// reachServer is a forumServer with a main agent in ab-616 and an ordinary
+// reachServer is a forumServer with a main agent in ab-642 and an ordinary
 // session, both with Claude sessions.
 func reachServer(t *testing.T) (srv *Server, ts *Tabs, dir, main, other string) {
 	t.Helper()
@@ -266,7 +266,7 @@ func TestTextAfterAKeySeesIt(t *testing.T) {
 
 func TestShellWaits(t *testing.T) {
 	for line, want := range map[string]bool{
-		"ash@mac app % ": false, "$ ": false, "~/app ❯ ": false, "bash-5.2$ ": false, "ash@mac ~> ": false,
+		"sam@mac app % ": false, "$ ": false, "~/app ❯ ": false, "bash-5.2$ ": false, "sam@mac ~> ": false,
 		"> ": true, "dquote> ": true, "cmdsubst quote> ": true,
 		"zsh: sure you want to delete all 3 files in /tmp/x [yn]? ": true, "Overwrite? ": true, "Carry on [y/N]: ": true,
 	} {
@@ -359,7 +359,7 @@ func TestAMainAgentClosesAnyTab(t *testing.T) {
 	}
 	working, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
 	inElsewhere(ts, working)
-	_, fail := closeTab(other, working, "Ash said so")
+	_, fail := closeTab(other, working, "the user said so")
 	wantFail(t, "an ordinary session", fail, "wasn't opened by this session")
 	_, fail = closeTab(main, working, "")
 	wantFail(t, "a working one", fail, "")
