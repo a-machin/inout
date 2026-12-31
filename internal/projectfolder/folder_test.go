@@ -725,3 +725,16 @@ func TestManyPasswordsAreNotSlow(t *testing.T) {
 		t.Errorf("%d in %v", len(c.left), took)
 	}
 }
+
+// The list of saved commands isn't written out, and is named, not just counted.
+func TestSavedCommandsAreSaidToBeLeftOut(t *testing.T) {
+	s := recipe(t, "")
+	put(t, filepath.Join(s.State, "projects", "recipe-app", "commands.json"), `[{"id":"c1","name":"Tests","text":"make test"}]`)
+	g, err := s.Gather("Recipe app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(g.About.LeftOut); !strings.Contains(string(b), "its saved commands") {
+		t.Errorf("left out: %s", b)
+	}
+}

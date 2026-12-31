@@ -504,6 +504,10 @@ func (s Source) files(c *checker, dir string) ([]File, error) {
 		if s.inOuts(dir, rel, d) {
 			return nil
 		}
+		if rel == "commands.json" {
+			c.skip("its saved commands", "they're only kept in InOut")
+			return nil
+		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			c.skip(c.text("a file's name", rel), "it's a link to somewhere else")
 			return nil
