@@ -43,8 +43,8 @@ const (
 	// have gone off the top.
 	lookedFor = 40
 
-	enterMayBeHeld = "Enter did nothing, as it may be the one you were holding down. Read the command, wait two seconds, then press enter"
-	notYetRead     = "That key did nothing, as this command has only just been typed for you. Read it first, then press enter"
+	enterMayBeHeld = "Read it, wait two seconds, then press enter: that one may have been held down"
+	notYetRead     = "Read the command first, then press enter: it has only just been typed for you"
 	commandToCome  = "That key was left out, as a command is about to be typed there for you to read"
 )
 

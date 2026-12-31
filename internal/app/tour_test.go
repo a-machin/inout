@@ -64,6 +64,24 @@ func TestTourStops(t *testing.T) {
 	tourHas(t, h, "back", "half-typed answer was lost")
 }
 
+// Esc goes back a step at a time: from the code to its stop, then out.
+func TestEscInATourGoesBackToTheStop(t *testing.T) {
+	h := openTour(t)
+	h.press("n", "p", "enter")
+	if f := h.m.shell.float.(*tourFloat); !f.code {
+		t.Fatal("enter didn't give the code the pop-up")
+	}
+	h.press("esc")
+	if h.m.shell.float == nil {
+		t.Fatal("esc closed the tour")
+	}
+	tourHas(t, h, "after esc", "1 of 3", "half-typed answer was lost")
+	h.press("esc")
+	if h.m.shell.float != nil {
+		t.Error("a second esc didn't close it")
+	}
+}
+
 func TestTourReplyIsLeftUnsent(t *testing.T) {
 	h := openTour(t)
 	h.srv.take()

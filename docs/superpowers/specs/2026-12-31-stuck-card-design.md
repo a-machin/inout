@@ -49,9 +49,9 @@ The prefix then `j` gives the card the keys, as `Z` does for a pane's edge: `g` 
 It's a second one of the overlays the corner message is, so it's over every view and gets no keys. It starts under the top bar at the left. If that covers the line you're typing on, it goes to the bottom left, just above the bar, until that line is clear of it. In a window too small for either it isn't drawn.
 
 - It isn't drawn while a question box of InOut's is up, the prefix menu shows, or the notifications list is open, which has the same thing.
-- It isn't over the palette's box or a session's loose ends, which are read as you pick from them. It goes to the corner that's clear, or isn't drawn unless it has the keys.
+- It isn't over the palette's box, a session's loose ends, a tour or the two sliders, which are read as you use them. It goes to the corner that's clear, or isn't drawn unless it has the keys.
 - It isn't over Catch me up or the overview for a session they list as needing the user. They start with those, right where the card goes, and their rows have its decision and its flag, as far as they fit. A row can be on the next page, so the corner message isn't left out there. With another float over the page the card is back. A session they don't list as waiting still has its card there.
-- A corner message with the same flag or decision isn't shown as well. Nor is one for a question at the end of the reply that flagged, taken to be one asked within a minute of the flag. A later question, a permission question and "finished" are. Where the two would overlap, as at 80 columns, the message goes under the card.
+- A corner message with the same flag or decision isn't shown as well. Nor is one for a question at the end of the reply that flagged, taken to be one asked within a minute of the flag. A later question and a permission question are. "Finished" isn't beside the session's own card or box when it stopped within a minute of getting stuck, as it stopped because it can't go on. It is when it finishes something later, or is only one of the card's "+2 more". Where the two would overlap, as at 80 columns, the message goes under the card.
 - Several at once: the oldest, with "+2 more".
 - In focus mode a card from another project waits until you leave it. "Needs you elsewhere" counts it already.
 

@@ -140,6 +140,25 @@ func (m *Model) startToast(t *toast) {
 	m.ShowOverlay(toastOverlay{})
 }
 
+// sayToast is startToast for one a card may say already, which isn't drawn then.
+// It reports whether it started: it mustn't take the place of another session's,
+// and "finished" would come up late, as the card makes way for a menu.
+func (m *Model) sayToast(t *toast) bool {
+	if m.toastRepeats(t) {
+		if m.toast != nil && m.toast.tab != t.tab {
+			return false
+		}
+		if t.kind == toastDone {
+			if m.toast != nil && m.toast.kind != toastPlugin {
+				m.clearToast() // what it said of the session is over
+			}
+			return false
+		}
+	}
+	m.startToast(t)
+	return true
+}
+
 // clearToast takes the toast down.
 func (m *Model) clearToast() {
 	m.toast = nil
@@ -197,7 +216,9 @@ func (m *Model) noteArrived(msg protocol.Message) tea.Cmd {
 	if msg.Tab == m.focused && m.nothingOpen() {
 		kind = toastFlagged
 	}
-	m.startToast(&toast{tab: msg.Tab, kind: kind, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)})
+	if !m.sayToast(&toast{tab: msg.Tab, kind: kind, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)}) {
+		return nil
+	}
 	return toastTick(m.toast.seq, noteFor)
 }
 
@@ -258,8 +279,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if kind == toastStopped {
 			line = cmp.Or(claude.OneLine(t.Stopped), "error")
 		}
-		m.startToast(&toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)})
-		m.toastNew = true
+		if m.sayToast(&toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)}) {
+			m.toastNew = true
+		}
 	}
 	m.togetherMore()
 }
@@ -277,8 +299,9 @@ func (m *Model) pluginToast(msg protocol.Message) {
 	if t, ok := m.toastTab(msg.Tab); text == "" || ok && !m.tabInFocus(&t) {
 		return
 	}
-	m.startToast(&toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)})
-	m.toastNew = true
+	if m.sayToast(&toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)}) {
+		m.toastNew = true
+	}
 }
 
 // toastGone is the timer of toast seq going off: once its time is up it

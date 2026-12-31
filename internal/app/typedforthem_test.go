@@ -70,7 +70,7 @@ func TestAHeldEnterNeverRunsACommand(t *testing.T) {
 			t.Fatalf("repeat %d went to the shell", i)
 		}
 	}
-	if !strings.Contains(h.m.notice, "holding down") {
+	if !strings.Contains(h.m.notice, "held down") {
 		t.Errorf("it says %q", h.m.notice)
 	}
 	*clock = clock.Add(repeatWithin)
@@ -524,7 +524,7 @@ func TestAHeldEnterInAnotherWindowDoesntRunACommand(t *testing.T) {
 			t.Fatalf("repeat %d went to the shell", i)
 		}
 	}
-	if !strings.Contains(h.m.notice, "holding down") {
+	if !strings.Contains(h.m.notice, "held down") {
 		t.Errorf("it says %q", h.m.notice)
 	}
 	waited(h, clock, repeatWithin, true)

@@ -25,7 +25,7 @@ A click on it, `d` when the block has the keys, "How much this session decides" 
     │   ○ ─────────── ● ────────────── ○                                         │
     │   Notification  Card that stays  Popup box                                 │
     │   A card stays at the top left until you answer or dismiss it.             │
-    │   u use the project's                                                      │
+    │   u use the project's for what it decides                                  │
     ╰────────────────────────────────────────────────────────────────────────────╯
 
 `←` `→` move a slider and change it at once, `↑` `↓` go between them, `tab` goes between this session and its project, `u` puts it back on what it follows, `esc` closes. The mouse picks a stop. The screen keeps its size as a slider moves.
@@ -45,7 +45,7 @@ With no plugin, one that's off, or one that never sends `decides/steps`, the fir
 
 ## The popup box
 
-`box` is a third value of `whenStuck`. It's a box like InOut's own questions, with `g` to go to the session and `x` to leave it for later, which dismisses it as the card's `x` does. It opens once the user has typed nothing for 5 seconds, and takes no key until they've left the keys alone for a second, as InOut's own questions do (the brief said half a second; these are the waits every box here has). Until it's up, the card shows in its place.
+`box` is a third value of `whenStuck`. It's a box like InOut's own questions, with `g` to go to the session and `x` to leave it for later, which dismisses it as the card's `x` does. It opens once the user has typed nothing for 5 seconds (and see "Our calls" for what else it waits for), and takes no key until they've left the keys alone for a second, as InOut's own questions do (the brief said half a second; these are the waits every box here has). Until it's up, the card shows in its place.
 
 ## What an agent can do
 
@@ -62,7 +62,7 @@ These steps guard against mistakes and overreach, not against a program that set
 - A change applies at once, with no save key, as the rest of Settings does.
 - The row is one row, cut from the right in a narrow column, and goes before the notes do when there's no room. What a session asks still comes first.
 - The harness and main agents have the row too. A shell and an agent with no hooks don't.
-- The box waits while the sliders are open, as the `esc` that closes them would dismiss it.
+- The box waits while anything `esc` closes is open (the sliders, a tour, Catch me up, Settings, the notes, a plugin's tab), as that `esc` would dismiss it. It also waits while the user is on another stuck session, as it would take the answer they went there to type. It's a card meanwhile.
 - Focus mode, a dismissed card and the five minutes after the user's own prompt work the same for the box.
 
 ## Token use
