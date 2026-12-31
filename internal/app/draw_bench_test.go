@@ -17,7 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
-// busyWindow is a window as full as Ash's gets: 80 sessions over 10
+// busyWindow is a window as full as the user's gets: 80 sessions over 10
 // projects, with notes notifications from today.
 func busyWindow(tb testing.TB, notes int) *Model {
 	tb.Helper()

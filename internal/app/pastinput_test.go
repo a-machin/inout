@@ -47,7 +47,7 @@ var pastPlugins = protocol.PluginsInfo{
 	Keys:     []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "tally.float", When: []string{"float"}}},
 }
 
-// rewindDirect is a key without the prefix that Ash has given rewinding.
+// rewindDirect is a key without the prefix that the user has given rewinding.
 const rewindDirect = "ctrl+shift+u"
 
 // pastTable is a session eleven screens on whose program wants all there is of
@@ -126,7 +126,7 @@ func (p *pastTable) input(msgs ...tea.Msg) {
 	}
 }
 
-// settled is all that can still send what was held: Ash pausing, the server
+// settled is all that can still send what was held: the user pausing, the server
 // back, its tabs and screens.
 func (p *pastTable) settled() {
 	for range 2 {
@@ -310,8 +310,8 @@ func TestTheMouseElsewhereIsNoPauseAfterRewinding(t *testing.T) {
 	}
 }
 
-// A click on a past screen starts a selection, with Ash's keys in the strip
-// under the session too, and one that ends rewinding all the same isn't Ash
+// A click on a past screen starts a selection, with the user's keys in the strip
+// under the session too, and one that ends rewinding all the same isn't the user
 // leaving it.
 func TestAClickOnAPastScreenIsNoWayOut(t *testing.T) {
 	click := func(p *pastTable) {
@@ -464,7 +464,7 @@ func TestNoKeptKeyForAPastScreenReachesAProgram(t *testing.T) {
 	}
 }
 
-// What Ash leaves with, held down or running on. Anything else after it is
+// What the user leaves with, held down or running on. Anything else after it is
 // theirs for the program.
 func TestWhatLeavesAPastScreenDoesNotRunOn(t *testing.T) {
 	for _, reading := range []bool{false, true} {
@@ -506,7 +506,7 @@ func TestWhatLeavesAPastScreenDoesNotRunOn(t *testing.T) {
 	}
 }
 
-// Copying takes Ash out of the past screen, and what they press next may still
+// Copying takes the user out of the past screen, and what they press next may still
 // be for it: the bar had said that enter copies, or the selection was wrong.
 func TestNothingFollowsACopyFromAPastScreenToAProgram(t *testing.T) {
 	drag := func(p *pastTable) {
@@ -548,7 +548,7 @@ func TestNothingFollowsACopyFromAPastScreenToAProgram(t *testing.T) {
 	}
 }
 
-// What a plugin opens on being sent some of a past screen is for Ash to type in
+// What a plugin opens on being sent some of a past screen is for the user to type in
 // at once, and the program behind it still gets nothing.
 func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
 	p := startPastTable(t)
@@ -575,7 +575,7 @@ func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
 	}
 }
 
-// Other ways out, and what's pressed when Ash takes it that the past screen is
+// Other ways out, and what's pressed when the user takes it that the past screen is
 // still up.
 func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
 	press := func(p *pastTable, ks ...string) {
@@ -986,7 +986,7 @@ func TestTheLeavingKeyPressedAgainReachesNoProgram(t *testing.T) {
 	}
 }
 
-// Letters typed at a past screen, as when Ash thinks they're at the prompt, may
+// Letters typed at a past screen, as when the user thinks they're at the prompt, may
 // step or select, and never leave it for the program to have the rest.
 func TestTypingAtAPastScreenReachesNoProgram(t *testing.T) {
 	for _, reading := range []bool{false, true} {

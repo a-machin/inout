@@ -428,7 +428,7 @@ func TestRepoHomeFromAWindow(t *testing.T) {
 	if on := c.srvFocus(srv); on != was {
 		t.Fatalf("the window went from %s to %s", was, on)
 	}
-	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r3", Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r3", Project: "ab-642"})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r3" || !strings.Contains(e.Text, "isn't in a repo") {
 		t.Fatalf("error %+v", e)
 	}

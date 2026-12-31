@@ -163,7 +163,7 @@ func (m *Model) askedWhere(msg protocol.Message) {
 }
 
 // syncWhere shows that question, which is waiting, if its tab is still in the window. It takes no
-// key until Ash has stopped typing, as a command's does: he may have gone there
+// key until the user has stopped typing, as a command's does: they may have gone there
 // to type.
 func (m *Model) syncWhere() {
 	msg := m.whereAsked

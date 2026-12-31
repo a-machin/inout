@@ -162,21 +162,21 @@ func TestPlannedProjectOpensItsForum(t *testing.T) {
 // it when it is closed; at the top level it is refused.
 func TestWindowGoesToTheForum(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	if err := os.MkdirAll(paths.ProjectDir("ab-616"), 0o700); err != nil {
+	if err := os.MkdirAll(paths.ProjectDir("ab-642"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
-	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-616"})
-	forum := c.movedTo("", "ab-616")
-	if r := ts.Get(forum).Record; r.Kind != "forum" || r.ProjectID != "ab-616" {
+	c.inProjectNow("ab-642")
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-642"})
+	forum := c.movedTo("", "ab-642")
+	if r := ts.Get(forum).Record; r.Kind != "forum" || r.ProjectID != "ab-642" {
 		t.Fatalf("moved to %+v", r)
 	}
 	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 2})
 	c.focusedOn(ids["main"])
-	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-642"})
 	c.focusedOn(forum)
-	if got := forumTabs(ts, "ab-616"); !slices.Equal(got, []string{forum}) {
+	if got := forumTabs(ts, "ab-642"); !slices.Equal(got, []string{forum}) {
 		t.Fatalf("forum tabs %v", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypeForum, ID: "f1"})
@@ -189,8 +189,8 @@ func TestWindowGoesToTheForum(t *testing.T) {
 // build's forum program, even with reopenTabs off.
 func TestForumTabRestoredAsForum(t *testing.T) {
 	dir := setup(t)
-	rec := store.TabRecord{ID: "goneforum", Kind: "forum", Cwd: dir, Argv: []string{"/old/inout", "forum", "ab-616"},
-		ProjectID: "ab-616", Name: "Forum", Renamed: true}
+	rec := store.TabRecord{ID: "goneforum", Kind: "forum", Cwd: dir, Argv: []string{"/old/inout", "forum", "ab-642"},
+		ProjectID: "ab-642", Name: "Forum", Renamed: true}
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
 	ts.claudeHome = t.TempDir()
 	t.Cleanup(ts.CloseAll)
@@ -199,7 +199,7 @@ func TestForumTabRestoredAsForum(t *testing.T) {
 	if back == nil {
 		t.Fatalf("the forum tab wasn't brought back; tab history %+v", ts.ClosedTabs())
 	}
-	if r := back.Record; r.Kind != "forum" || !slices.Equal(r.Argv, forumArgv("ab-616")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
+	if r := back.Record; r.Kind != "forum" || !slices.Equal(r.Argv, forumArgv("ab-642")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
 		t.Fatalf("brought back as %+v", r)
 	}
 }

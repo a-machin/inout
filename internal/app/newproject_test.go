@@ -8,7 +8,7 @@ import (
 )
 
 // W1: "New project" works from the palette as n does in column 1, and esc
-// goes back to where Ash was. It has no direct key of its own.
+// goes back to where the user was. It has no direct key of its own.
 func TestPaletteOffersNewProject(t *testing.T) {
 	h := colWindow(t, []protocol.TabInfo{{ID: "a", Name: "Build", Kind: "claude", ProjectID: "p"}},
 		[]protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}, "p")
@@ -40,7 +40,7 @@ func TestPaletteOffersNewProject(t *testing.T) {
 	t.Fatalf("no New project among %d rows", len(res))
 }
 
-// Zoomed there is no column 1 to name it in, so Ash is told.
+// Zoomed there is no column 1 to name it in, so the user is told.
 func TestNewProjectZoomed(t *testing.T) {
 	h := colWindow(t, []protocol.TabInfo{{ID: "a", Name: "Build", Kind: "claude", ProjectID: "p"}},
 		[]protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}, "p")

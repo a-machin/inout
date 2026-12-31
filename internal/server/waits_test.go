@@ -404,7 +404,7 @@ func TestAWaitGoesWithItsSession(t *testing.T) {
 	}
 }
 
-func TestAshEndsAWait(t *testing.T) {
+func TestTheUserEndsAWait(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	a, out := sessionTab(t, ts, dir, "1A1", claude.Done)
 	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)

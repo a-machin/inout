@@ -11,7 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/work"
 )
 
-// Ash left on 9 Dec at 18:00 and came back on 24 Dec at 9:00.
+// The user left on 9 Dec at 18:00 and came back on 24 Dec at 9:00.
 var (
 	left = time.Date(2026, 12, 9, 18, 0, 0, 0, time.Local)
 	back = time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local)
@@ -398,7 +398,7 @@ func reply(id, to, key, tab, kind, text string) work.Post {
 	return work.Post{ID: id, At: day(12), From: work.From{Key: key, Tab: tab}, Kind: kind, Text: text, ReplyTo: to}
 }
 
-// A post that says it needs Ash is a question until it's answered: by him, by
+// A post that says it needs the user is a question until it's answered: by them, by
 // a main agent saying it's settled, or in the decisions pane.
 func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
 	const asks = "Which colour should the login button be?"

@@ -1,6 +1,6 @@
 package app
 
-// This file is how Ash adds a tab to the split they're in and takes one out:
+// This file is how the user adds a tab to the split they're in and takes one out:
 // the two steps, which a key and a drop share, and prefix s, which picks the
 // tab in the palette and then asks which side it goes on.
 
@@ -141,7 +141,7 @@ func (m *Model) splitRows(q string) []palItem {
 	var out []palItem
 	if i := m.splitWith(at); i >= 0 {
 		split = m.splits[i]
-		// The session Ash is in comes last, so enter alone never takes it out.
+		// The session the user is in comes last, so enter alone never takes it out.
 		others := slices.DeleteFunc(split.Tabs(), func(id string) bool { return id == at })
 		for _, id := range append(others, at) {
 			t, _ := m.tabInfo(id)
@@ -244,7 +244,7 @@ func (m *Model) paneScore(q string, t protocol.TabInfo) int {
 }
 
 // splitPicked is a row of the list for a split of at picked: it's taken out,
-// or Ash is asked which side it goes on.
+// or the user is asked which side it goes on.
 func (m *Model) splitPicked(at string, it palItem) {
 	switch {
 	case it.kind == palTakeOut:
@@ -287,7 +287,7 @@ var sideKeys = []struct {
 	{layout.SideRight, "l", "right", "right"},
 }
 
-// splitSideKey is a key while Ash chooses the side the picked tab goes on.
+// splitSideKey is a key while the user chooses the side the picked tab goes on.
 // They all stop here, so a stray one never reaches a program.
 func (m *Model) splitSideKey(k string) {
 	pick := *m.splitting
@@ -342,7 +342,7 @@ func (m *Model) splitSideHints() []Hint {
 	return append(out, Hint{Key: "esc", Label: "cancel", Press: "esc"})
 }
 
-// splitSideAsks is the bottom bar's text while Ash chooses the side: the tab's
+// splitSideAsks is the bottom bar's text while the user chooses the side: the tab's
 // name, cut short before a side would be.
 func (m *Model) splitSideAsks(mode, plain lipgloss.Style) string {
 	if _, ok := m.paneTabNow(m.splitting.paneTab); !ok {

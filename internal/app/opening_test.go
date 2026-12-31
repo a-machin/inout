@@ -52,7 +52,7 @@ func (o *opened) lists(tabs []protocol.TabInfo) {
 	o.Update(serverMsg{gen: o.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects}})
 }
 
-// waitingOn is quietTabs with tab id asking Ash something, so that the window
+// waitingOn is quietTabs with tab id asking the user something, so that the window
 // opens on it.
 func waitingOn(id string) []protocol.TabInfo {
 	tabs := quietTabs()

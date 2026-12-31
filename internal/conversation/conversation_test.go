@@ -8,10 +8,10 @@ import (
 
 func TestFromInOut(t *testing.T) {
 	for text, want := range map[string]bool{
-		"You are `0A1 Shared reader`. Read the brief":       true,
-		"New forum post for you from main, status: x":       true,
-		"The user sent you card b3 from the project board.": true,
-		"Read memory.md in this folder, then wait for Ash.": true,
+		"You are `0A1 Shared reader`. Read the brief":            true,
+		"New forum post for you from main, status: x":            true,
+		"The user sent you card b3 from the project board.":      true,
+		"Read memory.md in this folder, then wait for the user.": true,
 		"You are `` odd":              false,
 		"You are `half":               false,
 		"You are `on\ntwo lines` odd": false,

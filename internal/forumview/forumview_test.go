@@ -202,8 +202,8 @@ func golden(t *testing.T, m *Model, name string) {
 }
 
 var samplePosts = []work.Post{
-	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "AB-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
-	{ID: "p2", At: at(10, 40), From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
+	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "AB-642"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
+	{ID: "p2", At: at(10, 40), From: work.From{Tab: "t2", Key: "1C1", Title: "Picnic weekend"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n+ 409 {\"error\":\"policy_expired\"}", Affects: []string{"1B"}},
 	{ID: "p3", At: at(11, 5), From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
 	{ID: "p4", At: at(11, 30), From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},

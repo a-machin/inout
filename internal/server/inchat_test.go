@@ -142,7 +142,7 @@ func TestAQuestionInChatNeedsTheUserUntilAPromptComes(t *testing.T) {
 	c.says("Done, on 8080.")
 	c.becomes("done", "")
 	c.told("has finished")
-	// Asked the same again after a prompt, it needs him again.
+	// Asked the same again after a prompt, it needs the user again.
 	c.prompt("and the other till")
 	c.says("The till is built.\n\n**Which port should it use?**")
 	c.becomes("needs_you", "Which port should it use?")
@@ -477,13 +477,13 @@ func TestAQuestionInChatOutlastsWhatInOutTypes(t *testing.T) {
 		c.told()
 	}
 	c.srv.tabs.typedByInOut(c.id, "a post has come")
-	c.prompt("8080\na post has come") // sent with what he had typed
+	c.prompt("8080\na post has come") // sent with what they had typed
 	c.becomes("working", "")
 
 	c.says("Which host?")
 	c.becomes("needs_you", "Which host?")
-	c.srv.tabs.typedFor(c.id, "The test one, he says.")
-	c.prompt("The test one, he says.")
+	c.srv.tabs.typedFor(c.id, "The test one, they say.")
+	c.prompt("The test one, they say.")
 	c.becomes("working", "")
 }
 

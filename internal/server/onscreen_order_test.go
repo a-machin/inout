@@ -8,7 +8,7 @@ import (
 )
 
 // wantOnBoth checks both sides are at want five seconds after the last thing
-// Ash did, or sooner once they are, and still are after every wait is over.
+// the user did, or sooner once they are, and still are after every wait is over.
 func (j *joined) wantOnBoth(want standing) {
 	j.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -23,7 +23,7 @@ func (j *joined) wantOnBoth(want standing) {
 	}
 }
 
-// Ash picks something before the window has heard of a goto: the pick is the
+// The user picks something before the window has heard of a goto: the pick is the
 // last thing they did, and stands.
 func TestAPickMadeBeforeAGotoIsHeardStands(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -91,7 +91,7 @@ func TestAnEmptyProjectPickedRoundAGotoWithAFloat(t *testing.T) {
 }
 
 // A goto takes the window to a session just opened in a project that had none,
-// and Ash picks that project before hearing of either: both are on the session.
+// and the user picks that project before hearing of either: both are on the session.
 func TestPickingTheProjectAGotoWentTo(t *testing.T) {
 	j := join(t, false)
 	defer j.notePrograms()

@@ -129,7 +129,7 @@ func TestActRefusesWhatIsntAnAgents(t *testing.T) {
 	}
 }
 
-// The window Ash last typed in is the one that does it.
+// The window the user last typed in is the one that does it.
 func TestActGoesToTheWindowLastTypedIn(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "one")
 	first, askedFirst := actWindow(t, srv, did("done", ""))
@@ -288,7 +288,7 @@ func TestHalfTypedInAPluginsFloat(t *testing.T) {
 	}
 }
 
-func TestActWaitsWhileAshIsTyping(t *testing.T) {
+func TestActWaitsWhileTheUserIsTyping(t *testing.T) {
 	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
 	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond
 	srv, _, ids, _ := callServer(t, "one")

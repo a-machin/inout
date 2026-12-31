@@ -1,5 +1,5 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Session policy › 1C Session policy prompt ──────────────────────────────────────────────────────────────────────────────────────╮
-│ All projects         ◌1 ●1 ✦1││ Session policy                    ││                                                                                                                                 │
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Picnic weekend › 1C Picnic weekend prompt ──────────────────────────────────────────────────────────────────────────────────────╮
+│ All projects         ◌1 ●1 ✦1││ Picnic weekend                    ││                                                                                                                                 │
 │ ● 5K Text box · Decisions re ││ No description yet. ^b . adds one ││                                                                                                                                 │
 │ ✦ 5F Flagged one · Decisions ││ Main agent: idle                  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌1                                ││                                                                                                                                 │
@@ -7,30 +7,30 @@
 │ 1 ✳ Main harness      ^⇧space││ REPO                              ││                                                                                                                                 │
 │ ⌂ Top level                  ││ + No main agent · add one         ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││ ☐ Board                           ││                                                                                                                                 │
-│▎  2 Session policy         ◌1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                      ││ PROJECT                           ││              │ ⌕ ab616                                                                                          │               │
+│▎  2 Picnic weekend         ◌1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+│ ▾ inout                      ││ PROJECT                           ││              │ ⌕ ab642                                                                                          │               │
 │   3 Decisions revamp    ◌3 ●1││ ✳ Project harness              ^⇧s││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │ ▸ Archived (1)               ││ ✎ Notes                        ^⇧e││              │ PROJECTS                                                                                         │               │
-│                              ││ # Forum                       ^b f││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │
+│                              ││ # Forum                       ^b f││              │ AB-642 Picnic weekend · kitchen-timer                                                         ◌1 │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││ SESSIONS 2                 ^t +new││              │ SESSIONS                                                                                         │               │
-│                              ││▎1 1C Session policy prompt     ◌3h││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
-│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
+│                              ││▎1 1C Picnic weekend prompt     ◌3h││              │ Picnic weekend prompt 1C · AB-642                                                            ◌3h │               │
+│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · AB-642                                                             ✓ │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ ACTIONS                                                                                          │               │
-│                              ││                                   ││              │ Open AB-616's harness                                                                        ^⇧s │               │
-│                              ││                                   ││              │ Open AB-616's forum                                                                         ^b f │               │
-│                              ││                                   ││              │ Open AB-616's board                                                                         ^b B │               │
-│                              ││                                   ││              │ Open AB-616's notes                                                                          ^⇧e │               │
-│                              ││                                   ││              │ Open AB-616's changes                                                                       ^b V │               │
-│                              ││                                   ││              │ Open AB-616's project settings                                                              ^b . │               │
-│                              ││                                   ││              │ ✳ Ask Claude: “ab616”                                                                         ^s │               │
+│                              ││                                   ││              │ Open AB-642's harness                                                                        ^⇧s │               │
+│                              ││                                   ││              │ Open AB-642's forum                                                                         ^b f │               │
+│                              ││                                   ││              │ Open AB-642's board                                                                         ^b B │               │
+│                              ││                                   ││              │ Open AB-642's notes                                                                          ^⇧e │               │
+│                              ││                                   ││              │ Open AB-642's changes                                                                       ^b V │               │
+│                              ││                                   ││              │ Open AB-642's project settings                                                              ^b . │               │
+│                              ││                                   ││              │ ✳ Ask Claude: “ab642”                                                                         ^s │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              │╰───────────────────────────────────╯│              │                                                                                                  │               │
 │                              │╭ SESSION ──────────────────────────╮│              │                                                                                                  │               │
-│                              ││ 1C Session policy prompt          ││              │                                                                                                  │               │
+│                              ││ 1C Picnic weekend prompt          ││              │                                                                                                  │               │
 │                              ││ ◌ working 3h                      ││              │                                                                                                  │               │
 │                              ││ No summary yet                    ││              │                                                                                                  │               │
 │                              ││ When stuck: card                  ││              │                                                                                                  │               │

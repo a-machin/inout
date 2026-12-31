@@ -34,7 +34,7 @@ command = ["sleep", "60"]
 	}
 	strip, side := dock("fake"), dock("fake.side")
 	all, why := c.askTab("q1", "", "fake.all")
-	here, whyHere := c.askTab("q2", "ab-616", "fake.here")
+	here, whyHere := c.askTab("q2", "ab-642", "fake.here")
 	over, err := srv.openSpace(on, "fake.notes")
 	if all == "" || here == "" || err != nil {
 		t.Fatal(why, whyHere, err)

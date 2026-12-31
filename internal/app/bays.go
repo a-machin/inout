@@ -2,7 +2,7 @@ package app
 
 // This file is column 2 grouped by stage: a project's sessions under headings
 // that say how far their work has got (internal/stage works that out, in the
-// server). It's off until Ash turns it on from the palette, and the list by
+// server). It's off until the user turns it on from the palette, and the list by
 // parent is what shows without it.
 //
 // Rows that move by themselves are no good to someone about to press one, so
@@ -50,7 +50,7 @@ type bays struct {
 	on    bool
 	laid  string    // what column 2 listed when seats was worked out (listing), "" for never
 	seats []seat    // the project's sessions, from top to bottom
-	used  time.Time // when Ash last did something in the list
+	used  time.Time // when the user last did something in the list
 	again time.Time // when the window last connected again, until the stages are back
 }
 
@@ -97,7 +97,7 @@ func (m *Model) seatsNow() []seat {
 	return out
 }
 
-// bayUsed notes when msg is Ash using the list, before it's handled: a key
+// bayUsed notes when msg is the user using the list, before it's handled: a key
 // while it has the keys, or the mouse over it. Filter calls it too, as most of
 // the pointer's moves go no further.
 func (m *Model) bayUsed(msg tea.Msg) {
@@ -127,7 +127,7 @@ func (m *Model) listHasKeys() bool {
 	return is(m.shell.focus) || m.shell.float != nil && is(m.shell.back)
 }
 
-// baysHeld reports whether the rows stay where they are for now: Ash is using
+// baysHeld reports whether the rows stay where they are for now: the user is using
 // the list, has a button down, or has pressed the prefix and not yet its key.
 func (m *Model) baysHeld() bool {
 	b := m.shell.list
@@ -137,7 +137,7 @@ func (m *Model) baysHeld() bool {
 }
 
 // settleBays moves the rows to where they belong, once msg has been handled.
-// Handling what Ash did never moves one, so none goes between a press and what
+// Handling what the user did never moves one, so none goes between a press and what
 // it does. A list of something else than before has nothing to keep still.
 func (m *Model) settleBays(msg tea.Msg) {
 	b := &m.shell.list.bays

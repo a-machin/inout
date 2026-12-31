@@ -2,7 +2,7 @@ package server
 
 // This file is ctrl+enter in the notes: the line the cursor is on goes into
 // the prompt of the session behind the project's float, never sent, and the
-// float closes so Ash sees it there.
+// float closes so the user sees it there.
 
 import (
 	"encoding/json"
@@ -25,7 +25,7 @@ var (
 )
 
 // lineSession is the session a line of notes tab caller goes to: the one in
-// view behind the float the notes are in, in the window Ash used last.
+// view behind the float the notes are in, in the window the user used last.
 func (s *Server) lineSession(caller string) (w *client, session string, err error) {
 	if w = s.lastUsed(); w == nil {
 		return nil, "", errLineWhere
@@ -41,7 +41,7 @@ func (s *Server) lineSession(caller string) (w *client, session string, err erro
 }
 
 // takesLine says why a line can't be typed at the prompt of tab id, nil when
-// it can. Nothing is ever added to what Ash has typed there and not sent, or
+// it can. Nothing is ever added to what the user has typed there and not sent, or
 // typed at a question or into a program a shell is running.
 func (s *Server) takesLine(id string) error {
 	t := s.tabs.Get(id)
@@ -84,7 +84,7 @@ func atPrompt(t *Tab) bool {
 
 // notesLine is the notes-line call: it types text, a line of the notes tab
 // calling, into the session behind it. It's looked at again on the session's
-// input queue, after every key Ash has typed there.
+// input queue, after every key the user has typed there.
 func (s *Server) notesLine(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Text string `json:"text"`

@@ -54,16 +54,16 @@ func TestStayOpensTheTabAndLeavesTheWindow(t *testing.T) {
 	for _, kind := range fixedTabs {
 		t.Run(kind, func(t *testing.T) {
 			srv, ts, ids, c := projectWindow(t)
-			for _, p := range []string{"ab-616", "ab-700"} {
+			for _, p := range []string{"ab-642", "ab-700"} {
 				if err := os.MkdirAll(paths.ProjectDir(p), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
 			c.show(ids["a2"], 80, 24, ids["a2"])
-			c.inProjectNow("ab-616")
+			c.inProjectNow("ab-642")
 
 			first := ""
-			for _, ask := range []struct{ id, project string }{{"new", "ab-616"}, {"again", "ab-616"}, {"another", "ab-700"}} {
+			for _, ask := range []struct{ id, project string }{{"new", "ab-642"}, {"again", "ab-642"}, {"another", "ab-700"}} {
 				c.send(protocol.Message{Type: kind, ID: ask.id, Project: ask.project, Stay: true})
 				got := c.stayedFor(ask.id)
 				if open := tabsOfKind(ts, kind, ask.project); got.Type != kind || got.Project != ask.project || !slices.Equal(open, []string{got.Tab}) {
@@ -76,7 +76,7 @@ func TestStayOpensTheTabAndLeavesTheWindow(t *testing.T) {
 				}
 			}
 			time.Sleep(50 * time.Millisecond) // for a move that comes after the answer
-			wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-616")
+			wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-642")
 		})
 	}
 }
@@ -88,7 +88,7 @@ func TestStayAtTheTopLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	for _, kind := range fixedTabs {
 		c.send(protocol.Message{Type: kind, ID: kind + "-top", Stay: true})
 		got := c.stayedFor(kind + "-top")
@@ -100,7 +100,7 @@ func TestStayAtTheTopLevel(t *testing.T) {
 			t.Errorf("%s: answered %+v, want it refused", kind, got)
 		}
 	}
-	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-616")
+	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-642")
 }
 
 func TestStayFailsForAnArchivedProject(t *testing.T) {
@@ -123,21 +123,21 @@ func TestStayFailsForAnArchivedProject(t *testing.T) {
 // its posts new. Going to it doesn't.
 func TestStayLeavesTheForumsPostsNew(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
-	if err := os.MkdirAll(paths.ProjectDir("ab-616"), 0o700); err != nil {
+	if err := os.MkdirAll(paths.ProjectDir("ab-642"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: aKey}, Kind: "note", Text: "Hello"}); err != nil {
+	if _, err := srv.postToForum("ab-642", work.Post{From: work.From{Key: aKey}, Kind: "note", Text: "Hello"}); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
-	seen := func() int { p, _ := srv.work.Get("ab-616"); return p.ForumSeen }
-	c.send(protocol.Message{Type: protocol.TypeForum, ID: "f1", Project: "ab-616", Stay: true})
+	c.inProjectNow("ab-642")
+	seen := func() int { p, _ := srv.work.Get("ab-642"); return p.ForumSeen }
+	c.send(protocol.Message{Type: protocol.TypeForum, ID: "f1", Project: "ab-642", Stay: true})
 	forum := c.stayedFor("f1").Tab
 	if n := seen(); n != 0 {
 		t.Fatalf("%d posts seen after opening the forum with Stay, want 0", n)
 	}
-	c.send(protocol.Message{Type: protocol.TypeForum, ID: "f2", Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeForum, ID: "f2", Project: "ab-642"})
 	c.focusedOn(forum)
 	if n := seen(); n != 1 {
 		t.Fatalf("%d posts seen after going to the forum, want 1", n)
@@ -150,7 +150,7 @@ func TestNotesWithoutStayGoesThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	c.send(protocol.Message{Type: protocol.TypeNotes, ID: "n1", Project: "ab-700"})
 	notes := c.movedTo("", "ab-700")
 	if r := ts.Get(notes).Record; r.Kind != "notes" || r.ProjectID != "ab-700" {
@@ -167,7 +167,7 @@ func TestFloatTabDoesNotMoveTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	wantIn := func(when, project string) {
 		t.Helper()
 		if got := window(srv).projectNow(); got != project {
@@ -176,14 +176,14 @@ func TestFloatTabDoesNotMoveTheWindow(t *testing.T) {
 	}
 	for _, name := range []string{"b1", "top", "harness"} {
 		c.over(srv, ids[name], ids["a2"])
-		wantIn(name+" over a2", "ab-616")
+		wantIn(name+" over a2", "ab-642")
 	}
 
 	// It ending goes back to the tab under it.
 	c.over(srv, ids["b1"], ids["a2"])
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "b1 ended", ids["a2"], 80, 24, "ab-616")
+	wantOn(t, srv, "b1 ended", ids["a2"], 80, 24, "ab-642")
 
 	// A window that connects again with one up is where the tab under it is.
 	c.conn.Close()
@@ -191,7 +191,7 @@ func TestFloatTabDoesNotMoveTheWindow(t *testing.T) {
 	c = pipeClient(t, srv)
 	c.hello()
 	c.over(srv, ids["b2"], ids["a2"])
-	wantIn("connected again", "ab-616")
+	wantIn("connected again", "ab-642")
 
 	// In a project with no tabs there's nothing under it.
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
@@ -206,7 +206,7 @@ func TestFloatTabDoesNotMoveTheWindow(t *testing.T) {
 
 func TestFloatTabIsNotTheLastTab(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	inProject(ts, ids["top"], "ab-616", "", "", "") // a second session there that isn't its main agent
+	inProject(ts, ids["top"], "ab-642", "", "", "") // a second session there that isn't its main agent
 	lastIs := func(when, project, want string) {
 		t.Helper()
 		eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
@@ -217,13 +217,13 @@ func TestFloatTabIsNotTheLastTab(t *testing.T) {
 	c.show(ids["b2"], 80, 24, ids["b2"])
 	c.inProjectNow("ab-700")
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
-	lastIs("on a2", "ab-616", ids["a2"])
+	c.inProjectNow("ab-642")
+	lastIs("on a2", "ab-642", ids["a2"])
 	c.over(srv, ids["top"], ids["a2"])
-	lastIs("with one of its own over a2", "ab-616", ids["a2"])
+	lastIs("with one of its own over a2", "ab-642", ids["a2"])
 	c.over(srv, ids["b1"], ids["a2"])
 	lastIs("with another project's over a2", "ab-700", ids["b2"])
-	lastIs("with another project's over a2", "ab-616", ids["a2"])
+	lastIs("with another project's over a2", "ab-642", ids["a2"])
 }
 
 func TestEscUnusedReachesOnlyWindowsShowingIt(t *testing.T) {
@@ -282,7 +282,7 @@ func TestSwitchingProjectUnderAFloatTab(t *testing.T) {
 			c.show(ids["b2"], 80, 24, ids["b2"]) // ab-700's last tab
 			c.inProjectNow("ab-700")
 			c.show(ids["a2"], 80, 24, ids["a2"])
-			c.inProjectNow("ab-616")
+			c.inProjectNow("ab-642")
 			c.over(srv, ids[tc.float], ids["a2"])
 			c.send(protocol.Message{Type: protocol.TypeProject, Project: tc.project})
 			c.movedTo(ids[tc.want], tc.project)
@@ -293,12 +293,12 @@ func TestSwitchingProjectUnderAFloatTab(t *testing.T) {
 	// With the tab under it in the project already, nothing moves.
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	c.over(srv, ids["b1"], ids["a2"])
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-642"})
 	c.none("a move to another tab", 200*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
-	if w := window(srv); w.focusedNow() != ids["b1"] || w.projectNow() != "ab-616" {
-		t.Fatalf("on %q in %q, want b1 still over a2 in ab-616", w.focusedNow(), w.projectNow())
+	if w := window(srv); w.focusedNow() != ids["b1"] || w.projectNow() != "ab-642" {
+		t.Fatalf("on %q in %q, want b1 still over a2 in ab-642", w.focusedNow(), w.projectNow())
 	}
 }
 
@@ -306,17 +306,17 @@ func TestSwitchingProjectUnderAFloatTab(t *testing.T) {
 // is in no list, so the ask fails.
 func TestStayFailsForATabThatHasGone(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	if err := os.MkdirAll(paths.ProjectDir("ab-616"), 0o700); err != nil {
+	if err := os.MkdirAll(paths.ProjectDir("ab-642"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
-	forum, err := srv.ensureForumTab("ab-616")
+	c.inProjectNow("ab-642")
+	forum, err := srv.ensureForumTab("ab-642")
 	if err != nil {
 		t.Fatal(err)
 	}
 	closeAndWait(t, ts, forum)
-	notes, err := srv.ensureNotesTab("ab-616")
+	notes, err := srv.ensureNotesTab("ab-642")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,12 +325,12 @@ func TestStayFailsForATabThatHasGone(t *testing.T) {
 	ts.tabs[notes].leaving = true
 	ts.mu.Unlock()
 	for kind, tab := range map[string]string{protocol.TypeForum: forum, protocol.TypeNotes: notes} {
-		window(srv).goToOrStay(protocol.Message{Type: kind, ID: kind + "-1", Project: "ab-616", Stay: true}, tab)
+		window(srv).goToOrStay(protocol.Message{Type: kind, ID: kind + "-1", Project: "ab-642", Stay: true}, tab)
 		if got := c.stayedFor(kind + "-1"); got.Type != protocol.TypeError || got.Text == "" {
 			t.Errorf("%s: answered %+v, want it refused", kind, got)
 		}
 	}
-	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-616")
+	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "ab-642")
 }
 
 // A window showing the tab is told its program used the esc.

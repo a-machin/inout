@@ -51,7 +51,7 @@ type edgeDueMsg struct{}
 
 // shownArea is what the panes on screen share.
 func (m *Model) shownArea() Rect {
-	area, _ := m.dockSplit(m.shellLayout().Term) // Ash may be in the strip
+	area, _ := m.dockSplit(m.shellLayout().Term) // the user may be in the strip
 	return area
 }
 

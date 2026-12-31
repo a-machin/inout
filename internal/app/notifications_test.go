@@ -633,14 +633,14 @@ func TestListFitsAnyScreen(t *testing.T) {
 }
 
 func TestForumRowOpensThatForum(t *testing.T) {
-	projects := []protocol.ProjectInfo{{ID: "ab-616", Name: "AB-616", Main: "main", ForumNew: 1}, {ID: "ab-700", Name: "AB-700", Main: "other"}}
+	projects := []protocol.ProjectInfo{{ID: "ab-642", Name: "AB-642", Main: "main", ForumNew: 1}, {ID: "ab-700", Name: "AB-700", Main: "other"}}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
 	h.m.now = func() time.Time { return claudeNow }
 	h.m.openOn = "other"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: projects, Project: "ab-700"})
 	h.m.reads.Seen = noteAt(3, 0, 0)
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
-		{At: noteAt(3, 13, 0), Project: "ab-616", Kind: protocol.NotifyForum, Text: "decision: use the overlay"}}})
+		{At: noteAt(3, 13, 0), Project: "ab-642", Kind: protocol.NotifyForum, Text: "decision: use the overlay"}}})
 	h.press("ctrl+b", "N")
 	if h.m.project != "ab-700" {
 		t.Fatalf("on project %q", h.m.project)
@@ -653,8 +653,8 @@ func TestForumRowOpensThatForum(t *testing.T) {
 	for _, m := range sent {
 		if m.Type == protocol.TypeForum {
 			asks++
-			if m.Project != "ab-616" {
-				t.Fatalf("asked for the forum of %q, want ab-616", m.Project)
+			if m.Project != "ab-642" {
+				t.Fatalf("asked for the forum of %q, want ab-642", m.Project)
 			}
 		}
 	}

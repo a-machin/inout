@@ -398,7 +398,7 @@ func TestWhatIsLeft(t *testing.T) {
 	}
 }
 
-// postFor puts a post for keys in ab-616's forum.
+// postFor puts a post for keys in ab-642's forum.
 func postFor(t *testing.T, srv *Server, keys ...string) {
 	t.Helper()
 	pf, err := srv.forumFor(forumProject)

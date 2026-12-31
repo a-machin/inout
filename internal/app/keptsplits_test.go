@@ -190,7 +190,7 @@ func TestSplitsOverAReconnect(t *testing.T) {
 	})
 }
 
-// An older server is sent nothing. What Ash split meanwhile goes to the next
+// An older server is sent nothing. What the user split meanwhile goes to the next
 // that keeps splits, along with what that one had.
 func TestSplitsWithAnOlderServer(t *testing.T) {
 	four := append([]protocol.TabInfo{{ID: "d", Name: "d", Order: 9}, {ID: "e", Name: "e", Order: 10}}, threeTabs...)

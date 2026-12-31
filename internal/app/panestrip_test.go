@@ -126,7 +126,7 @@ func TestTheOpenStripLeavesThePanesTheirLeast(t *testing.T) {
 	}
 }
 
-// Stepping out resizes the panes, so the cell under the press isn't the one Ash
+// Stepping out resizes the panes, so the cell under the press isn't the one the user
 // saw: the press only moves the keys.
 func TestAClickOnAPaneFromTheStripOnlyMovesTheKeys(t *testing.T) {
 	h, other := stripSplit(t, layout.SideDown)
@@ -216,7 +216,7 @@ func TestCopyModeWhenAnotherPaneCloses(t *testing.T) {
 	})
 }
 
-// The mark for b's side view wasn't on screen when Ash clicked.
+// The mark for b's side view wasn't on screen when the user clicked.
 func TestAClickOnAPanesTitleDoesntOpenItsView(t *testing.T) {
 	h, on, other := splitWithView(t), "a", "b"
 	r := h.m.paneRect(on)

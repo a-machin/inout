@@ -328,7 +328,7 @@ func TestAPasteGoesNowhereMeanwhile(t *testing.T) {
 	}
 }
 
-// Scrolled back, the letters are for the rows Ash is reading, and copying
+// Scrolled back, the letters are for the rows the user is reading, and copying
 // leaves them there.
 func TestGrabbingScrolledBack(t *testing.T) {
 	h := start(t, testSettings(t), 120, testWinH, threeTabs)

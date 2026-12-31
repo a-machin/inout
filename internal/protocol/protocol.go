@@ -1616,7 +1616,7 @@ type ProjectPost struct {
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
-// is who wrote it, their key and title ("1C1 Session policy"), and At when
+// is who wrote it, their key and title ("1C1 Picnic weekend"), and At when
 // (unix seconds).
 type ForumPost struct {
 	ID   string `json:"id"`

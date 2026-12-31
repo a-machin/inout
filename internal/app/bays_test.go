@@ -258,7 +258,7 @@ func TestNoRowMovesInHandlingAKey(t *testing.T) {
 	wantLaid(t, h, "with the next message", movedLaid)
 }
 
-// With nothing working and nothing waiting for Ash, a row that waits to move
+// With nothing working and nothing waiting for the user, a row that waits to move
 // still does soon after the list was last used, and then the ticking ends.
 func TestARowMovesInAQuietWindow(t *testing.T) {
 	h, step, to := baysWindow(t, fiveStages...)

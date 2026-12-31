@@ -193,7 +193,7 @@ func TestResizeKeysMoveRows(t *testing.T) {
 	}
 }
 
-// The keys do what they do outside it while Ash arranges too.
+// The keys do what they do outside it while the user arranges too.
 func TestPaneKeysWhileArranging(t *testing.T) {
 	h := apart(arranging(t))
 	h.press("ctrl+alt+l")
@@ -523,7 +523,7 @@ func TestNewTabInAPaneFromAnOlderServer(t *testing.T) {
 	}
 }
 
-// While typing is stopped, what's typed is sent once Ash pauses. A pane key
+// While typing is stopped, what's typed is sent once the user pauses. A pane key
 // isn't typing, so it's never among that.
 func TestPaneKeysWhileTypingIsStopped(t *testing.T) {
 	h := apart(splitWindow(t))

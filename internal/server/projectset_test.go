@@ -65,7 +65,7 @@ func TestProjectSetNameAndRepo(t *testing.T) {
 	two.next("the new name in the other window", func(m protocol.Message) bool {
 		return slices.ContainsFunc(m.Projects, func(p protocol.ProjectInfo) bool { return p.ID == "ab-700" && p.Name == "Kitchen timer" })
 	})
-	if m := ask("n2", "name", "ab-616", false); m.Type != protocol.TypeError || !strings.Contains(m.Text, "another project") {
+	if m := ask("n2", "name", "ab-642", false); m.Type != protocol.TypeError || !strings.Contains(m.Text, "another project") {
 		t.Errorf("a taken name was answered with %+v", m)
 	}
 	if m := ask("r1", "repo", repo, false); m.Type != protocol.TypeProjectSet {
