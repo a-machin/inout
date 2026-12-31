@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -26,7 +27,9 @@ const (
 
 // memoryUntil is the end of an entry: "(until 2026-12-31)" or "(until
 // project some-id is archived)", at the end of a line.
-var memoryUntil = regexp.MustCompile("\\(until (?:(\\d{4}-\\d{2}-\\d{2})|project `?([^\\s`]+)`? is archived)\\)\\.?\\s*$")
+var memoryUntil = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile("\\(until (?:(\\d{4}-\\d{2}-\\d{2})|project `?([^\\s`]+)`? is archived)\\)\\.?\\s*$")
+})
 
 // memoryHeading is a heading that ends the "For now" section.
 var memoryHeading = regexp.MustCompile(`^##?\s`)
@@ -134,7 +137,7 @@ func entryLines(lines []string) int {
 // its last, in now's time zone.
 func memoryOver(entry []string, now time.Time, archived func(id string) bool) (over, found bool) {
 	for _, line := range []string{entry[0], entry[len(entry)-1]} {
-		m := memoryUntil.FindStringSubmatch(line)
+		m := memoryUntil().FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}

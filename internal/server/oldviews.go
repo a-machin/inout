@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/proc"
@@ -159,14 +160,16 @@ func begunIn(tab *Tab) bool {
 
 // forumPrompt is the row of a forum's box with nothing typed in it: what kind
 // of post it is, and to whom, and the cursor.
-var forumPrompt = regexp.MustCompile(`^(note|decision|contract|status|question|challenge|reply)( → [^›]*)? ›\s*[▏█]?$`)
+var forumPrompt = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(note|decision|contract|status|question|challenge|reply)( → [^›]*)? ›\s*[▏█]?$`)
+})
 
 // forumBoxEmpty reports whether a forum's screen ends in its box, one row with
 // nothing typed in it, under a rule with nothing said on it: a post that
 // didn't go says so there.
 func forumBoxEmpty(rows []string) bool {
 	n := len(rows)
-	return n > 1 && forumPrompt.MatchString(strings.TrimSpace(rows[n-1])) && strings.Trim(rows[n-2], "─ ") == "" && strings.Contains(rows[n-2], "──")
+	return n > 1 && forumPrompt().MatchString(strings.TrimSpace(rows[n-1])) && strings.Trim(rows[n-2], "─ ") == "" && strings.Contains(rows[n-2], "──")
 }
 
 // hinted reports whether r's program last said that key does label.
