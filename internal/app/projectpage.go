@@ -116,13 +116,8 @@ func (m *Model) decidesSettingRow(id string) settingRow {
 	r := settingRow{key: decidesRowKey, label: "What its sessions decide", kind: rowOpens, value: "", empty: "›",
 		about: "How much this project's sessions settle without you, from nothing to everything that stays on this computer. A session can have its own."}
 	if m.decides != nil {
-		n, from := m.projectDecides(id)
+		n, _ := m.projectDecides(id)
 		r.empty = strings.ToLower(decideStops[n-1].name) + " ›"
-		if from == "the default" {
-			r.from = fromDefault
-		} else {
-			r.from = fromProject
-		}
 	}
 	return r
 }

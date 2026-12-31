@@ -298,3 +298,25 @@ func TestWhoseWayOfTelling(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
 	is(settings.StuckBox)
 }
+
+// The project's settings say what its sessions decide now, also when that has
+// just changed, among what's its own: the main settings have no such thing.
+func TestTheProjectsSettingsFollowTheSlider(t *testing.T) {
+	h := projectPage(t)
+	row := func() settingRow {
+		for _, r := range h.m.settingsPage.rows {
+			if r.key == decidesRowKey {
+				return r
+			}
+		}
+		t.Fatal("there's no row")
+		return settingRow{}
+	}
+	id := row().project
+	for n, want := range map[int]string{2: "the easy ones ›", 4: "everything it can ›"} {
+		said(h, &protocol.Decides{Projects: map[string]int{id: n}, Default: 2})
+		if r := row(); r.empty != want || r.heading != headOwn {
+			t.Errorf("on %d it's %q, under %q", n, r.empty, r.heading)
+		}
+	}
+}
