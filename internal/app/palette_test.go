@@ -1022,8 +1022,11 @@ func TestPaletteActionRowsNeedTheQueryWhole(t *testing.T) {
 		h.m.palette.input = NewInput(q, true)
 		return palLabels(h.m.paletteResults(), palForum)
 	}
-	if got := forums("pin"); len(got) != 0 {
-		t.Errorf("pin lists %q for scattered letters", got)
+	if matchScore("opfm", "Open AB-642's forum") < 0 {
+		t.Fatal("opfm isn't scattered in a forum's row: nothing is tested")
+	}
+	if got := forums("opfm"); len(got) != 0 {
+		t.Errorf("opfm lists %q for scattered letters", got)
 	}
 	if got := forums("Forum"); len(got) != 2 {
 		t.Errorf("forum lists %q, want every project's", got)
