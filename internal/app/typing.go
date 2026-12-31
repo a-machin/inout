@@ -548,11 +548,11 @@ func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
 type typingOverMsg struct{}
 
 // typingTick wakes the window when A may have stopped typing in what a plugin's
-// float or an agent's goto to a shell waits for, or a pop-up over the notes,
+// float, an agent's goto to a shell or a pop-up waits for,
 // nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
-	popUps := len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
+	popUps := (m.midNote() || m.midSentence()) && (len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 || m.nextStuckBox() != nil)
 	wait := typingFor
 	if !m.midNote() {
 		wait = m.sentenceFor()

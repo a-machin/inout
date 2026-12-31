@@ -109,7 +109,8 @@ const (
 	TypeLooseEnds = "loose-ends"
 	// TypeTour asks for the tour of tab Tab's change: Message{ID, Tab}. The
 	// answer is another, with Tour. With TourAsk in Name it asks the tab's
-	// session to write one, and an info says why when it can't.
+	// session to write one, and an info says why when it can't. With TourCan
+	// the answer has in Text why it can't be asked now, "" when it can.
 	TypeTour = "tour"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
@@ -1001,6 +1002,9 @@ type Closing struct {
 // TourAsk is a TypeTour that asks for a new one.
 const TourAsk = "ask"
 
+// TourCan is a TypeTour that finds out whether one can be asked for.
+const TourCan = "can"
+
 // Tour is that a session has a tour of its change: when it was written (unix
 // seconds) and its stops, and whether one is being written now.
 type Tour struct {
@@ -1505,7 +1509,8 @@ type ProjectInfo struct {
 	// none: its main agent is the repo's.
 	Home string `json:"home,omitempty"`
 	// Working, NeedsYou and Done count the project's tabs by what their
-	// Claude is doing; Flagged counts the tabs that flagged A.
+	// Claude is doing; Flagged counts the tabs that flagged A and aren't in
+	// NeedsYou.
 	Working  int `json:"working,omitempty"`
 	NeedsYou int `json:"needsYou,omitempty"`
 	Done     int `json:"done,omitempty"`

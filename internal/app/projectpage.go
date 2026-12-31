@@ -99,7 +99,7 @@ func (m *Model) projectPageRows(id string) []settingRow {
 	slices.SortStableFunc(rows, func(a, b settingRow) int { return cmp.Compare(ownFirst(a), ownFirst(b)) })
 	for i := range rows {
 		r := &rows[i]
-		r.project, r.changed, r.heading = id, r.back, headOwn
+		r.project, r.changed, r.heading = id, r.back || r.key == decidesRowKey && r.changed, headOwn
 		if ownFirst(*r) > 0 {
 			r.heading = headMain
 		}
@@ -111,12 +111,14 @@ func (m *Model) projectPageRows(id string) []settingRow {
 }
 
 // decidesSettingRow opens the sliders for project id's sessions. How much they
-// decide is the Decisions plugin's, so it isn't a setting that's changed here.
+// decide is the Decisions plugin's, so it isn't a setting that's changed here, and
+// u doesn't put it back.
 func (m *Model) decidesSettingRow(id string) settingRow {
 	r := settingRow{key: decidesRowKey, label: "What its sessions decide", kind: rowOpens, value: "", empty: "›",
 		about: "How much this project's sessions settle without you, from nothing to everything that stays on this computer. A session can have its own."}
 	if m.decides != nil {
 		n, _ := m.projectDecides(id)
+		_, r.changed = m.decides.Projects[id]
 		r.empty = strings.ToLower(decideStops[n-1].name) + " ›"
 	}
 	return r

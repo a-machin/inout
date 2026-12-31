@@ -53,6 +53,7 @@ func TestProjectInfoCounts(t *testing.T) {
 		tab("3", &claude.Session{State: claude.NeedsYou}),
 		tab("4", &claude.Session{State: claude.Done}),
 		tab("5", nil),
+		tab("6", &claude.Session{State: claude.NeedsYou, Look: "flagged"}),
 	}
 	for i, t := range list {
 		t.Record.Repo = "/r"
@@ -61,7 +62,7 @@ func TestProjectInfoCounts(t *testing.T) {
 		}
 	}
 	got := projectInfos([]work.Project{{ID: "p", Name: "P"}}, list, nil, nil)[0]
-	if got.Working != 2 || got.NeedsYou != 1 || got.Done != 1 || got.Flagged != 1 || got.Waiting != 2 {
+	if got.Working != 2 || got.NeedsYou != 2 || got.Done != 1 || got.Flagged != 1 || got.Waiting != 3 {
 		t.Fatalf("counts = %+v", got)
 	}
 	if got.Repo != "/r" || got.RepoStored || got.RepoUnsure || got.RepoSeen != nil {

@@ -357,6 +357,9 @@ func (m *Model) atPromptOrClaude(id string) bool {
 	return false
 }
 
+// closePageFirst is said when a key is about the session that a page covers.
+const closePageFirst = "Close this page first"
+
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
 	if a == keys.Rewind {
@@ -393,6 +396,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		case (a == keys.CopyMode || a == keys.Grab || a == keys.CopyMenu || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
+			if isPage(f) {
+				m.notice = closePageFirst
+			}
 			return nil
 		}
 	}
@@ -491,6 +497,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.UsageBudget:
 		m.askBudget()
 	case keys.Tour:
+		if isPage(m.shell.float) { // which session it would be of can't be seen
+			m.notice = closePageFirst
+			return nil
+		}
 		return m.toggleTour(m.aboutTab())
 	case keys.LooseEnds:
 		return m.toggleLoose(m.aboutTab())

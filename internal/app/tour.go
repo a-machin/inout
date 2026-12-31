@@ -54,10 +54,30 @@ func (m *Model) toggleTour(tab string) tea.Cmd {
 	return nil
 }
 
-// offerTour asks whether t's session is to write a tour, and says what it costs.
+// offerTour finds out whether t's session can be asked for a tour, and then asks
+// the user (tourCanCome).
 func (m *Model) offerTour(t protocol.TabInfo) {
 	if t.State != "done" && t.State != "" || t.NeedsYou != "" {
 		m.notice = tourNotYet
+		return
+	}
+	m.typedAway() // the key that asked isn't the start of a word
+	m.reqSeq++
+	m.tourCan = "tour-can-" + strconv.Itoa(m.reqSeq)
+	m.send(protocol.Message{Type: protocol.TypeTour, ID: m.tourCan, Tab: t.ID, Name: protocol.TourCan})
+}
+
+// tourCanCome is the server's answer to that: why the session can't be asked, or
+// the question, with what a tour costs. The user may have gone on to something
+// else meanwhile, which a question would be in the way of.
+func (m *Model) tourCanCome(msg protocol.Message) {
+	m.tourCan = ""
+	t, ok := m.tabInfo(msg.Tab)
+	switch {
+	case msg.Text != "":
+		m.notice = cleanWhole(msg.Text)
+		return
+	case !ok || m.mode != modeTab || m.midTyping():
 		return
 	}
 	body := "It writes up to six stops: what changed, why, and what to check. " + tourCost(t, m.now())
@@ -128,6 +148,10 @@ func (m *Model) tourTabs() {
 
 // tourArrived is the server's answer: the stops, with the code as it is now.
 func (m *Model) tourArrived(msg protocol.Message) {
+	if m.tourCan != "" && m.tourCan == msg.ID {
+		m.tourCanCome(msg)
+		return
+	}
 	if f, ok := m.shell.float.(*tourFloat); ok && f.ask != "" && f.ask == msg.ID {
 		f.ask, f.stops, f.loaded = "", msg.Tour, true
 		f.at = max(min(f.at, len(f.stops)-1), 0)

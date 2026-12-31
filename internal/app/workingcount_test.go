@@ -61,6 +61,30 @@ func TestOneNumberForWorking(t *testing.T) {
 	}
 }
 
+// One that asks and is flagged besides is one session that needs the user.
+func TestAFlaggedSessionThatAsksCountsOnce(t *testing.T) {
+	flag := []protocol.Attention{{Source: "agent", Mark: "✦"}}
+	var c col1Counts
+	for _, state := range []string{"needs_you", "error", "working", "done"} {
+		c.countTab(protocol.TabInfo{State: state, Attention: flag})
+	}
+	if want := (col1Counts{Working: 1, NeedsYou: 2, Flagged: 2, Done: 1}); c != want {
+		t.Errorf("a row says %+v, want %+v", c, want)
+	}
+	h := countWindow(t)
+	tabs := countTabs()
+	for i := range tabs {
+		if tabs[i].ID == "asks" {
+			tabs[i].Attention, tabs[i].Look = flag, "look at this"
+		}
+	}
+	h.tabs(h.m.projects, tabs, "busy")
+	_, needs, flagged, _ := h.m.everythingCounts()
+	if needs != 1 || flagged != 2 || needs+flagged != h.m.waiting() {
+		t.Errorf("%d ask and %d are flagged, with %d on the bottom bar", needs, flagged, h.m.waiting())
+	}
+}
+
 // A session at work that also waits is under both filters, as is one that
 // finished and waits: each number is how many are so.
 func TestOverviewFiltersEachSayHowManyAreSo(t *testing.T) {

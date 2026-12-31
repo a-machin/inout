@@ -1687,7 +1687,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 
 // countPluginFlags adds to each project's counts the tabs only a plugin has
 // flagged (a session blocked on a decision), so its row counts what the
-// window's own count of every session does. projectInfos has counted the rest.
+// window's own count of every session does. projectInfos has counted the rest,
+// those that need the user among them.
 func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) {
 	at := map[string]int{}
 	for i := range projects {
@@ -1699,7 +1700,9 @@ func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) 
 		if !ok || len(t.Attention) == 0 || t.Look != "" || t.FloatOf != "" || t.FloatShell {
 			continue
 		}
-		projects[p].Flagged++
+		if t.State != "needs_you" && t.State != "error" {
+			projects[p].Flagged++
+		}
 		if t.State != "needs_you" {
 			projects[p].Waiting++
 		}
@@ -1796,15 +1799,17 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if c == nil {
 				continue
 			}
+			flagged := c.Look != ""
 			switch state, _ := c.Shows(); state {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
+				flagged = false // it's counted, and once is enough
 			case claude.Done:
 				info.Done++
 			}
-			if c.Look != "" {
+			if flagged {
 				info.Flagged++
 			}
 			if waitsOnA(c) {
