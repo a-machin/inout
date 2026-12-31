@@ -151,7 +151,12 @@ func TestReleaseRefuses(t *testing.T) {
 			r.git("commit", "-qm", "More")
 			r.git("push", "-q", "origin", "main")
 		}, "p_abc"},
-		"one in the name of an empty file": {func(r repo) { r.commit("gh"+"p_abc.txt", "") }, "p_abc"},
+		"one in the name of an empty file": {func(r repo) {
+			r.write("gh"+"p_abc.txt", "")
+			r.git("add", "-A")
+			r.git("commit", "-qm", "More")
+			r.git("push", "-q", "origin", "main")
+		}, "p_abc"},
 		"one in a name, only its mode": {func(r repo) {
 			r.commit("gh"+"p_abc.txt", "till")
 			r.git("push", "-q", "github", "main")

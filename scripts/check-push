@@ -1,10 +1,10 @@
 #!/bin/sh
 # Looks through every commit github doesn't have yet for what shouldn't be made
 # public: anything like a credential, an email address, a work host or an
-# address inside a network, in the changes, files' names and messages, and any author's
-# address github doesn't have. github is public, and what goes up can't be taken
-# back. scripts/release runs it first. It only knows the shapes below, so it
-# doesn't replace reading what you push.
+# address inside a network, in the changes, the files' names and the messages,
+# and any author's address github doesn't have. github is public, and what goes
+# up can't be taken back. scripts/release runs it first. It only knows the
+# shapes below, so it doesn't replace reading what you push.
 #   scripts/check-push                  lists what it finds and ends with 1
 #   scripts/check-push --read <commit>  says you've read those, up to <commit>,
 #                                       and they're fine to publish
