@@ -241,10 +241,14 @@ func (ts *Tabs) readSignal(id string) {
 	s := tm.Signal()
 	ts.mu.Lock()
 	quiet := len(ends) == 0 && (e.tab.Term != tm || s.Seq <= e.signal.Seq)
+	rec := e.tab.Record
 	ts.mu.Unlock()
 	if quiet {
 		return // as nearly always: every print comes here, and say copies the record
 	}
+	// The shell's prompt takes down what a Claude that's suspended said, and its
+	// box is there again when it's back.
+	suspended := s.Status.State == progstatus.Unknown && rec.Claude != nil && shellAtPrompt(rec, tm)
 	var box *boxNews
 	defer func() { ts.tellBox(id, box) }()
 	ts.say(id, func(e *entry) []claudeNews {
@@ -255,7 +259,9 @@ func (ts *Tabs) readSignal(id string) {
 		if s.Seq > e.signal.Seq { // else another reader got a later one first
 			e.signal = s
 			e.sayLocked()
-			box = e.boxLocked(time.Now())
+			if !suspended {
+				box = e.boxLocked(time.Now())
+			}
 		}
 		now := e.tab.Record.Said
 		if len(ends) > 0 {
@@ -312,14 +318,12 @@ func (e *entry) boxLocked(now time.Time) *boxNews {
 	next := *c
 	if st.State == progstatus.Blocked {
 		msg := shownText(st.From.Msg)
-		var asks, tool string
-		if st.From.Kind == progstatus.Permission { // the message has the whole command
-			tool = approvesTool(msg)
-		} else {
-			asks = cmp.Or(asksWhat(msg), wants[st.From.Kind], "Claude is waiting")
+		asks := cmp.Or(asksWhat(msg), wants[st.From.Kind], "Claude is waiting")
+		if st.From.Kind == progstatus.Permission || strings.HasPrefix(msg, claude.LeaveToUse) {
+			asks = c.AsksLeave(st.From.Msg) // the message has the whole command
 		}
 		up := false
-		if next, up = c.BoxUp(string(st.From.Kind)+":"+msg, asks, tool, now); !up {
+		if next, up = c.BoxUp(string(st.From.Kind)+":"+msg, asks, now); !up {
 			return nil
 		}
 		b.news = !st.From.Replayed
@@ -332,16 +336,6 @@ func (e *entry) boxLocked(now time.Time) *boxNews {
 	e.tab.Record.Claude = &next
 	b.after = cloneRecord(e.tab.Record)
 	return &b
-}
-
-// approvesTool is the tool a permission box is for, from "approve Bash: make".
-func approvesTool(msg string) string {
-	rest, ok := strings.CutPrefix(msg, "approve ")
-	tool, _, _ := strings.Cut(rest, ":")
-	if !ok || tool == "" || len(tool) > 80 || strings.ContainsAny(tool, " \t") {
-		return ""
-	}
-	return tool
 }
 
 // asksWhat is what a box asks, without the word Claude puts before it.

@@ -25,9 +25,12 @@ type Event struct {
 	Model            string
 	ToolName         string
 	ToolSummary      string
-	// Does is ToolSummary when it isn't the command itself, which can hold a
-	// password: what Claude says a command does, or the file.
+	// Does is what a PreToolUse's tool is for, never with any of its command, which
+	// can hold a password: what Claude says of that, or the file's name. Use tells
+	// which use of the tool it is, from the command or the file's path, without
+	// saying it (see CommandKey).
 	Does    string `json:",omitempty"`
+	Use     string `json:",omitempty"`
 	Running int
 	// Command is the shell command a PreToolUse is about to run. It's for
 	// inout hook alone and is never sent on.
@@ -185,7 +188,11 @@ func ParseEvent(r io.Reader) (Event, error) {
 	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
 		e.Command = string(input.Command)
 	}
+	if e.Name == "PreToolUse" && e.Command != "" {
+		e.Use, e.Does = CommandKey(e.Command), describes(string(input.Description), e.Command)
+	}
 	if file := string(input.FilePath); e.Name == "PreToolUse" && file != "" {
+		e.Use, e.Does = CommandKey(file), cut(path.Base(file), SummaryLength)
 		switch e.ToolName {
 		case "Edit":
 			e.Input = &EditInput{File: file, Old: string(input.OldString), New: string(input.NewString), All: bool(input.ReplaceAll)}
@@ -212,11 +219,9 @@ func ParseEvent(r io.Reader) (Event, error) {
 			summary = string(input.Command)
 		}
 		e.ToolSummary = cut(oneLine(summary), SummaryLength)
-		e.Does = cut(oneLine(string(input.Description)), SummaryLength)
 	case "Edit", "Write", "Read", "NotebookEdit":
 		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)
-			e.Does = e.ToolSummary
 		}
 	}
 	// Only here: after a Stop it's the whole of Claude's last reply.
@@ -316,4 +321,14 @@ func cutWords(s string, n int) string {
 	}
 	s = string(r[:n-2])
 	return s[:strings.LastIndexAny(s, " \t\n")+1] + "\n…"
+}
+
+// describes is description, what Claude says command does, or "" when it only
+// repeats some of the command.
+func describes(description, command string) string {
+	description, command = oneLine(description), oneLine(command)
+	if strings.Contains(description, command) || strings.Contains(command, description) {
+		return ""
+	}
+	return cut(description, SummaryLength)
 }

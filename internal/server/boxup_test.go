@@ -28,7 +28,7 @@ func promptedClaude(t *testing.T) (srv *Server, ts *Tabs, dir, id string, pid in
 	pid = pidOf(ts, id)
 	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "test it"})
-	mustTake(t, ts, id, pid, claude.Event{Name: "PreToolUse", SessionID: "s1", ToolName: "Bash", ToolSummary: "Run the tests", Does: "Run the tests"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "PreToolUse", SessionID: "s1", ToolName: "Bash", ToolSummary: "Run the tests", Does: "Run the tests", Use: claude.CommandKey("make test KEY=abc")})
 	return srv, ts, dir, id, pid
 }
 
@@ -36,7 +36,11 @@ func claudeIs(t *testing.T, ts *Tabs, id string, state claude.State) *claude.Ses
 	t.Helper()
 	var r store.TabRecord
 	eventually(t, 10*time.Second, "Claude to be "+string(state), func() bool {
-		r = ts.Get(id).Record
+		tab := ts.Get(id)
+		if tab == nil {
+			return false // a new server hasn't taken it over yet
+		}
+		r = tab.Record
 		return r.Claude != nil && r.Claude.State == state
 	})
 	return r.Claude
@@ -135,23 +139,76 @@ func TestABoxGoesWhenAClaudeClearsWhatItSaid(t *testing.T) {
 }
 
 // A session that had finished before a box came up is still finished once it's
-// answered, when InOut restarted in between.
+// answered, when InOut restarted in between, or as it was answered.
 func TestABoxOverAFinishedClaudeLeavesItSoAfterARestart(t *testing.T) {
-	_, first, dir, id, pid := promptedClaude(t)
-	mustTake(t, first, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
-	signals(t, dir, id, "state=blocked"+claudeSays+":kind=question")
-	claudeIs(t, first, id, claude.NeedsYou)
-	first.DetachAll()
+	for name, meanwhile := range map[string]bool{"answered after it": false, "answered meanwhile": true} {
+		t.Run(name, func(t *testing.T) {
+			_, first, dir, id, pid := promptedClaude(t)
+			mustTake(t, first, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+			signals(t, dir, id, "state=blocked"+claudeSays+":kind=question")
+			claudeIs(t, first, id, claude.NeedsYou)
+			first.DetachAll()
+			if meanwhile {
+				signals(t, dir, id, "state=idle"+claudeSays)
+				time.Sleep(200 * time.Millisecond) // for the stand-in to have said it
+			}
 
-	second := newTabs(t)
-	srv := newServer(second, "")
-	t.Cleanup(srv.close)
-	go srv.readEvents()
-	Start(second, saved(t))
-	eventually(t, 10*time.Second, "the box to be read again", func() bool {
-		tab := second.Get(id)
-		return tab != nil && tab.Record.Claude != nil && tab.Record.Claude.Box != ""
+			second := newTabs(t)
+			srv := newServer(second, "")
+			t.Cleanup(srv.close)
+			go srv.readEvents()
+			Start(second, saved(t))
+			if !meanwhile {
+				eventually(t, 10*time.Second, "the box to be read again", func() bool {
+					tab := second.Get(id)
+					return tab != nil && tab.Record.Claude != nil && tab.Record.Claude.Box != ""
+				})
+				signals(t, dir, id, "state=idle"+claudeSays)
+			}
+			claudeIs(t, second, id, claude.Done)
+		})
+	}
+}
+
+// A Claude that had stopped part way says so when it's started again, though a
+// box was up over that.
+func TestAStoppedClaudeWithABoxUpIsStillStoppedWhenStartedAgain(t *testing.T) {
+	was, _ := claude.Session{State: claude.Error, Stopped: "usage limit", Since: time.Unix(100, 0)}.BoxUp("a", "Sign in?", time.Now())
+	back := store.TabRecord{Claude: &claude.Session{}}
+	if stillStopped(&back, &was); back.Claude.State != claude.Error || back.Claude.Stopped != "usage limit" || back.Claude.NeedsYou != "" {
+		t.Errorf("it's %+v", back.Claude)
+	}
+}
+
+// A Claude that's suspended with a box up leaves the shell's prompt on the
+// screen, which takes down what it said. The box is there when it's back.
+func TestABoxStaysWhileItsClaudeIsSuspended(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	must(t, err)
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "the prompt", func() bool { return shellAtPrompt(ts.Get(id).Record, tab.Term) })
+	up, _ := claude.Session{ID: "s1", PID: tab.Term.ProgramPID(), State: claude.Working}.BoxUp("a", "May I?", time.Now())
+	ts.update(id, func(r *store.TabRecord) bool { r.Claude = &up; return true })
+	seq := tab.Term.Signal().Seq
+	tab.Term.Paste(`printf '\033]7501;state=blocked:app=claude-code:kind=permission\007\033]133;A\007'` + "\r")
+	eventually(t, 10*time.Second, "the shell's prompt", func() bool {
+		s := tab.Term.Signal()
+		return s.Seq > seq && s.Status.State == progstatus.Unknown
 	})
-	signals(t, dir, id, "state=idle"+claudeSays)
-	claudeIs(t, second, id, claude.Done)
+	ts.readSignal(id)
+	if c := ts.Get(id).Record.Claude; c == nil || c.State != claude.NeedsYou {
+		t.Errorf("it's %+v", c)
+	}
+}
+
+// Whatever kind of box Claude says it is, one that asks for leave to use a tool
+// never shows the command.
+func TestABoxOfNoKindDoesNotShowTheCommand(t *testing.T) {
+	_, ts, dir, id, _ := promptedClaude(t)
+	signals(t, dir, id, "state=blocked"+claudeSays+":msg="+base64.StdEncoding.EncodeToString([]byte("approve Bash: ring KEY=abc")))
+	if c := claudeIs(t, ts, id, claude.NeedsYou); c.NeedsYou != "Claude needs your permission to use Bash" {
+		t.Errorf("it asks %q", c.NeedsYou)
+	}
 }

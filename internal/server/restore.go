@@ -914,6 +914,7 @@ func stillStopped(r *store.TabRecord, was *claude.Session) {
 		return
 	}
 	is := claude.StartOver(*was) // one that asked something as it came back
+	is = is.BoxGone(time.Now())  // or that had a box up over that
 	if was = &is; was.State != claude.Error && was.State != claude.Paused {
 		return
 	}

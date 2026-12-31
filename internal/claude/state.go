@@ -116,9 +116,9 @@ type Session struct {
 	// put it, "" for none. It says once it's gone too (see BoxUp), and says it all
 	// again after a restart, so it isn't saved. Under is how the session was before
 	// it, which nothing says again.
-	Box   string   `json:"-"`
-	Under *Under   `json:"under,omitempty"`
-	may   []mayUse // the tools about to run, or running, which aren't saved
+	Box   string    `json:"-"`
+	Under *Under    `json:"under,omitempty"`
+	uses  []toolUse // the last tools about to run, oldest first, which aren't saved
 }
 
 // Shows is the state s is in as the user sees it, and what it asks him: one
@@ -306,19 +306,24 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.Model != "" {
 			s.Model = e.Model
 		}
-		s = s.NoBox() // it went with the program that had it up
+		if e.Source != "compact" {
+			s = s.NoBox() // it went with the program that had it up
+		}
 		if e.Source == "clear" || before != "" && s.ID != before {
 			s.ClearInChat() // another conversation
 		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
-		s.may = slices.DeleteFunc(slices.Clone(s.may), func(m mayUse) bool { return m.agent == "" }) // one that was refused
 		effect.FirstPrompt = s.LastPrompt == ""
 		if s.WorkFrom.IsZero() {
 			s.WorkFrom = now
 		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
-		s = moveTo(s, Working, now)
+		if ownPrompt(e.Prompt) && s.boxStays() {
+			s.Turn, s.Under = now, &Under{State: Working, Since: now}
+		} else {
+			s = moveTo(s, Working, now)
+		}
 		s.LookFlagged, s.SentBack = false, time.Time{}
 		if !e.Own && !ownPrompt(e.Prompt) {
 			s.ClearInChat()
@@ -342,7 +347,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		effect.Became = NeedsYou
 	case "PreToolUse":
 		s.Tool = toolLine(e)
-		s = s.mayRun(e)
+		s = s.willUse(e)
 		if e.AgentID == "" {
 			s.Background, s.TurnEnded = 0, time.Time{}
 			s.SentBack = time.Time{}
@@ -360,7 +365,6 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if s.State == NeedsYou && s.Box == "" {
 			s = moveTo(s, Working, now)
 		}
-		s = s.mayRun(e)
 		s.Changed = s.Changed || e.Changed
 		s.LastAction = toolLine(e)
 		// Tools run in parallel: only the one that finished stops being the
@@ -373,15 +377,18 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// With background work still running, Claude starts another turn when
 		// it finishes, and the Stop after that one says done.
 		s.Background = e.Running
-		if e.Running > 0 {
+		switch {
+		case e.Running > 0 && s.boxStays():
+			s.Under, s.TurnEnded = &Under{State: Working, Since: now}, now
+		case e.Running > 0:
 			s = moveTo(s, Working, now)
-			s.TurnEnded = now
-		} else {
+			s.NeedsYou, s.TurnEnded = "", now
+		default:
 			s = moveTo(s, Done, now)
-			s.TurnEnded, s.may = time.Time{}, nil
+			s.NeedsYou, s.TurnEnded = "", time.Time{}
 			effect.Became = Done
 		}
-		s.NeedsYou, s.SentBack = "", time.Time{}
+		s.SentBack = time.Time{}
 		// The same reply again is the hook coming twice, or one already settled.
 		if q := e.InChat; q != nil && q.Key != s.AskedKey && q.Key != s.PendingKey {
 			s.Pending, s.PendingAt, s.PendingKey = q.Question, now.Round(0), q.Key
@@ -566,10 +573,10 @@ type Under struct {
 }
 
 // BoxUp is s once Claude has said box is up, which only the user can answer, and
-// whether it wasn't up already. asks is what it asks, "" for permission to use
-// tool ("" when Claude didn't name it). It's said as the box appears, where the
-// Notification hook comes once nothing has been typed for six seconds.
-func (s Session) BoxUp(box, asks, tool string, now time.Time) (Session, bool) {
+// whether it wasn't up already. asks is what it asks. It's said as the box
+// appears, where the Notification hook comes once nothing has been typed for six
+// seconds.
+func (s Session) BoxUp(box, asks string, now time.Time) (Session, bool) {
 	if s.State == NeedsYou && s.Box == box {
 		return s, false
 	}
@@ -577,9 +584,6 @@ func (s Session) BoxUp(box, asks, tool string, now time.Time) (Session, bool) {
 	under := s.Under
 	if s.State != NeedsYou {
 		under = &Under{State: s.State, Since: s.Since, TurnEnded: s.TurnEnded, Lifts: s.Lifts, Stopped: s.Stopped}
-	}
-	if asks == "" {
-		asks = s.needsPermission(tool)
 	}
 	s = moveTo(s, NeedsYou, now)
 	s.NeedsYou, s.Box, s.Under = asks, box, under
@@ -589,15 +593,19 @@ func (s Session) BoxUp(box, asks, tool string, now time.Time) (Session, bool) {
 // BoxGone is s once Claude has said that box is no longer up, whoever answered
 // it: at work again, or as it was if it had stopped before the box came.
 func (s Session) BoxGone(now time.Time) Session {
-	if s.State != NeedsYou || s.Box == "" {
+	if s.State != NeedsYou || s.Box == "" && s.Under == nil { // it can go while InOut restarts
 		return s
 	}
 	return s.afterBox(now)
 }
 
+// boxStays reports whether a box is up that a turn beginning or ending behind it
+// leaves there, as it's a background subagent's.
+func (s Session) boxStays() bool { return s.State == NeedsYou && s.Box != "" }
+
 // NoBox is s with no box up and no tool about to run, as its program has gone.
 func (s Session) NoBox() Session {
-	s.Box, s.Under, s.may = "", nil, nil
+	s.Box, s.Under, s.uses = "", nil, nil
 	return s
 }
 
@@ -612,51 +620,44 @@ func (s Session) afterBox(now time.Time) Session {
 	return s
 }
 
-// needsPermission asks for permission to use tool, saying what for. Claude doesn't
-// say which use of it it asks about, so with several that differ about to run,
-// a subagent's say, only the tool is named.
-func (s Session) needsPermission(tool string) string {
-	var of []mayUse
-	for _, m := range s.may {
-		if tool == "" || m.tool == tool {
-			of = append(of, m)
-		}
-	}
-	does := ""
-	for i, m := range of {
-		if i == 0 {
-			tool, does = m.tool, m.does
-			continue
-		}
-		if m.tool != tool {
-			tool = ""
-		}
-		if m.tool != tool || m.does != does {
-			does = ""
-		}
-	}
+// AsksLeave is what a permission box asks, from what Claude says it's about:
+// "approve Bash: make test", with the whole command or the file's path. Those are
+// never shown, only what the tool's own hook said it's for.
+func (s Session) AsksLeave(about string) string {
 	asks := "Claude needs your permission"
-	if tool != "" {
-		asks += " to use " + tool
+	rest, ok := strings.CutPrefix(about, LeaveToUse)
+	tool, of, _ := strings.Cut(rest, ":")
+	if !ok || tool == "" || len(tool) > 80 || strings.ContainsAny(tool, " \t") {
+		return asks
 	}
-	if does != "" {
-		asks += ": " + does
+	asks += " to use " + tool
+	for _, u := range slices.Backward(s.uses) {
+		if u.tool == tool && u.use == CommandKey(of) {
+			if u.does != "" {
+				asks += ": " + u.does
+			}
+			break
+		}
 	}
 	return asks
 }
 
-// mayUse is a tool that's about to run, or running: whose it is, "" for the
-// session itself, and what it does, "" when only the command says.
-type mayUse struct{ agent, tool, does string }
+// LeaveToUse starts what Claude says of a box that asks for leave to use a tool.
+const LeaveToUse = "approve "
 
-// mayRun is s with the tool e is for about to run, or no longer once it has run.
-// The list is made afresh, as copies of s share it.
-func (s Session) mayRun(e Event) Session {
-	it := mayUse{e.AgentID, e.ToolName, e.Does}
-	if e.Name == "PreToolUse" {
-		s.may = append(slices.Clone(s.may), it)
-	} else if i := slices.Index(s.may, it); i >= 0 {
-		s.may = slices.Delete(slices.Clone(s.may), i, i+1)
+// toolUse is a tool about to run: which use of it, as Event.Use has it, and what
+// for.
+type toolUse struct{ tool, use, does string }
+
+// usesKept is how many of those are kept: with subagents a box can come up long
+// after its tool's hook, as the user answers the others.
+const usesKept = 50
+
+// willUse is s with the tool e is for about to run. The list is made afresh, as
+// copies of s share it.
+func (s Session) willUse(e Event) Session {
+	if e.Use != "" {
+		s.uses = append(slices.Clone(s.uses[max(0, len(s.uses)-usesKept+1):]), toolUse{e.ToolName, e.Use, e.Does})
 	}
 	return s
 }
