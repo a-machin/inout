@@ -99,6 +99,10 @@ func TestLooseEndsThatAreFine(t *testing.T) {
 	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"c"}) {
 		t.Errorf("shows %q", got)
 	}
+	setEnds(t, srv, id, "a\u200b", "c")
+	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"c"}) {
+		t.Errorf("one that's fine came back with something hidden in it: %q", got)
+	}
 }
 
 // What it says it didn't test counts, until it has something else to do.

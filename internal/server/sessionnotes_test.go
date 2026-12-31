@@ -109,6 +109,9 @@ func TestSessionNotesMadeSafe(t *testing.T) {
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"Done. (11 hidden characters taken out)"}) {
 		t.Fatalf("words in a code left %q", notes)
 	}
+	if _, fail := setNotes(t, srv, id, strings.Repeat("a", agentNoteLength)+"\u200b"); fail != "" {
+		t.Errorf("what InOut says of a note counted in its length: %s", fail)
+	}
 }
 
 func TestSessionNotesOnlyASession(t *testing.T) {

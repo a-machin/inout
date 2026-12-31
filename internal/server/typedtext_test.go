@@ -297,6 +297,9 @@ func TestNothingHiddenIsSentToATab(t *testing.T) {
 		"to a shell":                     {"shell", false, "rm -r build\u200b", true},
 		"a key to a shell":               {"shell", false, "\x03\x1b[A\x1bOA\x1b]", false},
 		"words in a code to a shell":     {"shell", false, "a\x1b]0;SECRET\x07b", true},
+		"a control in a code to a shell": {"shell", false, "a\x1b]\x010;SECRET\x07b", true},
+		"alt and Enter to a shell":       {"shell", false, "\x1bP\r\x1b[A", false},
+		"lines to a shell":               {"shell", false, "a \n\u00a0\u00a0b", false},
 		"a tree to a Claude":             {"claude", false, "shop\n\u2502\u00a0\u00a0 \u251c\u2500\u2500 a", false},
 		"Enter to a Claude":              {"claude", false, "yes\r", true},
 	} {
@@ -364,6 +367,12 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 	}
 	if err := argvHides([]string{"printf", "\x1b[31mred"}); err != nil {
 		t.Errorf("a colour gave %v", err)
+	}
+	if err := argvHides([]string{"claude", "\x1b[h\x1b[e\x1b[l\x1b[l\x1b[o"}); err == nil {
+		t.Error("words spelled with codes are let through")
+	}
+	if err := argvHides([]string{"sh", "-c", "echo one\nrm -r build\u200b"}); err == nil || !strings.Contains(err.Error(), `on line 2, after "rm -r build", in part 3`) {
+		t.Errorf("a second line gave %v", err)
 	}
 	if _, err := callMethod(t, srv, "tab/open", command); err == nil || !strings.Contains(err.Error(), "don't show") {
 		t.Errorf("a plugin's gave %v", err)

@@ -959,6 +959,9 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	if strings.TrimSpace(a.Brief) == "" {
 		return nil, errors.New("project_grow needs a brief")
 	}
+	if _, err := saidPrompt(a.Brief); err != nil {
+		return nil, err
+	}
 	if _, err := s.callerRecord("project-grow", caller); err != nil {
 		return nil, err
 	}

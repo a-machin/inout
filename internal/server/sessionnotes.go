@@ -92,13 +92,14 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	left := 0
 	for i, n := range notes {
 		n = claude.OneLineWhole(unseen.Said(n))
+		own := unseen.Unnoted(n) // what InOut says of it isn't a new note, nor too long
 		switch {
 		case n == "", slices.Contains(kept, n):
-		case slices.Contains(cleared, n):
+		case slices.Contains(cleared, n), slices.Contains(cleared, own):
 			left++
 		default:
 			kept = append(kept, n)
-			length = append(length, utf8.RuneCountInString(n))
+			length = append(length, utf8.RuneCountInString(own))
 			position = append(position, i+1)
 		}
 	}
