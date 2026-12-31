@@ -207,4 +207,4 @@ If you add a workstream to a plan that's running, don't renumber: give it the ph
 
 If the user changes something after the briefs are written, apply it to the files rather than writing a list of changes beside them. A brief that's out of date is worse than one that's missing, because its session can't know it's reading the old answer. If there's too much to apply in one pass, say in `plan.md` which files are stale and which wins until it's done.
 
-Write everything, the briefs included, in the style the repo's CLAUDE.md or AGENTS.md sets, and the user's own voice rules for anything the user reads: plain UK English, no em-dashes.
+Write everything, the briefs included, in the style the repo's CLAUDE.md or AGENTS.md sets, and the user's own voice rules for anything the user reads: plain words, in the user's language and spelling.

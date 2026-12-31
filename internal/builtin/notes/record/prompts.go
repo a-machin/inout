@@ -18,7 +18,7 @@ const DossierInstructions = `You keep a short dossier for a developer about a Cl
 - for_you: about the latest turn only. Only when Claude is actually stuck on the developer: it asked them a question it needs answered, holds something until they say so, needs them to do something only they can (sign in, test by hand), or hit a failure it can't fix itself. One short line saying what, e.g. "PR note held for your OK: Migration upgrade failure isn't this branch's". Otherwise "". A progress update, a status report, an answer to "is it done?", a finding Claude is already acting on, or work still running in the background is "", even when it mentions problems or offers to do more.
 - mark: about the latest turn only, the tab's label in InOut. "done" when the turn finished what was asked, even if Claude offered to carry on. "review" when it ended waiting on the developer: a decision, a question, an approval, something held until they say so, something for them to test or read. "blocked" only when something outside the developer stops the work and there's nothing for them to do: a colleague's review, CI, another team. Anything waiting on the developer's word ("type go ahead", "say if you want it posted") is "review", even when Claude says it can't carry on without it. "parked" when nothing is in flight and the work was set aside. "none" when none of these fits.
 
-Keep what is still true from the current dossier, update what this turn changed, and drop what is stale or routine. Never invent a link or a task that isn't in the input. Keep decisions and details to about 10 lines each. No emoji. UK English.`
+Keep what is still true from the current dossier, update what this turn changed, and drop what is stale or routine. Never invent a link or a task that isn't in the input. Keep decisions and details to about 10 lines each. No emoji. Write in the developer's language and spelling.`
 
 // AskInstructions is the system prompt for an Ask's answer card: a short
 // question and answer, not a piece of work.
@@ -32,4 +32,4 @@ const AskInstructions = `You keep a short answer card for a developer about an A
 - for_you: about the latest turn only. Only when Claude is stuck on the developer: a question it needs answered, or something it couldn't find and needs them for. One short line saying what. Otherwise "", including for a plain answer or a status update.
 - mark: about the latest turn only. "done" when the turn answered the question, "review" when it ended waiting on the developer, "none" when neither fits.
 
-Never invent a commit, ticket or place that isn't in the input. No emoji. UK English.`
+Never invent a commit, ticket or place that isn't in the input. No emoji. Write in the developer's language and spelling.`
