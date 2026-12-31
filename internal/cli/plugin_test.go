@@ -168,7 +168,7 @@ func TestInstallFolder(t *testing.T) {
 			"  tabs.read        see tab records, hear tab and window events, and Claude state changes",
 			"tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate", "claude.events", "claude.tools", "ui.notify", "ui.popup",
 			"Its build runs: sh -c mkdir -p bin && cp run.sh bin/run",
-			"These permissions limit what it does through InOut, not what it can do on this Mac.",
+			"These permissions limit what it does through InOut, not what it can do on this computer.",
 			"Install it? [y/N] ",
 		} {
 			if !strings.Contains(out, want) {

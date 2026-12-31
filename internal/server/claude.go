@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -1147,11 +1147,7 @@ func (c *client) pick(m protocol.Message) {
 	default:
 		return
 	}
-	argv := slices.Clone(program)
-	if f.Line > 0 {
-		argv = append(argv, "+"+strconv.Itoa(f.Line))
-	}
-	argv = append(argv, f.Path)
+	argv := append(settings.AtLine(program, f.Line), f.Path)
 	tab, err := c.srv.tabs.NewAfter(m.Tab, "command", filepath.Dir(f.Path), "", argv)
 	if err != nil {
 		// Nothing opened, so the offer waits again.

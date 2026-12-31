@@ -28,9 +28,9 @@ lint:
 	go vet -buildvcs=false ./...
 	cd plugins/tally && go vet -buildvcs=false ./...
 
-# BUMP (patch, minor or major) and SKIP_TESTS=1 are read by scripts/release
-# from the environment, so they're exported. DRY_RUN=1 passes --dry-run.
-export BUMP SKIP_TESTS
+# scripts/release reads these from the environment, so they're exported, and
+# says what each does. DRY_RUN=1 passes --dry-run.
+export BUMP READ SKIP_LINUX SKIP_TESTS
 
 release:
 	scripts/release $(if $(filter 1,$(DRY_RUN)),--dry-run)

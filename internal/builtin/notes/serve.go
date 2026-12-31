@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -401,7 +402,12 @@ func (t tab) notesOpen() bool { return slices.Contains(t.Spaces, notesSpace) }
 
 // notesDir is the notes folder of a project (a git root), as InOut makes
 // it for a tab's notes.
-func notesDir(project string) string { return filepath.Join(project, ".nvim", "fterm", "notes") }
+func (p *plugin) notesDir(project string) string {
+	p.mu.Lock()
+	data := p.dataDir
+	p.mu.Unlock()
+	return paths.NotesFrom(data, project)
+}
 
 // row is one row of a list, as list/set takes it.
 type row struct {
@@ -634,7 +640,7 @@ func (p *plugin) popupAnswered(popup, choice, on string) {
 			}
 		}
 	}
-	if err := notesfile.Delete(notesDir(note.project), note.id); err != nil {
+	if err := notesfile.Delete(p.notesDir(note.project), note.id); err != nil {
 		p.log.Printf("deleting note %s: %v", note.id, err)
 	}
 	p.refresh()
@@ -687,8 +693,15 @@ func (p *plugin) refresh() {
 		note    notesfile.Note
 	}
 	var all []found
+	dirs := map[string]string{} // once each, so one refresh has one answer
 	for _, project := range projects {
-		notes, err := p.notes.List(notesDir(project))
+		dir := p.notesDir(project)
+		same := slices.Contains(slices.Collect(maps.Values(dirs)), dir)
+		dirs[project] = dir
+		if same {
+			continue // a link to one that's listed: a note is listed once
+		}
+		notes, err := p.notes.List(dirs[project])
 		if err != nil {
 			p.log.Printf("reading the notes in %s: %v", project, err)
 		}
@@ -704,7 +717,7 @@ func (p *plugin) refresh() {
 	rows := make([]row, 0, len(all))
 	picks := map[string]pick{}
 	for _, f := range all {
-		id := filepath.Join(notesDir(f.project), f.note.ID+".md")
+		id := filepath.Join(dirs[f.project], f.note.ID+".md")
 		var detail []string
 		if f.note.ClaudeTitle != "" {
 			detail = append(detail, f.note.ClaudeTitle)
@@ -742,7 +755,7 @@ func (p *plugin) refresh() {
 		switch {
 		case p.unread(t.ID):
 			want[t.ID] = "●"
-		case t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(notesDir(t.Project), t.Note+".md")):
+		case t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(dirs[t.Project], t.Note+".md")):
 			want[t.ID] = "✎"
 		}
 	}

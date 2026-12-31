@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
@@ -17,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/desktop"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setups"
@@ -75,6 +77,8 @@ type setupEnv struct {
 	osRelease string // the text of /etc/os-release
 	exists    func(string) bool
 	lookPath  func(string) (string, error)
+	// goDirs is the folders scripts/build finds go in when it isn't on PATH.
+	goDirs []string
 	// fresh is whether InOut has no settings.json here yet.
 	fresh bool
 	// agents is the folder of the person's own agents, "" for none, and agent
@@ -88,6 +92,17 @@ func (e setupEnv) has(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// missingTools is what the updater needs and can't find.
+func (e setupEnv) missingTools() (missing []string) {
+	for _, tool := range []string{"go", "git"} {
+		inDirs := tool == "go" && slices.ContainsFunc(e.goDirs, func(dir string) bool { return e.has(filepath.Join(dir, "go")) })
+		if _, err := e.lookPath(tool); err != nil && !inDirs {
+			missing = append(missing, tool)
+		}
+	}
+	return missing
 }
 
 // runSetup is the steps of `inout setup`, in order. Each checks first and
@@ -165,13 +180,7 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 			say("Updates: on, from %s", tilde(clone, e.home))
 		}
 		if e.lookPath != nil {
-			var missing []string
-			for _, tool := range []string{"go", "git"} {
-				if _, err := e.lookPath(tool); err != nil {
-					missing = append(missing, tool)
-				}
-			}
-			if len(missing) > 0 {
+			if missing := e.missingTools(); len(missing) > 0 {
 				say("The updater needs go and git, and can't find %s.", strings.Join(missing, ", "))
 			}
 		}
@@ -188,7 +197,7 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		if way := clipboard.Way(e.goos, e.getenv, e.lookPath); len(way) > 0 {
 			say("Copying: through %s.", way[0])
 		} else {
-			say("Copying: through the terminal (OSC 52), which only works if the terminal allows it. rpm-ostree install wl-clipboard (then reboot) makes it reliable.")
+			say("Copying: through the terminal (OSC 52), which only works if the terminal allows it. Installing wl-clipboard (on Wayland) or xclip (on X11) makes it reliable.")
 		}
 	}
 
@@ -241,7 +250,7 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 		say("After this computer restarts, a Codex tab comes back as a shell unless you've added a hook. To have it carry on its conversation, see \"Letting InOut know the conversation\" in InOut's docs/agents.md.")
 	}
 	if !claude {
-		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")
+		say("The harness and projects' main agents, the sessions that look after your work, only run on Claude Code. If you install it one day, run inout setup again to connect it.")
 	}
 	return true
 }
@@ -316,8 +325,29 @@ func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
 			say("Couldn't rebuild the font cache: %v. Run fc-cache -f yourself.", err)
 		}
 	}
-	say("Quit Warp completely (not just the window) and open it again to see the change.")
+	say("Quit your terminal app completely (not just the window) and open it again to see the change.")
 	return 1
+}
+
+// removeTheRest says how to remove what --uninstall leaves: InOut itself, and
+// the folders with what the user has made in it. Nothing here deletes those.
+func removeTheRest(exe, home, goos string) string {
+	font := ""
+	if goos == "linux" {
+		font = " If setup wrote an emoji font file for you, run inout setup --undo-emoji-font too."
+	}
+	config, state := tilde(paths.ConfigDir(), home), tilde(paths.StateDir(), home)
+	exe = tilde(exe, home)
+	return fmt.Sprintf(`
+InOut itself is still installed. To remove it too:
+1. Copy out what you want to keep. Step 3 deletes everything in these two folders.
+   %[1]s: your settings, themes, agents and roles.
+   %[2]s: your projects with their forums and boards (projects), your notes (notes), your sessions' notes (tab-notes), the harness's memory (harness), pins (pins), what plugins keep (plugin-data) and the history of your instruction files (instructions.git).
+   These stay where they are: notes in a repo's .nvim/fterm/notes, worktrees made for sessions, and decisions in ~/.claude/decisions.
+2. In InOut, choose %[3]q in the palette. It ends everything running in your tabs.%[5]s
+3. Delete %[4]s, %[4]s.old, %[1]s and %[2]s.
+4. If setup added ~/.local/bin to your shell's PATH and nothing else uses it, take that line out.
+`, config, state, keys.QuitAll.Label(), exe, font)
 }
 
 // appendLine adds line to the end of the file at path, on a line of its
@@ -393,6 +423,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 		ask:       askOnTerminal(stdout),
 		osRelease: string(osRelease),
 		lookPath:  exec.LookPath,
+		goDirs:    []string{"/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/usr/local/go/bin"},
 		fresh:     os.IsNotExist(noSettings),
 		agents:    paths.Agents(),
 		agent:     s.Agent,
@@ -405,7 +436,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 }
 
 var setupFlags = []flagDoc{
-	{"--uninstall", "", "Take the Claude Code hooks and MCP server out again"},
+	{"--uninstall", "", "Take InOut's hooks and MCP server out of Claude Code, and say how to remove the rest"},
 	{"--undo-emoji-font", "", "Remove the font settings file setup wrote"},
 }
 
@@ -440,7 +471,9 @@ func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		return 1
 	}
 	if uninstall {
-		return InstallClaude([]string{"--uninstall"}, stdout, stderr, getenv)
+		code := InstallClaude([]string{"--uninstall"}, stdout, stderr, getenv)
+		fmt.Fprint(stdout, removeTheRest(inoutPath(), home, runtime.GOOS))
+		return code
 	}
 	if undoFont {
 		configHome := getenv("XDG_CONFIG_HOME")
@@ -451,7 +484,7 @@ func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 			fmt.Fprintln(stderr, "inout setup:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "Removed InOut's emoji font settings. Run fc-cache -f, then quit Warp completely and open it again.")
+		fmt.Fprintln(stdout, "Removed InOut's emoji font settings. Run fc-cache -f, then quit your terminal app completely and open it again.")
 		return 0
 	}
 	return runSetup(realSetupEnv(getenv, stdout), stdout, stderr)

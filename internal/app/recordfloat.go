@@ -141,6 +141,13 @@ func (m *Model) openDecisions() tea.Cmd {
 	return m.RunCommandOver(decisionsPlugin, decisionsCommand)
 }
 
+// decisionsOn is whether the Decisions plugin is running, so there's a pane
+// for openDecisions to open.
+func (m *Model) decisionsOn() bool {
+	c, ok := m.pluginCommand(decisionsCommand)
+	return ok && c.Plugin == decisionsPlugin
+}
+
 func (*recordFloat) Name() string                          { return "record" }
 func (*recordFloat) Rect(m *Model, window, term Rect) Rect { return FloatMedium(term) }
 func (*recordFloat) Dims() bool                            { return true }
@@ -155,7 +162,7 @@ func (f *recordFloat) Hints(m *Model) []Hint {
 	if f.picked(m) > 0 {
 		hints = append(hints, Hint{Key: "⏎", Label: "open", Press: "enter"})
 	}
-	if m.Selection().Tab == f.tab { // d opens the open session's
+	if m.Selection().Tab == f.tab && m.decisionsOn() { // d opens the open session's
 		hints = append(hints, Hint{Key: "d", Label: "decisions", Press: "d"})
 	}
 	if m.summariesOff {
@@ -465,8 +472,12 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 		}
 	}
 
-	heading("DECISIONS")
-	if n := openDecisions(facts.Badge); n > 0 {
+	if m.decisionsOn() {
+		heading("DECISIONS")
+	}
+	if n := openDecisions(facts.Badge); !m.decisionsOn() {
+		// Nothing keeps any.
+	} else if n > 0 {
 		add(styledLine{{text: "◆ " + strconv.Itoa(n) + " waiting", style: purple, act: actDecisions}})
 	} else if s := decisionText(facts.Badge); s != "" {
 		add(styledLine{{text: s, style: muted, act: actDecisions}})
