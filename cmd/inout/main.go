@@ -127,6 +127,8 @@ func main() {
 		os.Exit(cli.Setup(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "config":
 		os.Exit(cli.Config(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	case "project":
+		os.Exit(cli.Project(os.Args[2:], os.Stdout, os.Stderr))
 	case "improve":
 		os.Exit(cli.Improve(os.Args[2:], os.Stdout, os.Stderr))
 	case "update":

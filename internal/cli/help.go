@@ -149,6 +149,7 @@ var commands = []command{
 	{"plugin", "Install, list, remove or check plugins, or turn one off or on"},
 	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
 	{"config", "Save your settings, themes, agents and roles as one file, or load one from another computer"},
+	{"project", "Write a project to a plain folder you can read without InOut"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
 	{"update", "Build and install the newest release from InOut's own clone"},
 	{"perf", "Say when InOut was slow, and why"},
@@ -197,6 +198,8 @@ func writeCommands(b *strings.Builder, list []command) {
 // usages is the usage of each command that takes arguments, by the words
 // that name it. Each lives beside the code that parses its arguments.
 var usages = map[string]usage{
+	"project":          projectUsage,
+	"project export":   projectExportUsage,
 	"tab":              tabUsage,
 	"tab new":          tabNewUsage,
 	"tab closed":       tabClosedUsage,

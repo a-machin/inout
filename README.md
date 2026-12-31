@@ -1640,6 +1640,26 @@ If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and 
 
 State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`), such as `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in the lists, whether sessions are grouped by stage, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `bin/` folder with the small program that holds a tab (the server writes it from inside `inout`, tries it, and deletes other builds'), a `zsh/` folder with the lines InOut starts zsh with, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), `finishing.json` (the sessions asked to finish up and stop, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
+### Carrying a project out
+
+`inout project export "Recipe app"` writes a project to `~/recipe-app-project`, or to a folder you name: files you can read, search and keep without InOut.
+
+| In the folder | What it is |
+|---|---|
+| `brief.md` | What the project is for, its repo and its own settings |
+| `notes.md` | The project's notes |
+| `forum.md`, `board.md` | Every post and card |
+| `decisions.md` | Each decision, what was chosen and why |
+| `sessions/` | A page for each session: what it was for, where it got to, its plan and its branch |
+| `files/` | The project's other markdown, such as its plan and briefs |
+| `data/` | The same again as JSON, for programs |
+
+- **It takes out what looks like a password, key or token**, with the check `inout config save` uses, and says where each was. It can miss one, so read the folder through before you give it to anyone. It can also take an ordinary word for one, mostly in writing about tokens. The project itself isn't changed.
+- **Not in it:** the conversations, files that aren't markdown, links to other files, and where things were on this computer. The output and the folder's `README.md` list what was left out. Your own notes about the project are only in it with `--my-notes`.
+- **It's written to a new or empty folder**, and not inside a git repo, where it could be pushed with everything else. InOut never sends it anywhere.
+
+InOut can't make a project from one yet.
+
 ### A project's own settings
 
 The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in the projects list, a click on its name at the top of the sessions list, and "Open ...'s project settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Use main settings", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
@@ -1675,6 +1695,7 @@ The ones you'd run yourself. `inout help <command>` has each one's flags. What C
 | `inout version` | Prints the version |
 | `inout keys` | Shows what key names the terminal sends for each key you press, which is useful for `keys` in settings |
 | `inout config save`, `load`, `undo` | Move your setup to another computer (see Moving a setup to another computer) |
+| `inout project export`, `import` | Write a project to a plain folder, or make a new project from one (see Carrying a project out) |
 | `inout setup` | Sets up Claude Code, or says which other agents it found, and on Linux emoji and copying. `--uninstall` takes Claude Code's part out and `--undo-emoji-font` the emoji one. `inout install-claude` is another name for it |
 | `inout update` | Installs a new release. `--check` only looks, and `--undo` goes back to the build before |
 | `inout plugin install`, `list`, `remove`, `off`, `on`, `doctor` | Manage plugins (see Plugins) |

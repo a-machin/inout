@@ -1,0 +1,459 @@
+package projectfolder
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+var now = time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+
+// put writes text at path, making its folders.
+func put(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// recipe is a state folder with one project, Recipe app. secret is put in each
+// place somebody could have written one.
+func recipe(t *testing.T, secret string) Source {
+	t.Helper()
+	in := t.TempDir()
+	state, decisions := filepath.Join(in, "state"), filepath.Join(in, "decisions")
+	dir := filepath.Join(state, "projects", "recipe-app")
+	js := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	put(t, filepath.Join(state, "work.json"), `[{"id":"recipe-app","name":"Recipe app","created":1798000000,"ticket":"RA-1","repo":"/work/recipe"},
+		{"id":"other","name":"Other"}]`)
+	put(t, filepath.Join(dir, "settings.json"), `{"about":"Finds dinner","colour":"#88c0d0","agent":"claude","model":"haiku"}`)
+	posts := []work.Post{
+		{ID: "p1", At: 1798000100, From: work.From{Tab: "t1", Key: "1A1", Title: "Login page"}, Kind: "question", Text: "Which way?\n" + secret, Affects: []string{"main", "Search"}, Tabs: []string{"t9"}, Later: []string{"t9"}, NeedsUser: true},
+		{ID: "p2", At: 1798000200, From: work.From{Key: "A"}, Kind: "decision", Text: "Yes, go <ahead> & do it", ReplyTo: "p1"},
+		{ID: "p7", At: 1798000300, From: work.From{Tab: "t2", Key: "main", Title: "Shop", Home: "Shop", HomeID: "shop"}, Kind: "note", Text: "Hi", Summary: "A hello"},
+	}
+	var lines strings.Builder
+	for _, p := range posts {
+		lines.WriteString(js(p) + "\n")
+	}
+	put(t, filepath.Join(dir, "forum.jsonl"), lines.String()+`{"id":"p8","at":179`)
+	put(t, filepath.Join(dir, "board.json"), js(map[string]any{"next": 9, "cards": []board.Card{
+		{ID: "b2", Title: "Scale servings", Notes: "By half.\n" + secret, Column: "doing", By: board.From{Key: "A"}, On: "1A1", Added: 1798000001, Moved: 1798000002},
+		{ID: "b5", Title: "Shopping list", Column: "todo", By: board.From{Tab: "t1", Key: "1A1", Title: "Login page"}, Added: 1798000003, Moved: 1798000003},
+	}, "deleted": []any{map[string]any{"id": "b1", "title": "Gone", "column": "todo"}}}))
+	put(t, filepath.Join(dir, "delivered.json"), `{}`)
+	put(t, filepath.Join(dir, "notes.md"), "# Notes\n\nSalt last.\n"+secret+"\n")
+	put(t, filepath.Join(state, "notes", "recipe-app.md"), "Mine alone\n")
+	put(t, filepath.Join(dir, "plan.md"), "# Plan\n"+secret+"\n")
+	put(t, filepath.Join(dir, "briefs", "1A1.md"), "Build the login page\n")
+	put(t, filepath.Join(dir, "page", "one.png"), "\x89PNG")
+	put(t, filepath.Join(dir, "page", "two.py"), "print()")
+	put(t, filepath.Join(dir, ".claude", "settings.md"), "hidden")
+	put(t, filepath.Join(dir, "node_modules", "x", "README.md"), "package")
+	put(t, filepath.Join(state, "tabs.json"), `[
+		{"id":"t1","name":"1A1 Login page","kind":"claude","cwd":"/work/recipe-login","project":"/work/recipe","claudeSession":"c1","projectId":"recipe-app","key":"1A1","title":"Login page","role":"builder","created":1798000010},
+		{"id":"t5","name":"zsh","kind":"shell","cwd":"/work/recipe","projectId":"recipe-app","created":1798000011},
+		{"id":"t6","name":"Elsewhere","kind":"claude","claudeSession":"c6","projectId":"other","created":1798000012}]`)
+	put(t, filepath.Join(state, "tab-record.jsonl"), `{"at":1798000500000,"event":"closed","reason":"close_tab","record":{"id":"t2","name":"Search","kind":"claude","project":"/work/recipe","claudeSession":"c2","projectId":"recipe-app","created":1798000005,"worktree":{"dir":"/work/recipe-search","branch":"search"},"agentNotes":{"notes":["Uses an index"]},"closingAnswers":{"answers":["Nothing left"]}}}`+"\n")
+	put(t, filepath.Join(decisions, "recipe-1234", "session-c1.json"), js(map[string]any{"title": "Login", "summary": "Builds the login page. " + secret,
+		"now": map[string]any{"text": "Writing its tests"}, "plan": []any{map[string]any{"text": "Form", "status": "done"}, map[string]any{"text": "Tests", "status": "active", "steps": []any{map[string]any{"text": "One", "status": "todo"}}}},
+		"links": []any{map[string]any{"url": "https://example.com/pull/1", "label": "PR", "state": "open"}}}))
+	decision := func(id, session, state, section, more string) {
+		put(t, filepath.Join(decisions, "recipe-1234", id+".json"), `{"id":"`+id+`","session":"`+session+`","project":"/work/recipe","state":"`+state+`","section":"`+section+`","kind":"choice","title":"Where `+id+` goes",
+			"scenario":`+js("Sam signs in. "+secret)+`,"options":[{"id":1,"label":"Left","changes":"Moves it left","pros":["near"],"cons":["small"]},{"id":2,"label":"Right"}],"recommendation":{"option":1,"reason":"It's nearer"},"createdAt":"2026-12-24T10:0`+id[1:]+`:00Z"`+more+`}`)
+	}
+	decision("d1", "c1", "sent", "needs-you", `,"answer":{"option":2,"text":"Right, as on the phone","condition":"it fits","answeredAt":"2026-12-24T11:00:00Z"},"outcomes":[{"did":"Moved it"}]`)
+	decision("d2", "c2", "open", "claudes-call", "")
+	decision("d3", "c6", "sent", "needs-you", "")
+	decision("d4", "c-forgotten", "sent", "needs-you", "")
+	decision("d5", "c1", "clarity-check", "needs-you", "")
+	decision("d6", "c-plugin-knows", "sent", "needs-you", "")
+	put(t, filepath.Join(state, "plugin-data", "decisions", "sessions.json"), `{"sessions":{"c-plugin-knows":{"project":"recipe-app","seen":"2026-12-24T10:00:00Z"}}}`)
+	return Source{State: state, Decisions: decisions, OS: "macOS", Version: "v1", Now: now,
+		Branch: func(dir string) string { return "login" }, Remote: func(dir string) string { return "https://sam:pw12345@example.com/recipe.git" }}
+}
+
+func out(t *testing.T, g Gathered) string {
+	t.Helper()
+	to := filepath.Join(t.TempDir(), "recipe-project")
+	if err := g.Write(to); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// everything is every file's name and text under dir.
+func everything(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	all := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		rel, _ := filepath.Rel(dir, path)
+		all[rel] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func TestAProjectIsWrittenOutToRead(t *testing.T) {
+	g, err := recipe(t, "").Gather("recipe APP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := out(t, g)
+	all := everything(t, to)
+	for name, words := range map[string][]string{
+		"README.md":                  {"Recipe app", "2 files in page/", "--my-notes", "1 decision made in this repo"},
+		"brief.md":                   {"Finds dinner", "RA-1", "https://example.com/recipe.git", "model: haiku"},
+		"forum.md":                   {"p2: decision by you", "Yes, go <ahead> & do it", "p7: note by main Shop (from Shop)", "Replies to p1", "Needed you"},
+		"board.md":                   {"To do (1)", "b2 Scale servings", "On it: 1A1", "Added by you"},
+		"decisions.md":               {"Where d1 goes", "**You chose:** Right", "Right, as on the phone", "As long as: it fits", "by 1A1 Login page", "Moved it", "**Claude's call:** Left", "Why: It's nearer"},
+		"notes.md":                   {"Salt last."},
+		"files/plan.md":              {"# Plan"},
+		"files/briefs/1A1.md":        {"login page"},
+		"sessions/1a1-login-page.md": {"Builds the login page", "Branch: login", "Writing its tests", "[x] Form", "https://example.com/pull/1", "It was open"},
+		"sessions/search.md":         {"Branch: search", "Uses an index", "Nothing left", "Closed: "},
+	} {
+		for _, w := range words {
+			if !strings.Contains(all[name], w) {
+				t.Errorf("%s hasn't %q:\n%s", name, w, all[name])
+			}
+		}
+	}
+	for name, text := range all {
+		for _, no := range []string{"/work/recipe", "pw12345", "Mine alone", "Gone", `"t1"`, `"t9"`, "Where d3", "Where d4", "Where d5"} {
+			if strings.Contains(text, no) {
+				t.Errorf("%s has %q in it", name, no)
+			}
+		}
+		if strings.Contains(name, "node_modules") || strings.Contains(name, ".claude") || strings.HasSuffix(name, ".png") {
+			t.Errorf("%s was written out", name)
+		}
+		if fi, err := os.Stat(filepath.Join(to, name)); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v", name, fi.Mode(), err)
+		}
+	}
+}
+
+func TestTheUsersOwnNotesGoOnlyWhenAskedFor(t *testing.T) {
+	s := recipe(t, "")
+	s.MyNotes = true
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := everything(t, out(t, g))["my-notes.md"]; got != "Mine alone\n" {
+		t.Errorf("my-notes.md is %q", got)
+	}
+}
+
+// The board, forum and decisions are the same after writing out, reading in and
+// writing out again, but for the ids of tabs and the mark.
+// planted is one of each kind of secret, and the part nobody may see. They're
+// put together here so that nothing takes this file for a leak.
+var planted = map[string][2]string{
+	"a sentence":     {"The password is hunter2222.", "hunter2222"},
+	"a variable":     {"DB_PASSWORD=hunter2222", "hunter2222"},
+	"an option":      {"deploy --token hunter2222", "hunter2222"},
+	"an AWS key":     {"AKIA" + "Q3EGRTZUIOPLKJHG", "Q3EGRTZUIOPLKJHG"},
+	"a GitHub token": {"ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "a1B2c3D4e5"},
+	"a bearer":       {"Authorization: Bearer abcdef1234567890", "abcdef1234567890"},
+	"a sign-in":      {"postgres://sam:hunter2222@db.example.com/x", "hunter2222"},
+	"a JWT":          {"eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "dozjgNryP4J3"},
+	"a Slack token":  {"xox" + "b-123456789012-abcdefGHIJKL", "abcdefGHIJKL"},
+	"JSON":           {`{"api_key": "hunter2222"}`, "hunter2222"},
+	"a passphrase":   {"passphrase: correct horse battery", "horse battery"},
+	"an API key":     {"s" + "k-live-abc1234567890def", "abc1234567890def"},
+}
+
+func TestNoPlantedSecretGetsOut(t *testing.T) {
+	if len(planted) != 12 {
+		t.Fatalf("%d kinds", len(planted))
+	}
+	for kind, s := range planted {
+		g, err := recipe(t, s[0]).Gather("recipe-app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := everything(t, out(t, g))
+		all["what's said"] = g.Says("~/recipe-project")
+		for name, text := range all {
+			if strings.Contains(text, s[1]) {
+				t.Errorf("%s is in %s", kind, name)
+			}
+		}
+		said := all["what's said"]
+		for _, where := range []string{"post p1, line 2", "card b2's notes, line 2", "notes.md, line 4", "files/plan.md, line 2", "decisions.md, d1", "its summary"} {
+			if !strings.Contains(said, where) {
+				t.Errorf("%s: %q isn't said:\n%s", kind, where, said)
+			}
+		}
+	}
+}
+
+func TestASecretInANameOrASettingIsLeftOut(t *testing.T) {
+	s := recipe(t, "")
+	dir := s.dir("recipe-app")
+	put(t, filepath.Join(dir, "password=hunter2222.md"), "x")
+	put(t, filepath.Join(dir, "settings.json"), `{"about":"The password is hunter2222"}`)
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range everything(t, out(t, g)) {
+		if strings.Contains(name+text, "hunter2222") {
+			t.Errorf("it's in %s", name)
+		}
+	}
+	if len(g.About.Settings) != 0 || !strings.Contains(g.Says("x"), "the setting about") || !strings.Contains(g.Says("x"), "a file's name") {
+		t.Errorf("settings %v, said:\n%s", g.About.Settings, g.Says("x"))
+	}
+}
+
+func TestPlaceRefusesWhereItShouldNotGo(t *testing.T) {
+	in := t.TempDir()
+	put(t, filepath.Join(in, "full", "x"), "")
+	put(t, filepath.Join(in, "file"), "")
+	put(t, filepath.Join(in, "repo", ".git"), "gitdir: x")
+	put(t, filepath.Join(in, "repo", "docs", "x"), "")
+	put(t, filepath.Join(in, "state", "x"), "")
+	put(t, filepath.Join(in, "home", ".git", "x"), "")
+	if err := os.Mkdir(filepath.Join(in, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(in, "repo"), filepath.Join(in, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for to, ok := range map[string]bool{"new": true, "empty": true, "home/new": true, "full": false, "file": false, "repo/docs/new": false, "link/new": false,
+		"state/new": false, "state": false, "none/new": false} {
+		got, err := Place(filepath.Join(in, to), filepath.Join(in, "home"), filepath.Join(in, "state"))
+		if (err == nil) != ok || ok && filepath.Base(got) != filepath.Base(to) {
+			t.Errorf("%s: %q, %v", to, got, err)
+		}
+	}
+}
+
+// A write that fails part way leaves nothing where it was going.
+func TestAWriteThatFailsLeavesNothing(t *testing.T) {
+	in := t.TempDir()
+	g := Gathered{Folder: Folder{Files: []File{{"a.md", "x"}, {"a.md", "y"}}}}
+	if err := g.Write(filepath.Join(in, "out")); err == nil {
+		t.Error("it was written")
+	}
+	if all, _ := os.ReadDir(in); len(all) != 0 {
+		t.Errorf("left %v", all)
+	}
+}
+
+func TestWhereThingsWereIsNotInWhyTheyWereLeftOut(t *testing.T) {
+	s := recipe(t, "")
+	for _, name := range []string{"notes.md", "shut.md"} {
+		path := filepath.Join(s.dir("recipe-app"), name)
+		put(t, path, "x")
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := everything(t, out(t, g))
+	for name, text := range all {
+		if strings.Contains(text, s.State) {
+			t.Errorf("%s has a path in it:\n%s", name, text)
+		}
+	}
+	if !strings.Contains(all["README.md"], "files/shut.md: it can't be read") {
+		t.Errorf("it isn't said:\n%s", all["README.md"])
+	}
+}
+
+// Not by reading a folder with both in it, as a Mac's disk can't have one.
+
+// data/ has all the pages do, for a program to go by.
+func TestTheDataIsTheSame(t *testing.T) {
+	g, err := recipe(t, "").Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := everything(t, out(t, g))
+	var about About
+	var cards boardFile
+	var decisions []Decision
+	var sessions []Session
+	for name, to := range map[string]any{"project": &about, "board": &cards, "decisions": &decisions, "sessions": &sessions} {
+		if err := json.Unmarshal([]byte(all["data/"+name+".json"]), to); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	var posts []work.Post
+	for line := range strings.Lines(all["data/forum.jsonl"]) {
+		var p work.Post
+		if err := json.Unmarshal([]byte(line), &p); err != nil {
+			t.Fatal(err)
+		}
+		posts = append(posts, p)
+	}
+	if about.InoutProject != 1 || about.Name != "Recipe app" || !reflect.DeepEqual(posts, g.Posts) || !reflect.DeepEqual(cards.Cards, g.Cards) || !reflect.DeepEqual(decisions, g.Decisions) || !reflect.DeepEqual(sessions, g.Sessions) {
+		t.Errorf("data has %+v, %+v, %+v, %+v, %+v", about, posts, cards, decisions, sessions)
+	}
+	if len(posts) != 3 || len(cards.Cards) != 2 || len(decisions) != 3 || len(sessions) != 2 || g.Unplaced != 1 {
+		t.Errorf("%d posts, %d cards, %d decisions, %d sessions, %d unplaced", len(posts), len(cards.Cards), len(decisions), len(sessions), g.Unplaced)
+	}
+}
+
+func TestWhatCannotGoIsSaid(t *testing.T) {
+	s := recipe(t, "")
+	dir := s.dir("recipe-app")
+	put(t, filepath.Join(dir, "odd.md"), "a\x00b")
+	put(t, filepath.Join(dir, "latin.md"), strings.Repeat("\xe9a", 400<<10))
+	put(t, filepath.Join(dir, "notes.md"), strings.Repeat("Salt. ", 200<<10))
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := g.Says("x")
+	for _, w := range []string{"files/odd.md: it isn't text", "files/latin.md: it's over 1 MB", "the project's notes: it's over 1 MB", "Your own notes about"} {
+		if !strings.Contains(said, w) {
+			t.Errorf("no %q in:\n%s", w, said)
+		}
+	}
+}
+
+// A post can quote only the password of the one it corrects, without the words
+// that gave it away there, or when that one can't be read.
+func TestACorrectionsQuoteKeepsNoPassword(t *testing.T) {
+	s := recipe(t, "")
+	secret := "DB_PASSWORD=" + "hunter2222"
+	var text strings.Builder
+	for _, p := range []work.Post{{ID: "p1", Text: "It's quick. " + secret}, {ID: "p2", Text: "It's slow.", Corrects: "p1", Wrong: secret}, {ID: "p3", Text: "Rotated.", Corrects: "p1", Wrong: "hunter2222"},
+		{ID: "p4", Text: "It's fast.", Corrects: "p1", Wrong: "It's quick."}, {ID: "p5", Text: "It's neither.", Corrects: "p1"}, {ID: "p6", Text: "Rotated.", Corrects: "p99", Wrong: "hunter2222"}} {
+		p.Kind, p.From, p.ReplyTo = "status", work.From{Key: "1A1"}, p.Corrects
+		line, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text.Write(append(line, '\n'))
+	}
+	put(t, filepath.Join(s.dir("recipe-app"), "forum.jsonl"), text.String())
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := everything(t, out(t, g))
+	for name, text := range all {
+		if strings.Contains(text, "hunter2222") {
+			t.Errorf("the password is in %s", name)
+		}
+	}
+	for _, w := range []string{`Corrects "DB_PASSWORD=[redacted]" in p1`, `Corrects "[redacted]" in p1`, `Corrects "It's quick." in p1`, "Takes back p1", `Corrects "[redacted]" in p99`} {
+		if !strings.Contains(all["forum.md"], w) {
+			t.Errorf("no %q in\n%s", w, all["forum.md"])
+		}
+	}
+}
+
+// What a link goes to may not be the project's, so none is followed.
+func TestALinkIsNotFollowed(t *testing.T) {
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	put(t, elsewhere, `{"cards":[{"id":"b1","title":"Somebody's diary","column":"todo"}]}`)
+	for name, stops := range map[string]bool{"notes.md": false, "extra.md": false, "forum.jsonl": true, "board.json": true} {
+		s := recipe(t, "")
+		path := filepath.Join(s.dir("recipe-app"), name)
+		_ = os.Remove(path)
+		if err := os.Symlink(elsewhere, path); err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.Gather("recipe-app")
+		if stops {
+			if err == nil || !strings.Contains(err.Error(), "a link to another file") {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		all := everything(t, out(t, g))
+		for page, text := range all {
+			if strings.Contains(text, "diary") {
+				t.Errorf("%s: it's in %s", name, page)
+			}
+		}
+		if !strings.Contains(all["README.md"], "it's a link to another file") {
+			t.Errorf("%s isn't said:\n%s", name, all["README.md"])
+		}
+	}
+}
+
+func TestAPipeIsNotWaitedFor(t *testing.T) {
+	for _, name := range []string{"notes.md", "forum.jsonl", "board.json"} {
+		s := recipe(t, "")
+		pipe := filepath.Join(s.dir("recipe-app"), name)
+		_ = os.Remove(pipe)
+		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { _, _ = s.Gather("recipe-app"); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			if f, err := os.OpenFile(pipe, os.O_RDWR, 0); err == nil { // lets it go
+				f.Close()
+			}
+			t.Fatalf("it's still waiting for %s", name)
+		}
+	}
+}
+
+// A session's link to a file here is no use to anybody else, and says where
+// things are.
+func TestOnlyLinksToTheWebAreKept(t *testing.T) {
+	s := recipe(t, "")
+	put(t, filepath.Join(s.Decisions, "recipe-1234", "session-c1.json"), `{"summary":"Builds it","links":[{"url":"file:///work/recipe/x.html"},{"url":"https://example.com/a"},{"url":"javascript:x"}]}`)
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links := g.Sessions[1].Links; len(links) != 1 || links[0].URL != "https://example.com/a" || !strings.Contains(g.Says("x"), "2 links: not a web address") {
+		t.Errorf("%+v, said:\n%s", links, g.Says("x"))
+	}
+}
+
+func TestWhatIsPrintedHasNoEscapeCodes(t *testing.T) {
+	s := recipe(t, "")
+	put(t, filepath.Join(s.dir("recipe-app"), "a\x1b[2J", "x.txt"), "")
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said := g.Says("~/b\x1b[2J"); strings.Contains(said, "\x1b") || !strings.Contains(said, "<U+001B>") {
+		t.Errorf("said %q", said)
+	}
+}
