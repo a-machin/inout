@@ -22,7 +22,7 @@ import (
 
 // harnessPrompt is the first prompt of every Claude the harness tab starts, but
 // for those started while token use is low: their role says to read it first too.
-const harnessPrompt = "Read memory.md in this folder, then wait for A."
+const harnessPrompt = "Read memory.md in this folder, then wait for the user."
 
 // ensureHarness is the harness tab's id, opening it at the top of the top
 // level when there isn't one. A harness brought back from tabs.json (or

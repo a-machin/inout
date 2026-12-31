@@ -16,7 +16,7 @@ fi
 root="$(git rev-parse --show-toplevel)"
 
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker isn't running (start Rancher Desktop), so the Linux tests can't run"
+  echo "Docker isn't running (start Docker Desktop, Rancher Desktop or whatever runs it here), so the Linux tests can't run"
   exit 2
 fi
 

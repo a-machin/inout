@@ -279,6 +279,10 @@ func Help(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "inout %s: %s\n", args[0], what)
 		return 0
 	}
+	if args[0] == "inout" {
+		fmt.Fprintln(stdout, "inout: Opens the InOut window. Run it with no command.")
+		return 0
+	}
 	for _, c := range append(append([]command{}, commands...), internalCommands...) {
 		if c.name == args[0] {
 			fmt.Fprintf(stdout, "inout %s: %s.\nIt is run by InOut rather than by hand.\n", c.name, strings.TrimSuffix(c.what, "."))

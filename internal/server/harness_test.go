@@ -48,7 +48,7 @@ func harnessWant(t *testing.T, session string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(roleArgv(t, role, ""), "--session-id", session, "--", "Read memory.md in this folder, then wait for A.")
+	return append(roleArgv(t, role, ""), "--session-id", session, "--", "Read memory.md in this folder, then wait for the user.")
 }
 
 // startedHarness opens the harness and waits for its Claude to start, then
