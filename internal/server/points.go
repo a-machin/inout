@@ -38,6 +38,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	if e.AgentID != "" {
 		return ""
 	}
+	defer s.tabs.onePointsEvent(tab)()
 	switch e.Name {
 	case "UserPromptSubmit":
 		answering := s.tabs.turn(tab, true)
@@ -97,19 +98,19 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		if !blocked {
 			s.tabs.messageAnswered(tab, e.Running)
 		}
-		// The answers are worked out with no lock held, so what they are to is
-		// read first, and what has changed by the end is left as it is.
-		if was := s.tabs.pointsReplied(tab, ended); len(was) > 0 {
+		// The answers are worked out with the tabs free, and put in with the
+		// rest the reply changes, so no window sees the turn over before them.
+		if was := s.tabs.pointLists(tab); len(was) > 0 {
 			answers := answersTo(was, e.Reply, s.clean)
-			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return answered(lists, was, answers) })
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, was, answers, ended) })
 		}
 	}
 	return ""
 }
 
 // clean is text with its secrets taken out. That can take many milliseconds, so
-// it's never called with a lock held, and always given the whole of a text: half
-// a password isn't known for one.
+// it's never called with the lock on the tabs held, and always given the whole
+// of a text: half a password isn't known for one.
 func (s *Server) clean(text string) string {
 	if s.beforeClean != nil {
 		s.beforeClean()
@@ -151,39 +152,39 @@ func unsettled(l protocol.PointList) bool {
 	return slices.ContainsFunc(l.Points, func(p protocol.Point) bool { return !p.Gone && !points.State(p.State).Settled() })
 }
 
-// answersTo is what reply says of each of lists, by the list's ID and then the
-// point's number, with the secrets taken out by clean. Bare numbers are about
-// the newest, and count in the first reply after its message and no other.
-func answersTo(lists []protocol.PointList, reply string, clean func(string) string) map[string]map[int]points.Answer {
-	out := map[string]map[int]points.Answer{}
+// answersTo is what reply says of each of lists, in their order, by the point's
+// number, with the secrets taken out by clean. Bare numbers are about the
+// newest, and count in the first reply after its message and no other.
+func answersTo(lists []protocol.PointList, reply string, clean func(string) string) []map[int]points.Answer {
+	out := make([]map[int]points.Answer, len(lists))
 	for i, l := range lists {
-		answers := points.Answers(reply, len(l.Points), l.Tag, l.Named || i < len(lists)-1)
-		for n, a := range answers {
+		out[i] = points.Answers(reply, len(l.Points), l.Tag, l.Named || i < len(lists)-1)
+		for n, a := range out[i] {
 			a.Said = cutText(clean(a.Said), pointSaid)
-			answers[n] = a
+			out[i][n] = a
 		}
-		out[l.ID] = answers
 	}
 	return out
 }
 
-// answered is lists with answers, which were worked out from was: what the
-// lists were when the reply came. A list that has gone since was dismissed, or
-// was the oldest of too many, so its answers go with it. One that is new since
-// has none. A point that has
-// been answered again since keeps that, the later of the two.
-func answered(lists, was []protocol.PointList, answers map[string]map[int]points.Answer) []protocol.PointList {
+// replied is lists once a reply has come that says answers of was, which is
+// what they were as it came. All that happens to them meanwhile is that the
+// user dismisses some, and what is dismissed stays so. ended is that the turn
+// is over.
+func replied(lists, was []protocol.PointList, answers []map[int]points.Answer, ended bool) []protocol.PointList {
 	var out []protocol.PointList
-	for _, l := range lists {
-		i := slices.IndexFunc(was, func(w protocol.PointList) bool { return w.ID == l.ID && len(w.Points) == len(l.Points) })
+	for _, l := range onlyNamed(lists, true, ended) {
+		// In a damaged file two can have one ID.
+		i := slices.IndexFunc(was, func(w protocol.PointList) bool {
+			return w.ID == l.ID && w.Tag == l.Tag && len(w.Points) == len(l.Points)
+		})
 		if i >= 0 {
 			l.Points = slices.Clone(l.Points) // windows are sent the old ones
-			for n, a := range answers[l.ID] {
-				p, had := &l.Points[n-1], was[i].Points[n-1]
-				if p.State == had.State && p.Said == had.Said {
-					p.State, p.Said = string(a.State), a.Said
-				}
+			for n, a := range answers[i] {
+				p := &l.Points[n-1]
+				p.State, p.Said = string(a.State), a.Said
 			}
+			was, answers = was[i+1:], answers[i+1:]
 		}
 		if l.Current || unsettled(l) {
 			out = append(out, l)
@@ -257,18 +258,28 @@ func (ts *Tabs) changePoints(tab string, change func([]protocol.PointList) []pro
 	})
 }
 
-// pointsReplied notes that a reply to tab's lists has come, and gives back what
-// they were before it. A message or a reply that comes while this one is read
-// then finds them as if it had been. ended is that the turn is over. Its caller
-// puts the answers in with changePoints, which tells the windows and saves.
-func (ts *Tabs) pointsReplied(tab string, ended bool) (was []protocol.PointList) {
+// onePointsEvent waits until tab's points have taken the last event of its
+// Claude's, and has the next wait until done is called. So of two replies the
+// later wins, and a message finds the reply before it read. No other tab waits.
+func (ts *Tabs) onePointsEvent(tab string) (done func()) {
+	ts.mu.Lock()
+	e := ts.tabs[tab]
+	ts.mu.Unlock()
+	if e == nil {
+		return func() {}
+	}
+	e.pointsMu.Lock() // never with ts.mu held
+	return e.pointsMu.Unlock
+}
+
+// pointLists is tab's lists. They are never changed in place.
+func (ts *Tabs) pointLists(tab string) []protocol.PointList {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if e := ts.tabs[tab]; e != nil {
-		was = e.tab.Record.Points
-		e.tab.Record.Points = onlyNamed(was, true, ended)
+		return e.tab.Record.Points
 	}
-	return was
+	return nil
 }
 
 // turn notes whether tab's Claude is on a turn, and says whether it was.

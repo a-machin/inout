@@ -178,6 +178,7 @@ type entry struct {
 	contextAt      time.Time             // when the transcript was last read for the context figure
 	readingContext bool                  // a read of it is going
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
+	pointsMu       sync.Mutex            // held while the points take one of its Claude's events (see onePointsEvent)
 	answersUser    bool                  // it has yet to reply to a message of the user's (see usersTurn)
 	owesUser       bool                  // it has replied, with something left running for that message
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
