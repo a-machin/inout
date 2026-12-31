@@ -7,10 +7,9 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // maxAgentNotes is the most notes a session has, and agentNoteLength the most
@@ -92,7 +91,7 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	var length, position []int
 	left := 0
 	for i, n := range notes {
-		n = claude.OneLineWhole(ansi.Strip(n))
+		n = claude.OneLineWhole(unseen.Said(n))
 		switch {
 		case n == "", slices.Contains(kept, n):
 		case slices.Contains(cleared, n):

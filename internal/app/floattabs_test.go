@@ -259,6 +259,9 @@ func TestDrawFloatRowsCleansTitles(t *testing.T) {
 			t.Errorf("%q is drawn %q, want %q", title, got, want)
 		}
 	}
+	if got := m.drawFloatRows(row("npm\x1b]0;SECRET\x07"), "a", 0, floatColW, 1)[0]; strings.Contains(got, "SECRET") || strings.Contains(got, "\x07") {
+		t.Errorf("words in a code are drawn: %q", got)
+	}
 }
 
 // A click is on the row drawn there, at both widths and however far the

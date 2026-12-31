@@ -785,6 +785,9 @@ func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) 
 	if err := settings.CheckAbout(a.About); err != nil {
 		return "", roles.Role{}, err
 	}
+	if _, err := saidPrompt(a.Prompt); err != nil {
+		return "", roles.Role{}, err
+	}
 	if a.Agent != "" || a.Model != "" {
 		if _, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return "", roles.Role{}, err

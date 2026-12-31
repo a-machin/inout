@@ -46,6 +46,10 @@ func TestLooseEndsAreRecorded(t *testing.T) {
 			t.Fatalf("%q: shows %+v", c.ends, got)
 		}
 	}
+	setEnds(t, srv, id, "Not run.\x1b]0;SECRET\x07")
+	if got := looseIn(srv, ts, id).Ends; !slices.Equal(got, []string{"Not run. (11 hidden characters taken out)"}) {
+		t.Fatalf("words in a code left %q", got)
+	}
 	setEnds(t, srv, id, "the key is password: hunter2horse\x1b[31m")
 	if got := looseIn(srv, ts, id).Ends; len(got) != 1 || strings.Contains(got[0], "hunter2horse") || strings.Contains(got[0], "\x1b") {
 		t.Fatalf("not cleaned: %q", got)

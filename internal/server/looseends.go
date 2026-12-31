@@ -16,12 +16,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // maxLooseEnds is the most a session has, and looseEndLength the most
@@ -128,7 +127,7 @@ func applyLooseEnds(r store.TabRecord, ends []string, at int64) (*store.LooseEnd
 	}
 	left := 0
 	for i, e := range ends[:min(len(ends), maxNotesSent)] {
-		e = claude.OneLineWhole(ansi.Strip(cleanSecrets(e)))
+		e = claude.OneLineWhole(cleanSecrets(unseen.Said(e)))
 		switch n := utf8.RuneCountInString(e); {
 		case e == "", slices.Contains(next.Ends, e):
 		case slices.Contains(next.Fine, e):

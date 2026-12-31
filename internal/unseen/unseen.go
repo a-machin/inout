@@ -56,6 +56,44 @@ func Hidden(s string) int {
 	return n
 }
 
+// First says what the first thing is that Out would change in s and where, for a
+// refusal: who wrote it can't see it either. It's "" when there's nothing.
+func First(s string) string { return Where(s, Out(s)) }
+
+// Where is First for s cleaned to be said.
+func Where(s, said string) string {
+	i := 0
+	for i < len(s) {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if q, m := utf8.DecodeRuneInString(said[min(i, len(said)):]); q != r || m != n {
+			break
+		}
+		i += n
+	}
+	if i == len(s) {
+		return ""
+	}
+	r, n := utf8.DecodeRuneInString(s[i:])
+	what := fmt.Sprintf("%U", r)
+	switch {
+	case r == '\x1b':
+		what = "a terminal code"
+	case r == '\r':
+		what = "a return"
+	case r == utf8.RuneError && n == 1:
+		what = "a byte that isn't text"
+	case unicode.IsSpace(r):
+		what = "an unusual space, " + what
+	}
+	line := strings.Count(s[:i], "\n") + 1
+	before := []rune(s[strings.LastIndexByte(s[:i], '\n')+1 : i])
+	if len(before) == 0 {
+		return fmt.Sprintf("%s at the start of line %d", what, line)
+	}
+	const most = 20
+	return fmt.Sprintf("%s on line %d, after %q", what, line, string(before[max(len(before)-most, 0):]))
+}
+
 // Count is s without the characters that don't show, and how many there were. An
 // unusual space made a plain one counts too, as a path with one is another path
 // without it. Of a terminal code only the escape goes, so the rest is seen.
@@ -64,9 +102,9 @@ func Count(s string) (string, int) {
 	return replace(s, func(rune) string { n++; return "" }, func() { n++ }), n
 }
 
-// Wordless is the terminal codes with only numbers in them: they colour what's after
-// them, move the cursor or clear the screen.
-var Wordless = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+// Wordless is the terminal codes with no words in them: they colour what's after
+// them, move the cursor, clear the screen or pick a set of letters.
+var Wordless = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][0-9A-Z]|[78=>])`)
 
 // Codes is s without its terminal codes, and how many characters were in them, as a
 // terminal shows none of the words in one. Wordless ones don't count: programs'
@@ -91,6 +129,8 @@ func Said(s string) string { return With(Text(s)) }
 // others', which are never changed.
 func SaidBut(s string, own ...string) string {
 	own = slices.DeleteFunc(slices.Clone(own), func(w string) bool { return w == "" || Out(w) == w })
+	// The longest first, as one can be part of another.
+	slices.SortStableFunc(own, func(a, b string) int { return len(b) - len(a) })
 	return With(textBut(s, own))
 }
 
@@ -167,7 +207,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	var before rune // the character before r in s, 0 at the start, or gone
-	spaced := false // whether the last one written is a space
+	var spaced rune // the last one written when it's a space, or 0
 	var base rune   // the emoji a joiner would join to the next, whatever its colour
 	inWord, inEmoji := 0, 0
 	sinceBreak := 0   // letters since the last break kept, or a space
@@ -177,7 +217,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 	for i := 0; i < len(s); {
 		if n := flag(s[i:]); n > 0 {
 			b.WriteString(s[i : i+n])
-			i, before, base, spaced, inWord, inEmoji, sinceBreak, under, marks = i+n, 0, 0, false, 0, 0, 0, 0, 0
+			i, before, base, spaced, inWord, inEmoji, sinceBreak, under, marks = i+n, 0, 0, 0, 0, 0, 0, 0, 0
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -199,7 +239,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 				odd()
 			}
 			b.WriteRune(as)
-			inWord, sinceBreak, under, marks, before, base, spaced = 0, 0, 0, 0, r, 0, true
+			inWord, sinceBreak, under, marks, before, base, spaced = 0, 0, 0, 0, r, 0, as
 			continue
 		case shows(r) && fits(before, under, r, marks):
 			if anyones(r) {
@@ -241,7 +281,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 			before, base = gone, 0
 			continue
 		}
-		before, spaced = r, false
+		before, spaced = r, 0
 	}
 	return b.String()
 }
@@ -330,15 +370,17 @@ func fits(before, under, r rune, marks int) bool {
 
 // space is what the space r is written as: a line's end as one, and one that keeps
 // words together, which are in the names of files and in French and Japanese, as it
-// is when no other comes before it.
-func space(r rune, spaced bool) rune {
+// is when no other kind comes before it on its line. Trees of folders have two
+// together, and Japanese and Chinese start a paragraph with them. last is the space
+// written just before it, 0 for none.
+func space(r, last rune) rune {
 	switch r {
 	case ' ', '\n', '\t':
 		return r
 	case '\u2028', '\u2029':
 		return '\n'
 	case '\u00a0', '\u202f', '\u3000':
-		if !spaced {
+		if last == 0 || last == '\n' || last == r {
 			return r
 		}
 	}

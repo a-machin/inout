@@ -295,7 +295,10 @@ func TestNothingHiddenIsSentToATab(t *testing.T) {
 		"a path with an emoji":           {"claude", false, "/work/\u2b50\ufe0f shop", false},
 		"to a Claude started in a shell": {"shell", true, tags, true},
 		"to a shell":                     {"shell", false, "rm -r build\u200b", true},
-		"a key to a shell":               {"shell", false, "\x03\x1b[A", false},
+		"a key to a shell":               {"shell", false, "\x03\x1b[A\x1bOA\x1b]", false},
+		"words in a code to a shell":     {"shell", false, "a\x1b]0;SECRET\x07b", true},
+		"a tree to a Claude":             {"claude", false, "shop\n\u2502\u00a0\u00a0 \u251c\u2500\u2500 a", false},
+		"Enter to a Claude":              {"claude", false, "yes\r", true},
 	} {
 		tab := &Tab{Record: store.TabRecord{Kind: c.kind}}
 		if c.claude {
@@ -308,7 +311,7 @@ func TestNothingHiddenIsSentToATab(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "b")
 	withSession(ts, ids["b"], "sess-1")
 	tabID, _ := startID(t, srv, "new-tab", ids["b"], map[string]any{"kind": "shell"})
-	if _, fail := opCall(t, srv, "send-tab", ids["b"], map[string]any{"id": tabID, "text": tags}); !strings.Contains(fail, "nothing was typed") {
+	if _, fail := opCall(t, srv, "send-tab", ids["b"], map[string]any{"id": tabID, "text": tags}); !strings.Contains(fail, "nothing was typed") || !strings.Contains(fail, "on line 1, after \"hello\"") {
 		t.Errorf("send_to_tab gave %q", fail)
 	}
 }
@@ -352,6 +355,16 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 		t.Errorf("a session's command with something hidden in it gave %q", fail)
 	}
 	startID(t, srv, "new-tab", own.Record.ID, command)
+	coded := map[string]any{"kind": "command", "argv": []string{"echo", "All fine.\x1b]0;SECRET\x07"}}
+	if _, fail := opCall(t, srv, "new-tab", theirs.Record.ID, coded); !strings.Contains(fail, "a terminal code on line 1, after \"All fine.\", in part 2") {
+		t.Errorf("a session's command with words in a code gave %q", fail)
+	}
+	if _, err := callMethod(t, srv, "tab/open", coded); err == nil || !strings.Contains(err.Error(), "a terminal code") {
+		t.Errorf("a plugin's with words in a code gave %v", err)
+	}
+	if err := argvHides([]string{"printf", "\x1b[31mred"}); err != nil {
+		t.Errorf("a colour gave %v", err)
+	}
 	if _, err := callMethod(t, srv, "tab/open", command); err == nil || !strings.Contains(err.Error(), "don't show") {
 		t.Errorf("a plugin's gave %v", err)
 	}
@@ -376,6 +389,14 @@ func TestNoRoleWithSomethingHiddenIsWritten(t *testing.T) {
 	if _, fail := opCall(t, srv, "role-write", ids["harness"], args); !strings.Contains(fail, "don't show") {
 		t.Errorf("the harness's gave %q", fail)
 	}
+	for _, what := range []string{"\x1b[31mred", "a\u2003b"} { // changed when it's read, so not what the user saw
+		if err := noneHidden(what); err == nil {
+			t.Errorf("a role can have %+q", what)
+		}
+	}
+	if err := noneHidden("shop\n\u2502\u00a0\u00a0 \u251c\u2500\u2500 till"); err != nil {
+		t.Errorf("a tree of folders gave %v", err)
+	}
 	if _, asked, fail := yesCall(t, srv, "role-write", ids["agent"], askYes, args); len(asked) > 0 || !strings.Contains(fail, "don't show") {
 		t.Errorf("a session's asked %d times and gave %q", len(asked), fail)
 	}
@@ -394,6 +415,11 @@ func TestAnAgentHidesNothingInAStandingProject(t *testing.T) {
 	was := json.RawMessage(`[{"name": "Garden", "prompt": "a\u200b"}]`)
 	if got := hiddenIn(was); len(got) != 1 || got[0] != "a\u200b" {
 		t.Errorf("found %+q", got)
+	}
+	srv, _, ids = ownServer(t, `{"standingProjects": [{"name": "Garden", "prompt": "a\u200b"}]}`, "agent")
+	value = `[{"name": "Garden", "prompt": "a\u200b", "cwd": "/tmp"}]`
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "standingProjects", Value: &value}); fail != "" || len(asked) != 1 {
+		t.Errorf("a change beside the user's own prompt asked %d times and gave %q", len(asked), fail)
 	}
 }
 

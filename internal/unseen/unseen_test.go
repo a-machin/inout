@@ -49,6 +49,9 @@ func TestLanguagesAndEmojiAreLeftAlone(t *testing.T) {
 		"Thai":                  "\u0e44\u0e17\u0e22\u200b\u0e14\u0e35",
 		"a file's name":         "Shot at 10.30\u202fAM.png, 5\u00a0kg, \u6771\u3000\u4eac",
 		"a Windows line":        "one\r\ntwo",
+		"a tree of folders":     "shop\n\u251c\u2500\u2500 till\n\u2502\u00a0\u00a0 \u251c\u2500\u2500 a\n\u2502\u00a0\u00a0 \u2502\u00a0\u00a0 \u2514\u2500\u2500 b",
+		"Japanese paragraphs":   "\u4e00\u884c\u76ee\u3002\n\u3000\u4e8c\u884c\u76ee\u3002",
+		"Chinese paragraphs":    "\u3000\u3000\u7b2c\u4e00\u6bb5\u3002\r\n\u3000\u3000\u7b2c\u4e8c\u6bb5\u3002",
 		"Telugu at an end":      "\u0c2b\u0c4b\u0c28\u0c4d\u200c \u0c2b\u0c4b\u0c28\u0c4d\u200c.",
 		"a Khmer sign":          "\u1794\u200c\u17ca\u17b8",
 		"a terminal's pictures": "\U0001cc21\U0001cd00",
@@ -107,6 +110,8 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"a\x1b]0;SECRET", "a (10 hidden characters taken out)"}, // with no end
 		{"a\rb", "a b"},
 		{"a\x1b[2Jb", "ab"},
+		{"\x1b(Bdone\x1b7\x1b=", "done"},
+		{"a \u00a0b\u00a0\u3000c", "a  b\u00a0 c (2 hidden characters taken out)"},
 		{"\x1b[1;31mred\x1b[0m", "red"}, // nor do these, which have no words
 		{"\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u200c\u0645", "\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u0645 (1 hidden character taken out)"},
 		{"\u0915\u200c\u0915\u200c\u0915", "\u0915\u0915\u0915 (2 hidden characters taken out)"},
@@ -268,9 +273,29 @@ func TestTheUsersWordsAreLeftAlone(t *testing.T) {
 		own:                                    own,
 		"a\u200bb " + own + " c\u200bd " + own: "ab " + own + " cd " + own + " (2 hidden characters taken out)",
 		"other\u200bwords":                     "otherwords (1 hidden character taken out)",
+		own + "\u200b" + own:                   own + own + " (1 hidden character taken out)",
+		own + " e\u200bf":                      own + " e\u200bf", // typed too, and the shorter is in it
 	} {
-		if got := SaidBut(in, "", "words", own); got != want {
+		if got := SaidBut(in, "", "words", own, own+" e\u200bf"); got != want {
 			t.Errorf("%+q became %+q, want %+q", in, got, want)
+		}
+	}
+}
+
+// A refusal says what to take out, and where, as whoever wrote it can't see it.
+func TestFirstSaysWhereItIs(t *testing.T) {
+	for s, want := range map[string]string{
+		"plain \u2b50\ufe0f":           "",
+		"rm -r build\u200b x":          `U+200B on line 1, after "rm -r build"`,
+		"\u200b/clear":                 "U+200B at the start of line 1",
+		"one\ntwo\x1b[31m red":         `a terminal code on line 2, after "two"`,
+		"yes\r":                        `a return on line 1, after "yes"`,
+		"a\n\u2003b":                   "an unusual space, U+2003 at the start of line 2",
+		"a\xffb":                       `a byte that isn't text on line 1, after "a"`,
+		"0123456789012345678901\u200b": `U+200B on line 1, after "23456789012345678901"`,
+	} {
+		if got := First(s); got != want {
+			t.Errorf("%+q: %q, want %q", s, got, want)
 		}
 	}
 }

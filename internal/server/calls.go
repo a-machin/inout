@@ -495,6 +495,9 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := saidPrompt(a.Prompt); err != nil { // before a worktree is made for it
+		return nil, err
+	}
 	cwd := a.Cwd
 	if a.Worktree != "" {
 		repo := ""

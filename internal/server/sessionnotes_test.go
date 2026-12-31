@@ -105,6 +105,10 @@ func TestSessionNotesMadeSafe(t *testing.T) {
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"red line"}) {
 		t.Fatalf("stored %q", notes)
 	}
+	setNotes(t, srv, id, "Done.\x1b]0;SECRET\x07")
+	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"Done. (11 hidden characters taken out)"}) {
+		t.Fatalf("words in a code left %q", notes)
+	}
 }
 
 func TestSessionNotesOnlyASession(t *testing.T) {

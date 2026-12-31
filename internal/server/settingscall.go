@@ -30,6 +30,7 @@ import (
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -526,8 +527,10 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 			}
 			// Their prompts are typed as they are. One that's there already is the user's.
 			had := hiddenIn(was)
-			if slices.ContainsFunc(hiddenIn(to), func(v string) bool { return !slices.Contains(had, v) }) {
-				return nil, errors.New("that value has characters in it that don't show, which the user couldn't see: take them out")
+			for _, v := range hiddenIn(to) {
+				if !slices.Contains(had, v) {
+					return nil, fmt.Errorf("that value has characters in it that don't show, which the user couldn't see. The first is %s: take them out", unseen.First(v))
+				}
 			}
 			if setupfile.OverHiddenPrompt(was, to) {
 				return nil, errors.New("one of those projects has a prompt that wasn't shown to you, and this would write over it: give it a new prompt, or the user can make the change in Settings")

@@ -43,14 +43,25 @@ var (
 // has something in it that the user can't see. It's never changed instead, as it can
 // be a command or have a path in it. A shell and what runs in it take keys too.
 func sentHides(tab *Tab, text string) error {
+	first := unseen.First(text)
 	if tab != nil && !runsClaude(tab) && !otherAgent(tab) {
-		text = noKeys(text)
+		first = unseen.First(noKeys(text))
+		if bare := wordsInCode.ReplaceAllString(text, ""); bare != text {
+			first = unseen.Where(text, bare)
+		}
 	}
-	if n := unseen.Hidden(text); n > 0 {
-		return fmt.Errorf("can't take that text, as it has characters in it that don't show (%d) and the user couldn't see them. So nothing was typed: send it without them", n)
+	switch {
+	case first == "":
+		return nil
+	case strings.HasPrefix(first, "a return"):
+		first += " (enter presses Enter once it's typed)"
 	}
-	return nil
+	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: send it without them", first)
 }
+
+// wordsInCode is the start of a terminal code that can have words in it, such as a
+// title, with something in it. The start alone is a key held with alt.
+var wordsInCode = regexp.MustCompile(`\x1b[\]PX^_][^[:cntrl:]]`)
 
 // noKeys is text without its control characters, which a shell or a program can be
 // sent, so that what's hidden in the rest is looked for alone.
@@ -64,10 +75,17 @@ func noKeys(text string) string {
 }
 
 // argvHides is why a command can't be run for a session or a plugin: like what's sent
-// to a shell, it can't have something in it that the user can't see.
+// to a shell, it can't have something in it that the user can't see. Nor can it have
+// words in a terminal code, as it can start an agent, which would read them.
 func argvHides(argv []string) error {
-	if slices.ContainsFunc(argv, func(a string) bool { return hides(noKeys(a)) }) {
-		return errors.New("the command has characters in it that don't show, which the user couldn't see: take them out")
+	for i, a := range argv {
+		first := unseen.First(noKeys(a))
+		if bare, n := unseen.Codes(a); n > 0 {
+			first = unseen.Where(a, bare)
+		}
+		if first != "" {
+			return fmt.Errorf("the command has characters in it that don't show, which the user couldn't see. The first is %s, in part %d of it: take them out", first, i+1)
+		}
 	}
 	return nil
 }
@@ -100,6 +118,9 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 			return errAsleep // it began to go to sleep meanwhile
 		}
 		from, _ := s.callerRecord("send-tab", caller)
+		if err := sentHides(tab, text); err != nil { // a Claude may have started in it
+			return fmt.Errorf("%s %w", s.calledTab(id), err)
+		}
 		why := typingHeld(tab, openedBy(from, tab.Record))
 		if why == nil {
 			why = untypable(tab, text) // which refuses keys in it

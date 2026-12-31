@@ -22,7 +22,10 @@ What's stored is never changed either. Text is cleaned on its way out.
 | A role, or a standing project's prompt, that an agent writes | Refused |
 | A path field in an answer from InOut's own tools | Left as it is, with a warning beside the answer |
 | The names or allowed values a plugin's tool takes | The tool is listed as turned off |
-| Words inside a terminal code | Taken out and counted. A code with only numbers in it, for a colour or the cursor, goes without a note |
+| Words inside a terminal code | Taken out and counted. A code with no words in it, for a colour or the cursor, goes without a note |
+| Spaces of an unusual width | Made plain, and counted. No-break and full-width ones stay when they start a line, follow one of the same kind or stand alone, as in a tree of folders or a Chinese paragraph |
+
+A refusal names the first thing to take out and where it is, as whoever wrote it can't see it either.
 
 JSON is cleaned one string at a time, as what the string says and not how it's written, so it stays valid.
 
@@ -38,6 +41,7 @@ InOut's main agent agreed to both on 31 December 2026.
 - Characters that a language or an emoji needs are kept, so they leave a little room for a signal. The rule limits how many there can be, and doesn't bring it to none.
 - The marks that set the direction of Hebrew and Arabic are taken out, with the note, though some people do write with them.
 - Some text that's only for the screen, such as a plugin's badge or a program's title, loses its terminal codes on the server before anything counts them, so there's no note.
+- The one-line summary of a post in a list has words in a terminal code taken out with no note. Reading the post itself gives it.
 - InOut knows what the user typed in a plugin's box from `input/show`. It can't know what they typed on a page the plugin draws itself, so that's cleaned like the plugin's other words.
 - The form for a set of goes takes characters that don't show out of the name, the job and the ways without a word, the user's own too. It did before this.
 - An agent that writes in the forum's or the board's file by hand could give the user's name as the author.

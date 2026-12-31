@@ -607,7 +607,7 @@ func (ts *Tabs) openingRecord(o Opening, cwd string) (rec store.TabRecord, first
 func saidPrompt(prompt string, own ...string) (string, error) {
 	said := unseen.SaidBut(prompt, own...)
 	if start := strings.TrimSpace(said); said != prompt && (strings.HasPrefix(start, "/") || strings.HasPrefix(start, "!")) {
-		return "", errors.New("a prompt that's a command can't have characters in it that don't show, as the user couldn't see them: take them out")
+		return "", fmt.Errorf("a prompt that's a command can't have characters in it that don't show, as the user couldn't see them. The first is %s: take them out", unseen.Where(prompt, said))
 	}
 	return said, nil
 }
