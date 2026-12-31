@@ -69,7 +69,7 @@ func TestAshsWords(t *testing.T) {
 		types("You are `0D1 Weekly digest`. Read the brief").
 		types("New forum post for you from main, status: x").
 		types("The user sent you card b3 from the project board. It's now in doing.\n\nDon't use tabs").
-		types("Read memory.md in this folder, then wait for A.").
+		types("Read memory.md in this folder, then wait for the user.").
 		types("<system-reminder>only this</system-reminder>").
 		queued("x", "task-notification").
 		attachment(obj{"type": "queued_command", "prompt": "peer", "commandMode": "prompt", "origin": obj{"kind": "peer"}}).

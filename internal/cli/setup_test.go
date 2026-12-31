@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AaronMachin/inout/internal/keys"
 )
 
 func writeExe(t *testing.T, path, body string) {
@@ -232,7 +234,7 @@ func TestRunSetupWritesTheEmojiFontWhenAsked(t *testing.T) {
 	if _, err := os.Stat(conf); err != nil {
 		t.Fatalf("no font file:\n%s", out)
 	}
-	if cached != 1 || !strings.Contains(out, "Quit Warp completely") {
+	if cached != 1 || !strings.Contains(out, "Quit your terminal app completely") {
 		t.Errorf("cache rebuilt %d times:\n%s", cached, out)
 	}
 	// Without ask it only says so.
@@ -279,7 +281,7 @@ func TestRunSetupEmojiFontTwice(t *testing.T) {
 	r.run(t)
 	asks := len(r.asks)
 	out, _ := r.run(t)
-	if len(r.asks) != asks || strings.Contains(out, "Quit Warp") || strings.Contains(out, "Emoji font") {
+	if len(r.asks) != asks || strings.Contains(out, "Quit your terminal") || strings.Contains(out, "Emoji font") {
 		t.Errorf("second run asked or reported again (asks %d -> %d):\n%s", asks, len(r.asks), out)
 	}
 	if !strings.Contains(out, "Everything was already set up") {
@@ -347,5 +349,41 @@ func TestSetupUpdatesLineShowsOrigin(t *testing.T) {
 	}
 	if got := cloneOrigin(dir); got != "https://example.test/inout" {
 		t.Errorf("origin %q", got)
+	}
+}
+
+// Go in one of the folders scripts/build looks in is no reason to say the
+// updater can't find it.
+func TestGoOffPathIsFound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := func(tool string) (string, error) { return "", errors.New("no " + tool) }
+	for _, c := range []struct {
+		env  setupEnv
+		want string
+	}{
+		{setupEnv{lookPath: missing}, "go git"},
+		{setupEnv{lookPath: missing, goDirs: []string{t.TempDir(), dir}}, "git"},
+	} {
+		if got := strings.Join(c.env.missingTools(), " "); got != c.want {
+			t.Errorf("missing %q, want %q", got, c.want)
+		}
+	}
+}
+
+// Uninstalling says where the user's own things are before how to delete them.
+func TestUninstallSaysHowToRemoveTheRest(t *testing.T) {
+	t.Setenv("INOUT_CONFIG_DIR", "/home/sam/.config/inout")
+	t.Setenv("INOUT_STATE_DIR", "/home/sam/.local/share/inout")
+	got := removeTheRest("/home/sam/.local/bin/inout", "/home/sam")
+	at := -1
+	for _, want := range []string{"~/.config/inout has your settings", "~/.local/share/inout/notes", ".nvim/fterm/notes", keys.QuitAll.Label(), "Delete ~/.local/bin/inout, ~/.local/bin/inout.old, ~/.config/inout and ~/.local/share/inout."} {
+		i := strings.Index(got, want)
+		if i <= at {
+			t.Errorf("%q is missing or too early in\n%s", want, got)
+		}
+		at = i
 	}
 }

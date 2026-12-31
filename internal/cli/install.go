@@ -14,7 +14,7 @@ var pluginHookEvents = claudewire.PluginHookEvents
 
 // InstallClaude is the Claude Code part of `inout setup`, and all of
 // `inout setup --uninstall` (install-claude is another name for setup). It puts
-// inout hook into Claude Code's user settings beside the floatterm's hook, and
+// inout hook into Claude Code's user settings beside any others, and
 // registers inout mcp with `claude mcp add`, or takes both out. Everything
 // else in the settings is left byte for byte as it was.
 func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) string) int {
@@ -46,10 +46,10 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 	}
 
 	if claudeErr != nil {
-		install := " Install it with: " + claudeInstallCommand
 		if uninstall {
-			return fail(errors.New("couldn't find claude, so the inout MCP server is still registered." + install + ", then run: claude mcp remove --scope user inout"))
+			return fail(errors.New("couldn't find claude, so InOut's MCP server may still be registered. If you use Claude Code again, run: claude mcp remove --scope user inout"))
 		}
+		install := " Install it with: " + claudeInstallCommand
 		return fail(fmt.Errorf("couldn't find claude, so the inout MCP server isn't registered.%s, then run: claude mcp add --scope user inout -- %s mcp", install, shellQuote(inout)))
 	}
 	mcpChanged, err := registerMCP(claude, inout, uninstall, stdout)

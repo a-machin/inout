@@ -347,7 +347,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 	}
 	said += heldSays(held)
 	if now.Sub(when) > carryLate {
-		said += ". Late: it was set for " + timetext.Soon(when, now) + ", when InOut was closed or the Mac asleep"
+		said += ". Late: it was set for " + timetext.Soon(when, now) + ", when InOut was closed or the computer asleep"
 	}
 	return name + said
 }
@@ -524,7 +524,7 @@ func (s *Server) setCarry(project, text string) string {
 	if project == "" {
 		said += heldSays(s.carryHeld(s.carryScope("", nil), at.Unix()))
 	}
-	return said + ". A Mac that's asleep won't wake for it: they start once it's awake"
+	return said + ". A computer that's asleep won't wake for it: they start once it's awake"
 }
 
 // carryMessage is what the windows are sent.

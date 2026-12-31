@@ -202,17 +202,17 @@ func TestPromptListsTabs(t *testing.T) {
 	}
 	got := Prompt("Where is it?", &tabs[0], tabs, home+"/.claude/projects", home+"/.claude/decisions")
 	want := strings.Join([]string{
-		"You're running in a tab of InOut, A's terminal app. A opened you to help them find their way around their Claude sessions and their work: which session did what, where something is, whether something got done. Their question is your first prompt.",
-		"A asked from tab 1 (deploy\nwork), in ~/w/deploy, which is the folder you're running in.",
+		"You're running in a tab of InOut, the user's terminal app. They opened you to help them find their way around their Claude sessions and their work: which session did what, where something is, whether something got done. Their question is your first prompt.",
+		"The user asked from tab 1 (deploy\nwork), in ~/w/deploy, which is the folder you're running in.",
 		"The tabs open now, one per line: its number (one like yours is A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript.\n" +
 			"1 | id: a1 | name: deploy work | folder: ~/w/deploy | title: Fix the deploy | summary: Deploys fail | transcript: /t/s1.jsonl\n" +
 			"2 | id: a2 | name: shell | folder: /srv\n" +
 			"A1 | id: a3 | name: Where's the spec? | folder: ~/w | title: Spec\n" +
 			"A2 | id: a4 | name: Did it merge? | folder: ~/w",
 		"Sessions that aren't open any more are the .jsonl transcripts under " + home + "/.claude/projects/, one folder per project folder.",
-		"Decisions A has made or been asked for are under " + home + `/.claude/decisions/<repo>/d<n>.json, one JSON file each, with its title, group, scenario, options, answer (the option chosen, and any text A gave) and the session it came from (` + "`session`" + `, the id of a transcript above). When A asks something vague like "I made a decision about the size budget, what was it?", search them (rg over that folder) before anything else, and say which session it came from. Ignore folders whose name contains "replay": they're from test runs, not A's work.`,
-		"Read transcripts, and use gh and git to check pull requests and branches, but change nothing: no edits, commits, pushes, comments or merges.",
-		"When A asks to go to a tab, use InOut's `goto_tab` tool with the tab's id from the list above. Use the id, not the number: numbers change as tabs come and go.",
+		"Decisions the user has made or been asked for are under " + home + `/.claude/decisions/<repo>/d<n>.json, one JSON file each, with its title, group, scenario, options, answer (the option chosen, and any text they gave) and the session it came from (` + "`session`" + `, the id of a transcript above). When they ask something vague like "I made a decision about the size budget, what was it?", search them before anything else, and say which session it came from.`,
+		"Read transcripts, and use git, and gh if it's there, to check pull requests and branches, but change nothing: no edits, commits, pushes, comments or merges.",
+		"When they ask to go to a tab, use InOut's `goto_tab` tool with the tab's id from the list above. Use the id, not the number: numbers change as tabs come and go.",
 	}, "\n\n")
 	if got != want {
 		t.Fatalf("got:\n%s\n\nwant:\n%s", got, want)
@@ -221,14 +221,14 @@ func TestPromptListsTabs(t *testing.T) {
 	// Asked from an Ask, with no decisions folder: its label is its A
 	// number, and decisions aren't mentioned.
 	got = Prompt("q", &tabs[3], tabs, "/p", "")
-	if !strings.Contains(got, "A asked from tab A2 (Did it merge?), in ~/w,") || strings.Contains(got, "Decisions A has made") {
+	if !strings.Contains(got, "The user asked from tab A2 (Did it merge?), in ~/w,") || strings.Contains(got, "Decisions the user has made") {
 		t.Fatalf("got:\n%s", got)
 	}
 	if strings.Contains(got, "floatterm") || strings.Contains(got, "uid") {
 		t.Fatalf("the floatterm's tools are still named:\n%s", got)
 	}
 	// Asked from nowhere known: no line about where from.
-	if got = Prompt("q", nil, nil, "/p", ""); strings.Contains(got, "A asked from") {
+	if got = Prompt("q", nil, nil, "/p", ""); strings.Contains(got, "The user asked from") {
 		t.Fatalf("got:\n%s", got)
 	}
 }
