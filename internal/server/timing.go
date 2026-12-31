@@ -35,7 +35,7 @@ func init() {
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
 		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,
-		protocol.TypeClosing, protocol.TypeLooseEnds, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeGoes, protocol.TypeCommands, protocol.TypeCarryAt, protocol.TypeStopPrograms, protocol.TypeDevServer,
+		protocol.TypeClosing, protocol.TypeLooseEnds, protocol.TypeTour, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeGoes, protocol.TypeCommands, protocol.TypeCarryAt, protocol.TypeStopPrograms, protocol.TypeDevServer,
 	} {
 		fromWindows[t] = true
 	}

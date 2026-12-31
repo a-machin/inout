@@ -109,7 +109,9 @@ func (s *Server) registerClaudeCalls() {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
 		s.boxAnswered(caller, a.Event)
-		if note := s.stoppedFor(caller, a.Event); note != "" {
+		if s.writesTour(caller) {
+			// It's told with what comes after the tour.
+		} else if note := s.stoppedFor(caller, a.Event); note != "" {
 			ans.Context, ans.Stopped = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n"), true
 		}
 		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
@@ -294,7 +296,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if e.Name == "SessionStart" {
 			ts.claudeUp(tabID)
 		}
-		e.Closing, e.Answered, e.Asked = effect.Closing, effect.Answered, effect.Asked
+		e.Closing, e.Answered, e.Asked, e.Tour = effect.Closing, effect.Answered, effect.Asked, effect.Tour
 		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:
@@ -606,6 +608,7 @@ func (ts *Tabs) checkTurns() {
 				return false
 			}
 			s := *c
+			s = claude.EndTour(s, at) // its Stop never came
 			s.TurnEnded, s.Tool = at, ""
 			r.Claude = &s
 			after = cloneRecord(*r)

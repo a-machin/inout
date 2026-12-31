@@ -287,7 +287,7 @@ func sameTab(a, b TabRecord) bool {
 		if !r.Renamed {
 			r.Name = ""
 		}
-		r.Order, r.Repo, r.AgentNotes, r.LooseEnds = 0, "", nil, nil
+		r.Order, r.Repo, r.AgentNotes, r.LooseEnds, r.Tour = 0, "", nil, nil, nil
 		b, _ := json.Marshal(r)
 		return string(b)
 	}

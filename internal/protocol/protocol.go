@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/tour"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -106,6 +107,10 @@ const (
 	// tab Tab, in Name: LooseEndsFinish sends it back to finish them, and the
 	// window hears how that went as an info. LooseEndsFine clears them.
 	TypeLooseEnds = "loose-ends"
+	// TypeTour asks for the tour of tab Tab's change: Message{ID, Tab}. The
+	// answer is another, with Tour. With TourAsk in Name it asks the tab's
+	// session to write one, and an info says why when it can't.
+	TypeTour = "tour"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
 	// the window it closes them at once.
@@ -868,6 +873,8 @@ type Message struct {
 	Detail *RecordDetail `json:"detail,omitempty"`
 	// points: the tab's lists.
 	Points []PointList `json:"points,omitempty"`
+	// tour: its stops, with the code as it is now.
+	Tour []tour.View `json:"tour,omitempty"`
 
 	// improve: what to do, or how it went.
 	Improve *Improve `json:"improve,omitempty"`
@@ -964,6 +971,17 @@ type Closing struct {
 	Cost *ClosingCost `json:"cost,omitempty"`
 }
 
+// TourAsk is a TypeTour that asks for a new one.
+const TourAsk = "ask"
+
+// Tour is that a session has a tour of its change: when it was written (unix
+// seconds) and its stops, and whether one is being written now.
+type Tour struct {
+	At      int64 `json:"at,omitempty"`
+	Stops   int   `json:"stops,omitempty"`
+	Writing bool  `json:"writing,omitempty"`
+}
+
 // What a TypeLooseEnds asks for.
 const (
 	LooseEndsFinish = "finish"
@@ -1045,6 +1063,8 @@ type TabInfo struct {
 	Closing *Closing `json:"closing,omitempty"`
 	// LooseEnds is what its session says it left undone, nil for nothing.
 	LooseEnds *LooseEnds `json:"looseEnds,omitempty"`
+	// Tour is the tour of its change, nil for none.
+	Tour *Tour `json:"tour,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`

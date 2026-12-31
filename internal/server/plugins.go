@@ -254,9 +254,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	if session == "" {
 		session = rec.ClaudeSession
 	}
-	// The turn that answers the closing questions isn't told: the notes plugin
-	// would have a model write its summary again.
-	if e.Name != "" && !e.Closing {
+	// The turn that answers the closing questions isn't told, nor one that
+	// writes a tour: the notes plugin would have a model write its summary again.
+	if e.Name != "" && !e.Closing && !e.Tour {
 		cwd := e.Cwd
 		if cwd == "" {
 			cwd = rec.Cwd

@@ -30,6 +30,7 @@ const (
 	ManyPrograms   Use = "too-many-programs"
 	StoppedCommand Use = "stopped-command"
 	LooseEnds      Use = "loose-ends"
+	Tour           Use = "tour"
 
 	FinishLooseEnds Use = "finish-loose-ends"
 	Corrected       Use = "corrected"
@@ -96,6 +97,8 @@ var list = []Entry{
 		"Only the user's yes to stopping it sends this, and it starts no turn. Without it the Claude may run the command again."},
 	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
 		"No session is told. The tool is still there for one that's asked to use it."},
+	{Tour, "A session is asked for a tour of the change it made, in one turn", Stops,
+		"It's only ever asked for, so it always goes ahead, and the question says what it costs."},
 	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
 		"It's only ever asked for, so it always goes ahead."},
 	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,

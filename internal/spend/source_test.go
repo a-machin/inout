@@ -84,7 +84,7 @@ var reviewed = map[string]spot{
 	"internal/server/harnesscalls.go Server.putMainAbove":     {1, "the user or an agent makes a session a project"},
 	"internal/server/improve.go Server.openImprover":          {1, "the weekly run, whose Runner has asked"},
 	"internal/server/notesline.go Server.notesLine":           {1, "the user sends a line of the notes, and sends it on themselves"},
-	"internal/server/stopsall.go Server.typeResting":          {1, "what stopped carries on, which the user asks for, and the closing questions and loose ends, for which askClosing and finishLooseEnds ask the setting first"},
+	"internal/server/stopsall.go Server.typeResting":          {1, "what stopped carries on, which the user asks for, and the closing questions and loose ends, a tour, for which askClosing, finishLooseEnds and askTour ask the setting first"},
 	"internal/server/server.go Server.registerTabCalls":       {1, "an agent opens a tab for its own work"},
 	"internal/server/plugins.go Server.registerPluginMethods": {1, "a plugin opens a tab: plugins are told the setting"},
 	"internal/server/calls.go Server.openSession":             {1, "what openSession was given, which is looked at where it's called"},

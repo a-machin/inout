@@ -38,7 +38,7 @@
 │ I       suggestions                              H u  closed, reopen     F ! =   only, out, even  │                                                                                                  │
 │                                                  R Y  record, timeline   ; { }   back, swap panes │                                                                                                  │
 │                                                  i P  decisions, pins    Z       arrange panes    │                                                                                                  │
-│                                                  &    its loose ends                              │                                                                                                  │
+│                                                  & *  loose ends, tour                            │                                                                                                  │
 │                                                  W    improve prompt                              │                                                                                                  │
 │                                                  l    links                                       │                                                                                                  │
 │                                                  E    add a note                                  │                                                                                                  │
