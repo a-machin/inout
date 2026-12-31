@@ -9,9 +9,9 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
-// readme is the README as help shows it, with the keys that are set.
+// readme is the guide as help shows it, with the keys that are set.
 func (m *Model) readme() string {
-	// Another plugin's key isn't one the README is about, whatever it is.
+	// Another plugin's key isn't one the guide is about, whatever it is.
 	var own []keys.PluginKey
 	for _, k := range m.pluginKeys {
 		if c, ok := m.pluginCommand(k.Command); ok && (c.Builtin || c.Plugin == "decisions") {
@@ -20,7 +20,7 @@ func (m *Model) readme() string {
 	}
 	was := m.keySetup()
 	was.Settings, was.Plugins = settings.Shipped(), own
-	return readmeWithKeys(inout.Readme, was.Keymap(), m.keymap, func(a keys.Action) string {
+	return readmeWithKeys(inout.Guide, was.Keymap(), m.keymap, func(a keys.Action) string {
 		if c, ok := m.pluginCommand(string(a)); ok {
 			return c.Title
 		}
@@ -28,7 +28,7 @@ func (m *Model) readme() string {
 	})
 }
 
-// readmeWithKeys is the README md with the keys that are set, now, in place of
+// readmeWithKeys is the guide md with the keys that are set, now, in place of
 // the default ones it's written with, was: `ctrl+t`, the prefix then `f`,
 // `ctrl+b` `f`, or several that share their ctrl and shift (`ctrl+shift+h` /
 // `j`). An action with no key any more is named, with where to find it. A key
@@ -85,7 +85,7 @@ func readmeWithKeys(md string, was, now keys.Keymap, label func(keys.Action) str
 
 // keysNamed is what readmeWithKeys puts for one match of its pattern: a key
 // after the prefix, or a direct key and the letters that share its ctrl and
-// shift. changed is whether that's another key than the README's. "" is for
+// shift. changed is whether that's another key than the guide's. "" is for
 // one that isn't an action's.
 func keysNamed(m []string, was, now keys.Keymap, label func(keys.Action) string) (out string, changed bool) {
 	if after := m[1]; after != "" {
@@ -143,10 +143,10 @@ func keyOrLabel(k string, a keys.Action, now keys.Keymap, label func(keys.Action
 	return codeKey(k)
 }
 
-// backtick stands for the key ` between two of the README's own.
+// backtick stands for the key ` between two of the guide's own.
 const backtick = "\x01"
 
-// codeKey is key k as the README writes one.
+// codeKey is key k as the guide writes one.
 func codeKey(k string) string {
 	return "`" + strings.ReplaceAll(cmdNames(k), "`", backtick) + "`"
 }

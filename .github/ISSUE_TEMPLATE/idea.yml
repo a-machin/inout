@@ -1,0 +1,13 @@
+name: An idea
+description: Something InOut could do
+body:
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today, and what's awkward about it?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like instead?

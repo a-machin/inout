@@ -475,7 +475,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | `claude/question` | `tab`, `session`, `cwd`, `transcriptPath`, `promptId` (Claude Code's id for the turn's prompt, left out when it gave none), `question` (what was found), `replyEnd` (the reply's last 4,000 characters), `float` | `taken` (true when the question is the plugin's own, so InOut doesn't count the session as needing the person for it) |
 | `shutdown` | none | `null`, then the plugin exits |
 
-`claude/question` goes only to a running plugin that listed it in `answers` and has `claude.events`. InOut sends it when the reply that ended a turn [asks the person something](../README.md#a-question-in-a-reply), once every plugin's Stop hook has run and only if none sent Claude back. The plugin has 2 seconds. No answer by then, or an error, counts as `false`.
+`claude/question` goes only to a running plugin that listed it in `answers` and has `claude.events`. InOut sends it when the reply that ended a turn [asks the person something](sessions.md#a-question-in-a-reply), once every plugin's Stop hook has run and only if none sent Claude back. The plugin has 2 seconds. No answer by then, or an error, counts as `false`.
 
 ### Notifications InOut sends
 
@@ -553,7 +553,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id`, `give some text`, or the text is a command, starting with `/` or `!`, with characters in it that don't show; `tab/open` refuses such a `prompt` too) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
-Characters that don't show are taken out of everything else a plugin says to a session, with a note of how many. What the person typed in the plugin's own box (`input/show`) goes as they typed it. The README's "Words that don't show" says which characters those are.
+Characters that don't show are taken out of everything else a plugin says to a session, with a note of how many. What the person typed in the plugin's own box (`input/show`) goes as they typed it. ["Words that don't show"](commands.md#words-that-dont-show) says which characters those are.
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
@@ -565,7 +565,7 @@ InOut sends `decides/set` only when the person moved the slider or said yes to a
 
 `projectId`, `projectName`, `repo`, `role` and `key` are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
-`asked` is an addition at API level 1 too: what the session [asked the person in its reply](../README.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still what Claude itself is doing: `done` as a rule, as it's at its prompt, or `working` in a turn it started by itself.
+`asked` is an addition at API level 1 too: what the session [asked the person in its reply](sessions.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still what Claude itself is doing: `done` as a rule, as it's at its prompt, or `working` in a turn it started by itself.
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. In a split, only the pane with the keys counts. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
@@ -574,9 +574,9 @@ InOut sends `decides/set` only when the person moved the slider or said yes to a
 What a few messages look like:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"api":1,"apiCompatible":1,"inout":"0.6.0","plugin":"tally","granted":["tabs.read","tabs.decorate","claude.events"],"pluginDir":"/Users/<user>/.local/share/inout/plugins/tally","dataDir":"/Users/<user>/.local/share/inout/plugin-data/tally","settings":{},"theme":{"accent":"#a98bff"}}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"api":1,"apiCompatible":1,"inout":"0.6.0","plugin":"tally","granted":["tabs.read","tabs.decorate","claude.events"],"pluginDir":"/home/sam/.local/share/inout/plugins/tally","dataDir":"/home/sam/.local/share/inout/plugin-data/tally","settings":{},"theme":{"accent":"#a98bff"}}}
 {"jsonrpc":"2.0","id":1,"result":{"api":1,"subscribe":["claude/stop","tab/closed"]}}
-{"jsonrpc":"2.0","method":"claude/stop","params":{"tab":"3f9a1c2e7b4d6a08","session":"<id>","cwd":"/Users/<user>/inout"}}
+{"jsonrpc":"2.0","method":"claude/stop","params":{"tab":"3f9a1c2e7b4d6a08","session":"<id>","cwd":"/home/sam/inout"}}
 {"jsonrpc":"2.0","id":7,"method":"tab/decorate","params":{"tab":"3f9a1c2e7b4d6a08","slot":"tab.badge","text":"#4","style":"muted"}}
 {"jsonrpc":"2.0","id":7,"result":null}
 ```

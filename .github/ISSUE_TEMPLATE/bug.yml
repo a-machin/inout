@@ -1,0 +1,43 @@
+name: Something's wrong
+description: InOut does something it shouldn't, or doesn't do something it should
+body:
+  - type: markdown
+    attributes:
+      value: For a security problem, don't use this form. See SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The keys you pressed or the commands you ran, in order.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: InOut version
+      description: What `inout version` prints.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      placeholder: macOS 27 on Apple silicon, iTerm2
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent, if it's about one
+      placeholder: Claude Code, and what `claude --version` prints
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A picture, or what's in the log. Take out names, paths and keys first.
