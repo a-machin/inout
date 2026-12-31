@@ -205,7 +205,7 @@ func TestHelpVimAndSearch(t *testing.T) {
 	}
 	h.press("/", "p", "r", "e", "v", "-", "t", "a", "b", "enter")
 	first := p.hit
-	if first < 0 || !strings.Contains(p.plain[first], "prev-tab") {
+	if first < 0 || !strings.Contains(p.from(first), "prev-tab") {
 		t.Fatalf("/prev-tab: hit %d", first)
 	}
 	h.press("n")
@@ -227,6 +227,25 @@ func TestHelpVimAndSearch(t *testing.T) {
 	h.press("down")
 	if h.m.help.top != 1 {
 		t.Fatal("down didn't move the panel with vim off")
+	}
+}
+
+// A name that wrapping broke at its hyphen is found all the same, on the line it
+// starts on.
+func TestHelpFindsANameBrokenOverTwoLines(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press("ctrl+shift+?")
+	p := h.m.helpLines()
+	p.plain = []string{"keys", "next-tab, prev-  ", " tab, next-place", "tab"}
+	p.query, p.top, p.hit = "prev-tab", 0, -1
+	h.m.helpFind(true)
+	if p.hit != 1 {
+		t.Errorf("prev-tab: hit %d, want 1", p.hit)
+	}
+	p.query, p.hit = "tab, next-place", -1
+	h.m.helpFind(true)
+	if p.hit != 2 {
+		t.Errorf("what follows it: hit %d, want 2", p.hit)
 	}
 }
 
