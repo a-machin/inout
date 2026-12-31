@@ -365,7 +365,8 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	if s := "a\u200bb"; Redact(s) != s {
 		t.Error("a text with no secret in it changed")
 	}
-	// Whatever goes from a text goes from it with something hidden put anywhere in it.
+	// Whatever goes from a text goes from it with something hidden put anywhere in
+	// it, and so does what goes from that as it's written.
 	all, random := tries(t, 2000)
 	text := maker(random)
 	for i := range all {
@@ -375,14 +376,16 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 		}
 		runes := []rune(plain)
 		at := random.IntN(len(runes) + 1)
-		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060"}[random.IntN(3)] + string(runes[at:])
-		if unseen.Seen(hidden) != plain {
-			continue // it's where one belongs
+		hidden := string(runes[:at]) + []string{"\u200b", "\u200c", "\u2060", "\x1b[1m", "\u00a0", "\u2028", "\r", "\xff"}[random.IntN(8)] + string(runes[at:])
+		got, less := unseen.Seen(Redact(hidden)), []string{unseen.Seen(redactAsIs(hidden))}
+		if unseen.Seen(hidden) == plain { // it isn't where one belongs, or a space
+			less = append(less, Redact(plain))
 		}
-		less, got := Redact(plain), unseen.Seen(Redact(hidden))
 		for _, half := range []string{"QWa1", "QWb2", "QWc3", "lantern", "maple"} {
-			if strings.Contains(plain, half) && !strings.Contains(less, half) && strings.Contains(got, half) {
-				t.Fatalf("%+q\nleaves %q\nplain  %q", hidden, got, less)
+			for _, less := range less {
+				if strings.Contains(unseen.Seen(hidden), half) && !strings.Contains(less, half) && strings.Contains(got, half) {
+					t.Fatalf("%+q\nleaves %q\nnot    %q", hidden, got, less)
+				}
 			}
 		}
 	}
