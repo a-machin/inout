@@ -199,8 +199,8 @@ func TestWhatASessionIsToldOfACopyIsShort(t *testing.T) {
 
 func copyTextIsShort(t *testing.T, long string) {
 	t.Helper()
-	for i, state := range []string{devUp, devStarting, devSilent, devUp, devStarting, devSilent} {
-		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: i < 3, others: 12}
+	for i, state := range []string{devUp, devStarting, devSilent, devUnsure, devUp, devStarting, devSilent, devUnsure, devUnsure} {
+		c := devCopyText{noCheckout: i == 8, name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: i < 4, others: 12}
 		if n := len(c.full()); n > 600 {
 			t.Errorf("%s: %d characters, over 150 tokens: %s", state, n, c.full())
 		}
