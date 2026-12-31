@@ -15,10 +15,6 @@ import (
 // takenOut is what stands where a password was.
 const takenOut = "[redacted]"
 
-// givenSecret is secretish with all of what the option or variable is given:
-// its name first, then that. A passphrase can be several words.
-var givenSecret = onUse(`(?i)((?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth|_pwd|_pat)=)("[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|[^\s"'-][^\s"']*|-[^\s-][^\s"']*)|(://[^/\s:@]*:)([^/\s@{]+)@|()(\bsk-[a-z0-9_-]{8,})`)
-
 // somewhere is what's written where a password would go, and says none. One with
 // a number, a comma or a default in it could be the password, and one with a
 // bracket or a name in it could hold one.
@@ -27,27 +23,18 @@ const somewhere = `<[^>\n]*>|\$[A-Za-z_]\w*|\$\{\w+\}|\$\([^)\n]*\)?|\{\{?[^{}\[
 var (
 	placeholder = regexp.MustCompile(`^["']?(?:<[^>]*|` + somewhere + `)["']?[.,;)]?$`)
 	saysNone    = onUse(`\[redacted\]|` + somewhere)
-	// noneFirst is a value that's none, or gone already, with more after it.
-	noneFirst = onUse(`(?i)^(?:\[redacted\]|\{\s*\}|\[\s*\]|""|''|null|true|false)(?:[\s,}\]]|$)`)
-	numberIn  = onUse(`^-?[0-9.]+\s*[,}]`)
 )
 
-// named is what's said to be a passphrase or credentials: the name, then that.
-// It can start on the next line, and in JSON be a list or an object.
-var named = onUse(`(?i)(\bpassphrase:\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-][^\n]*|-[^\s-][^\n]*)`)
-
-// namedWord is in all that named finds, and is much quicker to look for.
-var namedWord = onUse(`(?i)passphrase|credential|private[_-]?key`)
-
 // WithoutSecrets is text, any words somebody wrote, with [redacted] for what
-// looks like a password, key or token, and the lines of text that had one. It
-// goes by the patterns inout config save does, so it can miss one.
+// looks like a password, key or token, and the lines of text that had one. It's
+// record.Redact with what else inout config save goes by, and it can miss one.
 func WithoutSecrets(text string) (safe string, lines []int) {
-	safe = withoutNamed(withoutHeld(text))
+	safe = withoutHeld(text)
 	was, before := strings.Split(text, "\n"), strings.Split(safe, "\n") // the same number of lines
 	var out []string
-	// Of what Redact takes out only a private key is several lines, so each is
-	// looked at from the line it starts on, to know which line comes after it.
+	// Redact leaves one line for a private key of several, and otherwise as many as
+	// there were. So each key is looked at from the line it starts on, to know which
+	// line comes after it.
 	for from := 0; from < len(before); {
 		to := from + 1
 		for to < len(before) && !strings.Contains(before[to], "-----BEGIN") {
@@ -67,7 +54,6 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 			if rest, ok := strings.CutPrefix(line, goneLine); ok {
 				line, before = rest, rest
 			}
-			line = withoutGiven(line)
 			// The last word is with what saving a setup goes by. {} is none to it.
 			if secretArg(strings.ReplaceAll(line, takenOut, "{}")) && secretArg(saysNone().ReplaceAllString(line, "{}")) {
 				line = takenOut
@@ -83,8 +69,8 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 }
 
 // withoutHeld takes out each list or object given to a name for a secret, from
-// its bracket to the one that closes it: the other patterns stop at the first
-// word in one.
+// its bracket to the one that closes it, or to an empty line when none does.
+// record.Redact leaves some that go over several lines.
 func withoutHeld(text string) string {
 	var b strings.Builder
 	end := 0
@@ -221,59 +207,6 @@ func gone(text string) string {
 	return takenOut + strings.Repeat("\n"+goneLine, strings.Count(text, "\n"))
 }
 
-// withoutNamed takes out what named finds, with goneLine for each line of it past
-// the first.
-func withoutNamed(text string) string {
-	var b strings.Builder
-	end, look := 0, 0
-	line, stop := -1, 0 // where the line that look is in ends, and the next with something in it
-	for {
-		word := namedWord().FindStringIndex(text[look:])
-		if word == nil {
-			return b.String() + text[end:]
-		}
-		start := max(end, look+1+strings.LastIndexByte(text[look:look+word[0]], '\n'))
-		if start == look && look > end {
-			start = end + 1 + strings.LastIndexByte(text[end:look], '\n')
-		}
-		if at := look + word[1]; at > line {
-			line = at + lineEnd(text[at:])
-			rest := text[line:]
-			stop = line + len(rest) - len(strings.TrimLeft(rest, " \t\r\n"))
-			stop += lineEnd(text[stop:])
-		}
-		m := named().FindStringSubmatchIndex(text[start:stop])
-		if m == nil || start+m[0] > line {
-			look = line
-			continue
-		}
-		from, to := start+m[4], start+m[5]
-		value := strings.TrimSuffix(text[from:to], "\r")
-		to = from + len(value)
-		// Only JSON, with its name in quotes, says where a value ends. In words it's
-		// all of the line.
-		json := text[start+m[2]] == '"'
-		if !json && value != "" && value[0] == '"' {
-			to = from + lineEnd(text[from:])
-			value = strings.TrimSuffix(text[from:to], "\r")
-			to = from + len(value)
-		}
-		if n := noneFirst().FindStringIndex(value); n != nil && (json || strings.ContainsAny(value[:1], "[{")) {
-			to = from + max(1, n[1]-1)
-			value = ""
-		} else if n := numberIn().FindStringIndex(value); n != nil && json {
-			value = value[:n[1]-1]
-			to = from + len(value)
-		}
-		if noSecret(value) {
-			b.WriteString(text[end:to])
-		} else {
-			b.WriteString(text[end:from] + gone(value))
-		}
-		end, look = to, to
-	}
-}
-
 // noSecret is whether value says there's none, or where one would go.
 func noSecret(value string) bool {
 	switch value = strings.TrimSpace(value); strings.ToLower(value) {
@@ -281,33 +214,6 @@ func noSecret(value string) bool {
 		return true
 	}
 	return placeholder.MatchString(value)
-}
-
-func lineEnd(text string) int {
-	if n := strings.IndexByte(text, '\n'); n >= 0 {
-		return n
-	}
-	return len(text)
-}
-
-func withoutGiven(line string) string {
-	var b strings.Builder
-	end := 0
-	for _, m := range givenSecret().FindAllStringSubmatchIndex(line, -1) {
-		for g := 2; g < len(m); g += 4 {
-			if m[g] < 0 {
-				continue
-			}
-			name, value := line[m[g]:m[g+1]], line[m[g+2]:m[g+3]]
-			if strings.Contains(strings.ToLower(name), "env_key") || value == `""` || value == "''" || placeholder.MatchString(value) {
-				break
-			}
-			b.WriteString(line[end:m[g+2]] + takenOut)
-			end = m[g+3]
-			break
-		}
-	}
-	return b.String() + line[end:]
 }
 
 // Shown is text from somebody else's file as it's safe to print: its lines

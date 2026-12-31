@@ -14,7 +14,7 @@ Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then ev
 
 A post that corrects another can quote only the password, without the words that gave it away. So the quote is kept only when it's in the other post as that's written out.
 
-It takes ordinary words out too: 97 different lines in 42,422 over four real projects, about 1 in 440, nearly all of them writing about tokens. That was before it looked for credentials and lists, which adds 1 or 2 lines in the 27,862 of this repo's own docs. What's after `credentials:` goes to the end of its line. Loosening it would weaken it for everything else that uses it.
+It takes ordinary words out too: 97 different lines in 42,422 over four real projects, about 1 in 440, nearly all of them writing about tokens. That was with the check as it was then. It has since got wider in `record.Redact` and hasn't been counted again. A line that `secretArg` would refuse and `Redact` leaves, as with `key=value`, goes whole. Loosening it would weaken it for everything else that uses it.
 
 ## What it reads
 
