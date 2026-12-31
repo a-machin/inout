@@ -102,7 +102,7 @@ func TestTheWeeklyLookWaitsForClaude(t *testing.T) {
 func TestAProjectIsntMadeWithoutClaude(t *testing.T) {
 	srv, _, ids, dir, _ := harnessServer(t)
 	install := withoutClaude(t)
-	args := map[string]any{"name": "AB-901 Reply", "shape": "single", "role": "builder", "cwd": dir}
+	args := map[string]any{"name": "AB-927 Reply", "shape": "single", "role": "builder", "cwd": dir}
 	_, fail := opCall(t, srv, "project-create", ids["harness"], args)
 	if !strings.Contains(fail, "Claude") || !strings.Contains(fail, "nothing was made") || strings.Contains(fail, "prefix") {
 		t.Errorf("it said %q", fail)
