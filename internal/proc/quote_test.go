@@ -27,3 +27,19 @@ func TestQuote(t *testing.T) {
 		}
 	}
 }
+
+func TestJoin(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"go", "test", "-race", "./..."}, "go test -race ./..."},
+		{[]string{"git", "commit", "-m", "Fix it's quoting"}, `git commit -m 'Fix it'\''s quoting'`},
+		{[]string{"sh", "-c", "echo $1", ""}, "sh -c 'echo $1' ''"},
+	} {
+		if got := Join(c.args); got != c.want {
+			t.Errorf("Join(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+}

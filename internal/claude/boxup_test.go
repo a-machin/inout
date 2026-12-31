@@ -105,7 +105,12 @@ func TestAnAskNeverShowsACommand(t *testing.T) {
 		{"Bash", bash(secret, "Run "+secret), "approve Bash: " + secret, " to use Bash"},
 		{"Bash", bash(secret, "key: abc"), "approve Bash: " + secret, " to use Bash"},
 		{"Bash", bash("make &&\n  make  test", "Make it"), "approve Bash: make && make test", " to use Bash: Make it"},
-		{"Edit", map[string]string{"file_path": "/work/till.go"}, "approve Edit: /work/till.go", " to use Edit: till.go"},
+		{"Bash", bash(secret, "Fetch with key abc"), "approve Bash: " + secret, " to use Bash"},
+		// Claude has names of its own for some tools.
+		{"Edit", map[string]string{"file_path": "/work/till.go"}, "approve Update: /work/till.go", " to use Edit: till.go"},
+		{"NotebookEdit", map[string]string{"notebook_path": "/work/till.ipynb"}, "approve Edit Notebook", " to use Edit Notebook"},
+		{"mcp__till__put", map[string]string{"file_path": "https://till.example/?key=abc"}, "approve mcp__till__put: https://till.example/?key=abc", " to use mcp__till__put"},
+		{"Bash", nil, "approve KEY\u00a0abc: x", ""},
 		{"mcp__till__ring", nil, "approve mcp__till__ring", " to use mcp__till__ring"},
 		{"WebFetch", nil, "approve Fetch: https://till.example/?key=abc", " to use Fetch"},
 		// What isn't about a tool says nothing of the one that's running.
@@ -247,5 +252,39 @@ func TestASubagentsBoxOutlastsTheTurn(t *testing.T) {
 		if (s.Pending != "") != tc.turnEnded {
 			t.Errorf("%s: what it asks in chat is %q", tc.name, s.Pending)
 		}
+	}
+}
+
+// The same command can be asked for twice, for different reasons. One that's over
+// says nothing of the next, and where two could be meant neither is given.
+func TestABoxIsNotSaidToBeForAnother(t *testing.T) {
+	now := time.Now()
+	event := func(name, agent, id, does string) Event {
+		e := using(t, name, agent, "Bash", bash("make clean", does))
+		e.ToolID = id
+		return e
+	}
+	till, shop := event("PreToolUse", "", "t1", "Clean the till"), event("PreToolUse", "a1", "t2", "Clean the shop")
+	const plain = "Claude needs your permission to use Bash"
+	for name, tc := range map[string]struct {
+		events []Event
+		want   string
+	}{
+		"two waiting":        {[]Event{till, shop}, plain},
+		"the first over":     {[]Event{till, event("PostToolUse", "", "t1", ""), shop}, plain + ": Clean the shop"},
+		"the second failed":  {[]Event{till, shop, event("PostToolUseFailure", "a1", "t2", "")}, plain + ": Clean the till"},
+		"the first refused":  {[]Event{till, {Name: "UserPromptSubmit", Prompt: "no"}, shop}, plain + ": Clean the shop"},
+		"a prompt meanwhile": {[]Event{shop, {Name: "UserPromptSubmit", Prompt: "go on"}}, plain + ": Clean the shop"},
+	} {
+		s := Session{State: Working}
+		for _, e := range tc.events {
+			s, _ = Apply(s, e, now)
+		}
+		if got := s.AsksLeave("approve Bash: make clean"); got != tc.want {
+			t.Errorf("%s: it asks %q, want %q", name, got, tc.want)
+		}
+	}
+	if e, err := ParseEvent(strings.NewReader(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t9"}`)); err != nil || e.ToolID != "t9" {
+		t.Errorf("read as %q, %v", e.ToolID, err)
 	}
 }

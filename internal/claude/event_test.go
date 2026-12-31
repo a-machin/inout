@@ -37,7 +37,7 @@ func TestParseEvent(t *testing.T) {
 			Cwd: "/Users/x/proj", Message: "Claude needs your permission to use Bash",
 			NotificationType: "permission_prompt"}},
 		{"PostToolUse", Event{Name: "PostToolUse", SessionID: "abc123", TranscriptPath: "/t.jsonl",
-			Cwd: "/Users/x/proj", ToolName: "Edit", ToolSummary: "state.go", Changed: true}},
+			Cwd: "/Users/x/proj", ToolName: "Edit", ToolSummary: "state.go", ToolID: "toolu_1", Changed: true}},
 		// running, no status and Pending count; completed and failed don't.
 		{"Stop", Event{Name: "Stop", SessionID: "abc123", TranscriptPath: "/t.jsonl",
 			Cwd: "/Users/x/proj", Running: 3}},

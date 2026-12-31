@@ -112,8 +112,8 @@ type Session struct {
 	// SentBack is when a plugin's hook sent it back to work as it stopped, until it
 	// does something.
 	SentBack time.Time `json:"-"`
-	// Box is the box that Claude itself says is up and needs the user, as Claude
-	// put it, "" for none. It says once it's gone too (see BoxUp), and says it all
+	// Box is the box that Claude itself says is up and needs the user, told from
+	// others by its kind and a hash of what it says, "" for none. It says once it's gone too (see BoxUp), and says it all
 	// again after a restart, so it isn't saved. Under is how the session was before
 	// it, which nothing says again.
 	Box   string    `json:"-"`
@@ -314,6 +314,8 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
+		// None of the last turn's is waiting, as one that was refused may be here.
+		s = s.useOver(func(u toolUse) bool { return u.agent == "" })
 		effect.FirstPrompt = s.LastPrompt == ""
 		if s.WorkFrom.IsZero() {
 			s.WorkFrom = now
@@ -360,6 +362,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s = moveTo(s, Working, now)
 		}
 	case "PostToolUse", "PostToolUseFailure":
+		s = s.useOver(func(u toolUse) bool { return u.id != "" && u.id == e.ToolID })
 		// A tool only runs once the question was answered. With a box still up
 		// it's another tool, such as a subagent's.
 		if s.State == NeedsYou && s.Box == "" {
@@ -626,22 +629,34 @@ func (s Session) afterBox(now time.Time) Session {
 
 // AsksLeave is what a permission box asks, from what Claude says it's about:
 // "approve Bash: make test", with the whole command or the file's path. Those are
-// never shown, only what the tool's own hook said it's for.
+// never shown, only what the tool's own hook said it's for, and nothing of that
+// when it could be for either of two.
 func (s Session) AsksLeave(about string) string {
 	asks := "Claude needs your permission"
 	rest, ok := strings.CutPrefix(about, LeaveToUse)
 	tool, of, _ := strings.Cut(rest, ":")
-	if !ok || tool == "" || len(tool) > 80 || strings.ContainsAny(tool, " \t") {
+	if !ok || len(tool) > 80 || !toolName.MatchString(tool) {
 		return asks
 	}
-	asks += " to use " + tool
-	for _, u := range slices.Backward(s.uses) {
-		if u.tool == tool && u.use == CommandKey(of) {
-			if u.does != "" {
-				asks += ": " + u.does
-			}
-			break
+	var is []toolUse
+	for _, u := range s.uses {
+		if u.use == CommandKey(of) {
+			is = append(is, u)
 		}
+	}
+	does := ""
+	if len(is) > 0 {
+		// Claude has names of its own for some, such as Update for Edit.
+		if !slices.ContainsFunc(is, func(u toolUse) bool { return u.tool != is[0].tool }) {
+			tool = is[0].tool
+		}
+		if !slices.ContainsFunc(is, func(u toolUse) bool { return u.does != is[0].does }) {
+			does = is[0].does
+		}
+	}
+	asks += " to use " + tool
+	if does != "" {
+		asks += ": " + does
 	}
 	return asks
 }
@@ -649,20 +664,26 @@ func (s Session) AsksLeave(about string) string {
 // LeaveToUse starts what Claude says of a box that asks for leave to use a tool.
 const LeaveToUse = "approve "
 
-// toolUse is a tool about to run: which use of it, as Event.Use has it, and what
-// for.
-type toolUse struct{ tool, use, does string }
+// toolUse is a tool about to run, or running: which use of it, as Event.Use has
+// it, what for, Claude's id for it, and the subagent whose it is.
+type toolUse struct{ tool, use, does, id, agent string }
 
-// usesKept is how many of those are kept: with subagents a box can come up long
-// after its tool's hook, as the user answers the others.
+// usesKept is how many of those are kept, as the hook that says one is over can be
+// lost.
 const usesKept = 50
 
-// willUse is s with the tool e is for about to run. The list is made afresh, as
-// copies of s share it.
+// willUse is s with the tool e is for about to run. The list is made afresh here
+// and in useOver, as copies of s share it.
 func (s Session) willUse(e Event) Session {
 	if e.Use != "" {
-		s.uses = append(slices.Clone(s.uses[max(0, len(s.uses)-usesKept+1):]), toolUse{e.ToolName, e.Use, e.Does})
+		s.uses = append(slices.Clone(s.uses[max(0, len(s.uses)-usesKept+1):]), toolUse{e.ToolName, e.Use, e.Does, e.ToolID, e.AgentID})
 	}
+	return s
+}
+
+// useOver is s without the uses that over reports.
+func (s Session) useOver(over func(toolUse) bool) Session {
+	s.uses = slices.DeleteFunc(slices.Clone(s.uses), over)
 	return s
 }
 

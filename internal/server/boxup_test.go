@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -210,5 +211,23 @@ func TestABoxOfNoKindDoesNotShowTheCommand(t *testing.T) {
 	signals(t, dir, id, "state=blocked"+claudeSays+":msg="+base64.StdEncoding.EncodeToString([]byte("approve Bash: ring KEY=abc")))
 	if c := claudeIs(t, ts, id, claude.NeedsYou); c.NeedsYou != "Claude needs your permission to use Bash" {
 		t.Errorf("it asks %q", c.NeedsYou)
+	}
+}
+
+// A command longer than what's shown of a message is still told from another that
+// begins the same.
+func TestTwoLongCommandsAreTwoBoxes(t *testing.T) {
+	_, ts, dir, id, pid := promptedClaude(t)
+	long := "cd /work/" + strings.Repeat("till/", 60) + " && make "
+	for _, c := range []struct{ command, does string }{{long + "test", "Run the tests"}, {long + "clean", "Clean up"}} {
+		sent, err := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]string{"command": c.command, "description": c.does}})
+		must(t, err)
+		e, err := claude.ParseEvent(strings.NewReader(string(sent)))
+		must(t, err)
+		mustTake(t, ts, id, pid, e)
+		signals(t, dir, id, "state=blocked"+claudeSays+":kind=permission:msg="+base64.StdEncoding.EncodeToString([]byte("approve Bash: "+c.command)))
+		eventually(t, 10*time.Second, "the box to "+c.does, func() bool {
+			return ts.Get(id).Record.Claude.NeedsYou == "Claude needs your permission to use Bash: "+c.does
+		})
 	}
 }

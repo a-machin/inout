@@ -326,7 +326,7 @@ func (e *entry) boxLocked(now time.Time) *boxNews {
 			asks = c.AsksLeave(st.From.Msg) // the message has the whole command
 		}
 		up := false
-		if next, up = c.BoxUp(string(st.From.Kind)+":"+msg, asks, now); !up {
+		if next, up = c.BoxUp(string(st.From.Kind)+":"+claude.CommandKey(st.From.Msg), asks, now); !up {
 			return nil
 		}
 		b.news = !st.From.Replayed
