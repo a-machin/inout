@@ -65,7 +65,7 @@ func TestNoGoesWithoutAYesToTheCost(t *testing.T) {
 				t.Errorf("%s %s: %s gave %q", who.role, who.key, says, fail)
 			}
 			askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?",
-				"about 3 times what one session would use on it", "1. A float", "3. A page", "It says one go is small.", "No session is working now, so it would make 3.")
+				"about 3 times what one session would use on it", "1. A float", "3. A page", "The session that asked says this is a small job.", "No session is working now, so there would be 3.")
 		}
 		if n, b := len(ts.List()), goBranches(t, repo); n != 1 || b != "" || len(srv.goesCopy()) != 0 {
 			t.Errorf("%s %s: without a yes there are %d tabs and branches %q", who.role, who.key, n, b)
@@ -333,7 +333,7 @@ func TestGoesFromAWindow(t *testing.T) {
 	}
 	set := protocol.Goes{Name: "Recipe filter", Job: "Filter the list.", Ways: []string{"A float", "A page"}}
 	set.Do = protocol.GoesCheck
-	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "It says") || len(ts.List()) != 1 {
+	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "The session that asked says") || len(ts.List()) != 1 {
 		t.Fatalf("the check gave %+v", q)
 	}
 	set.Plan = ask(set).Plan
@@ -596,6 +596,19 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 	}
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
 	eventually(t, busy, "a later enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
+}
+
+// The window that asked is told before the command is typed and as it is, so
+// that it can keep the user's keys back until it has been read.
+func TestTheWindowIsToldOfTheTyping(t *testing.T) {
+	_, _, c, _, open := goShell(t, "PROMPT='ready> '\n")
+	id := open("touch made").Record.ID
+	c.next("that it's coming", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTyping && m.ID == "new-1" && m.Tab == id
+	})
+	c.next("that it's typed", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTyped && m.ID == "new-1" && m.Tab == id
+	})
 }
 
 // A key held up behind the typing is older than the wait, and doesn't end it.

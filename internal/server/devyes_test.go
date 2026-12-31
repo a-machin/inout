@@ -103,7 +103,7 @@ func TestANewFolderIsAskedAbout(t *testing.T) {
 	}
 	for _, from := range []string{w.b, w.usersShell()} {
 		for _, op := range []string{"dev-start", "dev-restart"} {
-			if _, q, err := w.do(op, from, askNo, devArgs{Name: "web", Cwd: other}); err == nil || q == nil || !strings.Contains(q.Body, real) {
+			if _, q, err := w.do(op, from, askNo, devArgs{Name: "web", Cwd: other}); err == nil || q == nil || !strings.HasPrefix(q.Body, "You've said yes to it before, but not in this folder.") || !strings.Contains(q.Body, real) {
 				t.Errorf("%s: asked %+v, %v", op, q, err)
 			}
 		}
@@ -332,7 +332,7 @@ func TestAServersTabStaysInItsProject(t *testing.T) {
 	}
 	run, _ := w.srv.dev.run(w.project, "web")
 	for _, to := range []string{p.ID, ""} {
-		if _, err := w.srv.moveTab(run.Tab, to); err == nil {
+		if _, err := w.srv.moveTab(run.Tab, to, ""); err == nil {
 			t.Errorf("it was moved to %q", to)
 		}
 	}

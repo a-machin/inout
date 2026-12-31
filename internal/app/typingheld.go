@@ -188,6 +188,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return
 		}
+		if m.mode == modeCard {
+			if k.String() == "esc" {
+				m.mode, m.cardAt = modeTab, "" // or what's typed next would work the card
+			}
+			return
+		}
 		if m.mode == modeArrange {
 			if k.String() == "esc" || k.String() == "enter" {
 				m.mode = modeTab // or what's typed next would arrange
@@ -199,6 +205,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 				m.leaveGrab()
 			}
 			return // a letter for something on screen, never the program's
+		}
+		if m.mode == modeCopyMenu {
+			if k.String() == "esc" || k.String() == "q" {
+				m.closeCopyMenu()
+			}
+			return // as a letter of prefix h
 		}
 		if m.copy != nil && m.copy.past != nil {
 			switch k := k.String(); {
@@ -391,4 +403,10 @@ type askedBy struct {
 	enter  bool
 }
 
-func (m *Model) asking() askedBy { return askedBy{m.keysOf(), m.enterAsks()} }
+func (m *Model) asking() askedBy {
+	by := askedBy{enter: m.enterAsks()}
+	if m.midTyping() { // else it's long after the last key there
+		by.plugin = m.keysOf()
+	}
+	return by
+}

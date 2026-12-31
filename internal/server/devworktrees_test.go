@@ -285,11 +285,22 @@ func TestAnAskFromInsideAWorktreeIsAboutIt(t *testing.T) {
 	}
 }
 
+// slowGit has git too slow to say which repo these checkouts are of. The one
+// that's asked stays, as the tabs' own lookups read it meanwhile.
+func (w *devWorld) slowGit(checkouts ...string) {
+	r := w.ts.roots
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, dir := range checkouts {
+		r.by[checkoutOf(dir)] = &repoRoot{next: time.Now().Add(time.Hour)}
+	}
+}
+
 func TestSlowGitStopsNoOthersServer(t *testing.T) {
 	w := devWorldWith(t)
 	photos := w.addQuiet()
 	w.must("dev-start", w.b, devArgs{Name: "web"})
-	w.ts.roots = newRepoRoots(func(string) (string, bool) { return "", false })
+	w.slowGit(w.repo, photos)
 	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
 		t.Fatal(err)
 	}

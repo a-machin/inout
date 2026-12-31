@@ -180,12 +180,12 @@ func startedOn(argv []string, session string) bool {
 
 // pastFor reports whether p, not given to r yet, isn't worth a turn in it: r
 // has had none since it was started again, and p is old or for everyone. Its
-// next prompt brings it. One held for r was for it when it was made, though r
-// may not be the newest on its workstream any more.
-func (s *Server) pastFor(r store.TabRecord, p work.Post, newest, held bool) bool {
+// next prompt brings it. named is whether p names r. One held for r was for it when it
+// was made, though r may not be the newest on its workstream any more.
+func (s *Server) pastFor(r store.TabRecord, p work.Post, named bool) bool {
 	c := r.Claude
 	if r.Kind != "claude" || c == nil || c.State != "" || c.Rested.IsZero() {
 		return false
 	}
-	return !work.Names(p.Affects, r.Key, newest || held) || s.now().Sub(time.Unix(p.At, 0)) > pastAfter
+	return !named || s.now().Sub(time.Unix(p.At, 0)) > pastAfter
 }

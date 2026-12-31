@@ -199,8 +199,8 @@ func TestWhatASessionIsToldOfACopyIsShort(t *testing.T) {
 
 func copyTextIsShort(t *testing.T, long string) {
 	t.Helper()
-	for i, state := range []string{devUp, devStarting, devSilent, devUp, devStarting, devSilent} {
-		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: i < 3, others: 12}
+	for i, state := range []string{devUp, devStarting, devSilent, devUnsure, devUp, devStarting, devSilent, devUnsure, devUnsure} {
+		c := devCopyText{noCheckout: i == 8, name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: i < 4, others: 12}
 		if n := len(c.full()); n > 600 {
 			t.Errorf("%s: %d characters, over 150 tokens: %s", state, n, c.full())
 		}
@@ -225,14 +225,14 @@ func TestOnlyWhatAShellRunsIsACopy(t *testing.T) {
 	id := shell.Record.ID
 	refused := func() bool { return w.srv.noDevCopyTyped(w.b, 0, id, line, true) != nil }
 	eventually(t, busy, "the shell's own copy to be refused", refused)
-	if _, err := w.srv.sendFor(w.b, id, "cd /", true); err != nil {
+	if _, err := w.srv.sendFor(w.b, w.b, id, "cd /", true); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond) // less than an answer about its folder is kept
 	if refused() {
 		t.Error("refused in a folder it has just left for")
 	}
-	if _, err := w.srv.sendFor(w.b, id, "cd "+w.repo+"; sleep 60", true); err != nil {
+	if _, err := w.srv.sendFor(w.b, w.b, id, "cd "+w.repo+"; sleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "what's typed at another program to be let through", func() bool { return !refused() })

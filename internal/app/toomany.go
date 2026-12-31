@@ -142,6 +142,7 @@ func (m *Model) askStopPrograms() {
 		m.send(protocol.Message{Type: protocol.TypeStopPrograms, Tab: t.ID, Text: r.Stop})
 		return nil
 	})
+	m.askAbout(t.ID)
 }
 
 // terminalNotice asks the terminal to show text as a desktop notification.

@@ -80,6 +80,13 @@ type Setting struct {
 	read  func(*reader, Setting, placed)
 }
 
+// What WhenStuck can be.
+const (
+	StuckNotification = "notification"
+	StuckCard         = "card"
+	StuckBox          = "box"
+)
+
 func onOff(on, off string) func() []Choice {
 	return func() []Choice { return []Choice{{true, on}, {false, off}} }
 }
@@ -231,10 +238,23 @@ var list = []Setting{
 		About: "No desktop notifications between these times, such as 22:00-07:00, even when a session needs you. They aren't sent later, but InOut's own notifications list has them. Type off for no quiet hours.",
 		Find:  "quiet time do not disturb night mute sleep ping alert",
 		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
+	{Name: "notifications.click", Group: "Notifications", Label: "Click a notification to go there", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "On a Mac with the program terminal-notifier (brew install terminal-notifier). Your terminal comes to the front and InOut goes to the session. Turning this on sends one to try. If you don't see it, allow terminal-notifier in System Settings, under Notifications: until then you'd get none at all. Off, a click goes nowhere useful.",
+		Find:  "click notification open jump go to session banner terminal-notifier ping alert",
+		field: func(s *Settings) any { return &s.Notifications.Click }},
+	{Name: "whenStuck", Project: true, Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "notification", StuckCard, "card", StuckBox, "popup box"), Applies: Now,
+		About: "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. The box comes once you stop typing, and is a card until then. A session you prompted in the last 5 minutes has none yet. A finished reply or a permission question never brings one.",
+		Find:  "card stuck blocked decision question interrupt popup box top left autonomous alert",
+		Own:   "How you hear that one of this project's sessions can't go on without you. A session can have its own, which is used instead.",
+		field: func(s *Settings) any { return &s.WhenStuck }},
 	{Name: "memoryNotice", Group: "Notifications", Label: "Warn when memory is short", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "When your computer has been very short of memory for a minute or so, InOut says so in its window. It names what takes the most: sessions you've left idle for two hours, or another program. It closes nothing, and warns you at most every four hours. Quiet hours don't stop it.",
 		Find:  "memory ram slow swap ping alert notice warning low",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
+	{Name: "goodMoments", Group: "Notifications", Label: "Say when it's a good time to get up", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "When sessions are working and nothing has needed you for 25 minutes, one quiet line at the bottom of the window says so. It comes at most once an hour, never while you're typing, and goes at your next key. It makes no sound, and a click on it stops it for the day.",
+		Find:  "break rest stretch pause tea coffee health rsi reminder moment idle stand",
+		field: func(s *Settings) any { return &s.GoodMoments }},
 	{Name: "tokenUse", Group: "Sessions", Label: "InOut's token use", Kind: Pick, Choices: said("low", "low", "high", "high"), Applies: Now,
 		About: "What InOut may use of your Claude plan by itself. On low InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",

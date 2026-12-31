@@ -139,7 +139,9 @@ var commands = []command{
 	{"report", "Say what the agent in this tab is doing, for one that isn't Claude"},
 	{"wait", "Have InOut wake this session when something happens, in place of sleeping or looking"},
 	{"dev", "A project's dev servers: list them, or start, restart or stop one its sessions share"},
+	{"commands", "List this project's saved commands, or save one with blanks for the parts that change"},
 	{"goes", "Start several sessions on one job, each going about it differently, once the user has said yes"},
+	{"tour", "Give the user a tour of the change this session made, when they've asked for one"},
 	{"offer", "Show the user a file in a pop-up and print what they picked"},
 	{"tab", "Open a tab (a shell, or a Claude session with a first prompt), or reopen one that closed"},
 	{"act", "Run one of InOut's own actions by name: split tabs, fold, open the board, or list them all"},
@@ -168,6 +170,7 @@ var internalCommands = []command{
 	{"forum", "A project's forum, where you read and post (the server starts it in the forum tab)"},
 	{"board", "A project's board of cards (the server starts it in the board tab)"},
 	{"builtin", "Runs a plugin built into InOut"},
+	{"notification-clicked", "Goes to the session a desktop notification was about"},
 	{"deliveries", "Hands deliveries to the Claude session in a tab (run by the mod in each tab)"},
 }
 
@@ -205,7 +208,9 @@ var usages = map[string]usage{
 	"report":           reportUsage,
 	"wait":             waitUsage,
 	"dev":              devUsage,
+	"commands":         commandsUsage,
 	"goes":             goesUsage,
+	"tour":             tourUsage,
 	"deliveries":       deliveriesUsage,
 	"deliveries watch": deliveriesWatchUsage,
 	"deliveries ack":   deliveriesAckUsage,

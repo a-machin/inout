@@ -261,8 +261,9 @@ func (m *Model) extraPlugins() (n int, names []string) {
 // The rows that aren't settings: the way to the project's, and to a file that
 // won't read.
 const (
-	projectKey = "(project)"
-	brokenKey  = "(broken)"
+	projectKey    = "(project)"
+	brokenKey     = "(broken)"
+	decidesRowKey = "(decides)" // opens the sliders from a project's settings
 )
 
 // itemRows is r, or the rows of the editor that changes it when it has some.

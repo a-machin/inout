@@ -38,7 +38,7 @@ var errTreeGone = errors.New("that session's worktree has gone, so it stays asle
 
 // errUsersToOpen is a closed one that something other than the user's window
 // asked to reopen.
-var errUsersToOpen = errors.New("its worktree has gone, so only the user can open it: Tab history asks them where")
+var errUsersToOpen = errors.New("its worktree has gone, so only the user can open it: Closed tabs asks them where")
 
 // worktreeOf is the git worktree folder cwd is in, when that isn't its repo's
 // main folder, nil when it is or cwd is in no repo.
@@ -228,7 +228,7 @@ func strandedRecord(r store.TabRecord, session string) store.TabRecord {
 		}
 		_, told := c.Flags()
 		c.SetFlags(goneLook, told)
-		c.LookFlagged, c.LookAt = true, time.Now()
+		c.LookFlagged, c.LookSeen, c.LookAt = true, false, time.Now()
 		r.Claude = &c
 	}
 	r.Argv, r.Modes, r.Asleep, r.Waking = strandedArgv, store.Modes{}, true, false
@@ -243,7 +243,7 @@ func (s *Server) keptAsleep(id string) {
 	}
 	told := false
 	s.setWakeFact(id, func(f *wakeFacts) { told, f.ToldGone = f.ToldGone, true })
-	if t := s.tabs.Get(id); told || t == nil || t.Record.Claude != nil && t.Record.Claude.Look != "" {
+	if t := s.tabs.Get(id); told || t == nil || t.Record.Claude != nil && t.Record.Claude.LookUnseen() {
 		return
 	}
 	if _, err := s.look(id, goneLook, false); err != nil {

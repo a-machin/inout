@@ -95,7 +95,11 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 		from = nil // it doesn't know which side of the pair it's on
 	}
 	s.notTold, s.notToldAt = from, time.Now()
+	clicksOn := set.Notifications.Click && !s.tabs.cfg().Notifications.Click
 	s.tabs.setSettings(set)
+	if clicksOn {
+		s.tryClick(set)
+	}
 	s.tabs.giveEmoji()
 	s.spend.Set(spend.Level(set.TokenUse))
 	s.host.SetSettings(set)

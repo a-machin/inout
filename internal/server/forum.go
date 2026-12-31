@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -52,6 +54,10 @@ type projectForum struct {
 	// stopHeld is the tabs with a post that didn't wake them as they were asked
 	// to stop (see stopHolds).
 	stopHeld map[string]bool
+
+	// offered is when each tab was last offered each correction, by the tab's id
+	// and the correction's (see offerFor).
+	offered map[[2]string]time.Time
 }
 
 // holdForStop reports whether p waits as r was asked to stop, and notes it for
@@ -88,6 +94,9 @@ type tabMarks struct {
 	Delivered []string `json:"delivered,omitempty"`
 	Woken     []string `json:"woken,omitempty"`
 	Held      []string `json:"held,omitempty"`
+	// Read is the posts forum_read showed it, or that it was told corrected one,
+	// that it wasn't given. They count only for corrections (see corrected.go).
+	Read []string `json:"read,omitempty"`
 	// Was is the ids the tab had before it was closed and reopened, which posts
 	// made until then name it by when it has no key.
 	Was []string `json:"was,omitempty"`
@@ -294,11 +303,12 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest, pf.heldFor(tab, p.ID)) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
 		}
-		if r.Key == "" && !pf.names(r, p, false) {
-			continue // to all, which isn't worth a turn
+		named := pf.names(r, p, newest || pf.heldFor(tab, p.ID))
+		if !named && (r.Key == "" || slices.Contains(p.Affects, "all")) || s.pastFor(r, p, named) {
+			continue // to all, which isn't worth a turn, or old
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
 			if at := s.dueAt(r, p); s.now().Before(at) {
@@ -500,10 +510,14 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
+		if t := s.tabs.Get(tab); t != nil && t.Term != nil && t.Record.Claude != nil && t.Record.Claude.PID > 0 && !proc.Alive(t.Record.Claude.PID) {
+			s.tabs.endGone(tab, t.Record.Claude.PID, t.Record.Claude.PID == t.Term.ProgramPID()) // before this line, which is the user's
+		}
 		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && entersOwn(t) {
 			s.tabs.sent(tab, false)
 		}
 		s.tabs.entered(tab)
+		s.enterAnswers(tab)
 	}
 	if enter {
 		s.finishEnter(tab)
@@ -544,6 +558,11 @@ func entersOwn(t *Tab) bool {
 		return false
 	}
 	if !hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) {
+		return true
+	}
+	if t.Record.Claude == nil && t.Record.SentBy == t.Record.ID && t.Record.Placed == nil {
+		// A Claude's that has ended, so whatever is in front (tmux, say) isn't it. After
+		// one an agent started, it can be the rest of that agent's line.
 		return true
 	}
 	if t.Term == nil {
@@ -787,6 +806,7 @@ func wakeText(p work.Post) string {
 	if from == "A" {
 		from = "the user" // the key their posts are stored under
 	}
+	from, kind := typedLine(from), typedLine(p.Kind)
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 	first = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
@@ -801,8 +821,15 @@ func wakeText(p work.Post) string {
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, kind, first, end, work.ReadFrom(p.ID))
 }
+
+// typedLine is others' words on one line, for InOut to type into a session: no
+// character of theirs can press a key there.
+func typedLine(text string) string { return claude.OneLineWhole(ansi.Strip(text)) }
+
+// typedWhole is typedLine with all of it and its line breaks.
+func typedWhole(text string) string { return claude.Lines(ansi.Strip(text), math.MaxInt) }
 
 // projectRecords is the records of the tabs in project.
 func projectRecords(tabs []*Tab, project string) []store.TabRecord {

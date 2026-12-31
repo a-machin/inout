@@ -706,3 +706,27 @@ func TestNotesWheelScrolls(t *testing.T) {
 		t.Fatalf("typing didn't bring the cursor back:\n%s", plain(m))
 	}
 }
+
+// Empty notes say what they're for until something is typed, and none of that
+// is kept as notes.
+func TestEmptyNotesSayWhatTheyreFor(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 60, 10)
+	if got := plain(m); !strings.Contains(got, "Nothing yet. What you type here is saved as you go, and your") {
+		t.Fatalf("the project's:\n%s", got)
+	}
+	press(m, "h")
+	if got := plain(m); strings.Contains(got, "Nothing yet") {
+		t.Errorf("once something is typed:\n%s", got)
+	}
+	if got := m.tabs[0].text(); got != "h" {
+		t.Errorf("the notes are %q", got)
+	}
+	press(m, "tab")
+	if got := plain(m); !strings.Contains(got, "yours alone") {
+		t.Errorf("their own:\n%s", got)
+	}
+	if n := New(f, "project", "mine"); strings.Contains(n.View().Content, "Nothing yet") {
+		t.Error("it says so before it has read them")
+	}
+}

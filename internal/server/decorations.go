@@ -189,6 +189,9 @@ func (s *Server) registerDecorationMethods() {
 			// Mark is the glyph the tab's row shows for this plugin, one
 			// character; "◇" when it gives none.
 			Mark string `json:"mark"`
+			// About is what the tab's session can't go on without, oldest
+			// first, which a card says until the user dismisses it.
+			About []blockedOn `json:"about"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -204,7 +207,7 @@ func (s *Server) registerDecorationMethods() {
 		}
 		_, had := s.attention[p.Tab][c.Plugin]
 		called := time.Now()
-		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
+		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark), cleanBlocked(c.Plugin, p.About)...)
 		// One that a restart has the plugin make again keeps its old time.
 		// It's told only if it was left out for a call that has ended since.
 		began := !had && text != "" &&
@@ -467,11 +470,13 @@ func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 type pluginCall struct {
 	text, mark string
 	at         time.Time // when it began
+	about      []blockedOn
+	plugin     string // set in what blocked gives
 }
 
 // setAttention sets plugin's attention on tab to text, or clears it for "",
 // and reports whether that changed anything. s.plugMu must be held.
-func (s *Server) setAttention(tab, plugin, text, mark string) bool {
+func (s *Server) setAttention(tab, plugin, text, mark string, about ...blockedOn) bool {
 	by := s.attention[tab]
 	old, had := by[plugin]
 	if text == "" {
@@ -485,7 +490,7 @@ func (s *Server) setAttention(tab, plugin, text, mark string) bool {
 		}
 		return true
 	}
-	if had && old.text == text && old.mark == mark {
+	if had && old.text == text && old.mark == mark && slices.Equal(old.about, about) {
 		return false
 	}
 	if by == nil {
@@ -496,7 +501,7 @@ func (s *Server) setAttention(tab, plugin, text, mark string) bool {
 	if !had {
 		at = s.callTimes.begin(tab, plugin)
 	}
-	by[plugin] = pluginCall{text: text, mark: mark, at: at}
+	by[plugin] = pluginCall{text: text, mark: mark, at: at, about: about}
 	return true
 }
 
@@ -527,11 +532,15 @@ func (s *Server) pluginAttention() map[string][]protocol.Attention {
 	return out
 }
 
-// calledFor is the tabs a plugin is calling for A on.
+// calledFor is the tabs a plugin is calling for A on, or that InOut has asked
+// something for.
 func (s *Server) calledFor() map[string]bool {
+	out := map[string]bool{}
+	for tab := range s.asksByTab() {
+		out[tab] = true
+	}
 	s.plugMu.Lock()
 	defer s.plugMu.Unlock()
-	out := map[string]bool{}
 	for tab := range s.attention {
 		out[tab] = true
 	}
@@ -599,7 +608,14 @@ func (s *Server) pluginGone(id string) {
 		}
 	}
 	s.inputsGone(id)
+	steps := id == decisionsPlugin && s.decides != nil
+	if steps {
+		s.decides = nil
+	}
 	s.plugMu.Unlock()
+	if steps {
+		s.sendDecides(s.windows())
+	}
 	for _, tab := range over {
 		s.waitOver(tab, id)
 	}
@@ -682,14 +698,11 @@ func (c *client) popupAnswer(m protocol.Message) {
 	}
 	s.closePopup(pop, c)
 	s.plugMu.Unlock()
-	choice := m.Choice
-	if pop.typing != nil && choice == "y" {
-		if err := s.typeInto(pop.tab, pop.typing.text, pop.typing.enter); err != nil {
-			log.Printf("server: plugin %s's text for tab %s wasn't typed: %v", pop.plugin, pop.tab, err)
-			choice = ""
-		}
+	if pop.typing != nil && m.Choice == "y" {
+		s.typeAsked(c, pop)
+		return
 	}
-	s.popupAnswered(pop, choice)
+	s.popupAnswered(pop, m.Choice)
 }
 
 // popupFor sends window c the popup waiting on tab id, if there is one.

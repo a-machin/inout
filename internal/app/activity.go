@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,6 +28,7 @@ type activityRow struct {
 type activityFloat struct {
 	action            keys.Action
 	target, title     string
+	tab               string // the timeline's session
 	cancel            context.CancelFunc
 	busy, unavailable bool
 	status            string
@@ -62,9 +65,12 @@ func (m *Model) openTimeline(id string) tea.Cmd {
 		m.notice = "No timeline: " + unread(t)
 		return nil
 	}
-	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(m.projects, t))}
+	f := &activityFloat{action: keys.Timeline, tab: id, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(m.projects, t))}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
 }
+
+// nothingDone is what a session's timeline says before it has done anything.
+const nothingDone = "Nothing yet. What this session reads, runs and changes will show here as it works."
 
 type activityLoaded struct {
 	f           *activityFloat
@@ -95,14 +101,23 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 	f.cancel = cancel
 	f.busy = true
 	f.detail = false
+	t, _ := m.tabInfo(f.tab)
+	if f.target == "" {
+		f.target = t.ClaudeSession // it has one once it's first asked something
+	}
 	type source struct{ id, name string }
 	var sources []source
 	if f.target != "" {
 		sources = append(sources, source{id: f.target})
 	}
 	home := m.home
+	prompted, isClaude := t.PromptAt > 0, hasClaude(t)
 	return func() tea.Msg {
 		msg := activityLoaded{f: f, ctx: ctx}
+		if len(sources) == 0 && isClaude && !prompted {
+			msg.status = "Recent activity"
+			return msg
+		}
 		if len(sources) == 0 {
 			msg.unavailable = true
 			msg.status = "There's no Claude session here"
@@ -110,6 +125,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 		}
 		partial := false
 		missing := 0
+		none := false // Claude Code has no conversation for it
 		for _, s := range sources {
 			if ctx.Err() != nil {
 				return nil
@@ -120,6 +136,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 			}
 			result, err := activity.Read(ctx, readers.Claude(home), s.id)
 			if err != nil {
+				none = none || errors.Is(err, fs.ErrNotExist)
 				missing++
 				continue
 			}
@@ -135,9 +152,15 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 		if partial {
 			msg.status += " · some is missing"
 		}
+		if none && !prompted {
+			return msg // it has yet to do anything
+		}
 		if missing == len(sources) {
 			msg.unavailable = true
 			msg.status = "Can't read this session's history"
+			if none {
+				msg.status = "Claude Code has no conversation for this session"
+			}
 		} else if missing > 0 {
 			msg.status += fmt.Sprintf(" · %d couldn't be read", missing)
 		}
@@ -387,11 +410,14 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		if f.unavailable {
 			break
 		}
-		empty := "Nothing here yet"
+		empty := nothingDone
 		if len(f.rows) > 0 {
 			empty = "No matches · / to change the search"
 		}
-		body = append(body, "", muted.Render("  "+empty))
+		body = append(body, "")
+		for _, l := range strings.Split(ansi.Wordwrap(empty, max(w-6, 1), ""), "\n") {
+			body = append(body, muted.Render("  "+l))
+		}
 	case f.detail:
 		r := f.matches[f.pick]
 		body[0] = accent.Render(" "+r.Label) + "  " + muted.Render(timetext.DayTime(r.At.Local())+"  "+r.who)

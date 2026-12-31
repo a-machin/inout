@@ -24,6 +24,9 @@ const initialized = "notes initialized"
 // codeNoMethod is JSON-RPC's "no such method".
 const codeNoMethod = -32601
 
+// codeRefused is InOut refusing what was asked for, with why.
+const codeRefused = -32003
+
 // message is one JSON-RPC line, whichever kind it is.
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`

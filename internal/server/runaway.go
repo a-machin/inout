@@ -529,7 +529,7 @@ func (s *Server) warnOfPrograms(now warning, total int) {
 			windows[0].send(protocol.Message{Type: protocol.TypeDesktop, Text: text})
 		}
 	} else {
-		s.tellDesktop("", text)
+		s.tellDesktop(tab, "", text)
 	}
 	if len(records) > 0 {
 		s.tellMainOfPrograms(now, records)

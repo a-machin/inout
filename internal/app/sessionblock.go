@@ -39,10 +39,11 @@ type keptFlag struct {
 	at   int64
 }
 
-// keepFlags keeps what a flag said as it goes out, which it does as A opens
-// its session: the Session block goes on saying it until they type there, or
-// its Claude works again, answered some other way, or a session clears the
-// flag as settled. old is the tabs before.
+// keepFlags keeps what a flag said when it goes out as the user opens its session,
+// with nothing left stuck: the Session block goes on saying it until they type
+// there, or its Claude works again, answered some other way, or a session clears
+// the flag as settled. One they had been to already goes out because it's settled
+// or dismissed. old is the tabs before.
 func (m *Model) keepFlags(old []protocol.TabInfo) {
 	kept := map[string]keptFlag{}
 	for _, t := range m.allTabs {
@@ -50,7 +51,7 @@ func (m *Model) keepFlags(old []protocol.TabInfo) {
 			continue // the tab says it itself
 		}
 		f := m.shell.flags[t.ID]
-		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
+		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" && !old[i].LookSeen {
 			f = keptFlag{old[i].Look, old[i].LookAt}
 		}
 		if t.LookCleared != 0 && t.LookCleared >= f.at {
@@ -159,6 +160,7 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 		}
 	}
 	f.WaitedFor = m.waitedFor(t)
+	f.Decides, f.Tells = m.decidesWords(t)
 	return f
 }
 
@@ -234,8 +236,14 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell && len(f.Tab.Points) > 0 {
 		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
 	}
+	if f.Tells[0] != "" {
+		out = append(out, Hint{Key: decidesKey, Label: "what it decides", Press: decidesKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
+	}
+	if key := shortPrefixKey(m.keymap.KeyFor(keys.LooseEnds)); key != "" && mostlyDone(f.Tab) > 0 {
+		out = append(out, Hint{Key: key, Label: "loose ends", Action: keys.LooseEnds})
 	}
 	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
 		out = append(out, Hint{Key: key, Label: "clear Claude's notes", Action: keys.ClearAgentNotes})
@@ -254,6 +262,8 @@ func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if !b.asking {
 		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
 			return true, m.openPoints(f.Tab.ID)
+		} else if ok && k.String() == decidesKey && f.Tells[0] != "" {
+			return true, m.openDecides(f.Tab.ID)
 		}
 		return false, nil
 	}
@@ -334,9 +344,18 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actPoints:
 		m.unpress()
 		return m.openPoints(b.tab)
+	case actTour:
+		m.unpress()
+		return m.toggleTour(b.tab)
+	case actLoose:
+		m.unpress()
+		return m.toggleLoose(b.tab)
 	case actWaits:
 		m.unpress()
 		return m.toggleWhoWaits()
+	case actDecides:
+		m.unpress()
+		return m.openDecides(b.tab)
 	case actTokenUse:
 		m.unpress()
 		return m.openTokenUse()
@@ -383,6 +402,9 @@ func closeBody(f sessionFacts) string {
 		says = append(says, "It's working"+span+".")
 	}
 	says = append(says, closeWaits(t, f.WaitedFor)...)
+	if n := mostlyDone(t); n > 0 {
+		says = append(says, "It left "+plural(n, "loose end")+".")
+	}
 	if n := openDecisions(f.Badge); n > 0 {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
@@ -434,12 +456,13 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 	}
 	f := m.factsOf(t)
 	_, waits := openWait(t)
-	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0
+	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0 || mostlyDone(t) > 0
 	if t.State == "done" && !waiting || !t.Running {
 		return b.closeNow(m, tab)
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
 		m.ask("Close "+sessionName(m.projects, t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
+		m.askAbout(tab)
 		return nil
 	}
 	back := m.FocusedBlock()

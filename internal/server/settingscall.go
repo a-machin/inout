@@ -177,11 +177,14 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.settingChanges(r)
 	case a.Project == "" && a.Clear && a.Name == allSettings:
 		return s.clearSettings(who, ask)
+	case a.Name == decidesName:
+		return s.askDecides(r, a, ask)
 	case a.Project == "":
 		return s.ownSettings(a, who, ask)
 	}
 	p, err := s.settingsProject(r, a.Project)
-	if errors.As(err, new(needsYes)) {
+	asked := errors.As(err, new(needsYes))
+	if asked {
 		if err = nil; a.Value != nil || a.Clear { // any session may see them
 			moves, why := s.projectMoves(p, a)
 			if why != nil {
@@ -215,8 +218,10 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 				return nil, errSetAlready
 			}
 		}
-		if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
-			return nil, err
+		if !asked || !strings.EqualFold(a.Name, whenStuckName) { // they've said yes to that very change
+			if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
+				return nil, err
+			}
 		}
 		var c settingslog.Change
 		if a.IfEmpty {
@@ -381,6 +386,14 @@ func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker)
 	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", projectSettingLabel(moves[0].Name), claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
 	if whole := says(true); whole != q.Body {
 		q.Whole = whole
+	}
+	for _, one := range s.settingsOf(p) {
+		if one.Name == moves[0].Name && one.About != "" {
+			q.Body += "\n\n" + one.About
+			if q.Whole != "" {
+				q.Whole += "\n\n" + one.About
+			}
+		}
 	}
 	if err := saidYes(ask(q)); err != nil {
 		return false, err
@@ -740,7 +753,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		// The window doesn't take a yes to more than it has room for.
 		q.Body = strings.Join(shorts, "; ") + "."
 		if !slices.ContainsFunc(moves, func(m settings.Move) bool { return m.To != nil }) {
-			q.Body = "They'd all go back as InOut comes: " + q.Body
+			q.Body = "They'd all go back to InOut's defaults: " + q.Body
 		}
 		q.Body += " v shows each in full."
 	}
@@ -1152,17 +1165,20 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 	c := all[at]
 	if c.Project != "" {
 		p, err := s.settingsProject(r, c.Project)
-		if errors.As(err, new(needsYes)) {
+		asked := errors.As(err, new(needsYes))
+		if asked {
 			moves, why := s.undoMoves(p, c)
 			if why != nil {
 				return nil, why
 			}
 			_, err = s.askForProject(p, moves, ask)
+		} else if err == nil {
+			_, err = s.undoMoves(p, c) // before the user is asked for nothing
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !c.Undone {
+		if !c.Undone && !(asked && strings.EqualFold(c.Name, whenStuckName)) {
 			if err := s.askBudgetChange(ask, p, c.Name, nil, c.From); err != nil {
 				return nil, err
 			}

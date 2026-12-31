@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/linkscan"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -213,4 +215,205 @@ func TestRecentSessions(t *testing.T) {
 	if got := names(); len(got) != recentMax || got[0] != fmt.Sprintf("m%d", recentMax+2) {
 		t.Errorf("the newest %d: %v", recentMax, got)
 	}
+}
+
+const pullLink = "https://github.com/example/shelf/pull/51"
+
+// pullServer has a window on closed sessions, by name, with the transcripts
+// given: the later in the list, the later it was written to.
+func pullServer(t *testing.T, names []string, lines map[string]string) (*Server, *Tabs, *testClient, string) {
+	t.Helper()
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	for i, name := range names {
+		home := transcripts(t, ts, name)
+		path := filepath.Join(home, ".claude", "projects", "-work", name+".jsonl")
+		if err := os.WriteFile(path, []byte(lines[name]+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := saidAt.Add(time.Duration(i) * time.Hour)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		r := store.TabRecord{ID: "c-" + name, Name: name, Renamed: true, Kind: "shell", Cwd: dir, Resume: name}
+		ts.record.Closed(store.TabEntry{At: at.UnixMilli(), Record: r})
+	}
+	w := pipeClient(t, srv)
+	w.hello()
+	return srv, ts, w, dir
+}
+
+func printedLine(text string) string {
+	return fmt.Sprintf(`{"type":"user","timestamp":"2026-12-09T10:00:00Z","message":{"content":[{"type":"tool_result","tool_use_id":"c9","content":%q}]}}`, text)
+}
+
+// pullsSaid is what each session found has to do with the pull request.
+func pullsSaid(m protocol.Message) []string {
+	out := []string{}
+	for _, f := range m.Found {
+		out = append(out, f.Name+": "+f.Pull)
+	}
+	return out
+}
+
+func isAnswer(id string) func(protocol.Message) bool {
+	return func(m protocol.Message) bool { return m.Type == protocol.TypeFind && m.ID == id }
+}
+
+// A link that no session has to hand is looked for in the conversations, newest
+// first and only as far as the first that has it.
+func TestFindAPullRequestInTheConversations(t *testing.T) {
+	_, _, w, _ := pullServer(t, []string{"oldest", "older", "newer", "newest"}, map[string]string{
+		"oldest": printedLine(pullLink), "older": printedLine("see " + pullLink), "newer": printedLine(pullLink + "2"), "newest": printedLine("nothing"),
+	})
+	for i, text := range []string{pullLink, pullLink + "/files"} {
+		id := fmt.Sprint("f", i)
+		w.send(protocol.Message{Type: protocol.TypeFind, ID: id, Text: text})
+		if i == 0 {
+			if got := w.next("that it's looking", isAnswer(id)); !got.Looking || got.Looked || len(got.Found) != 0 {
+				t.Errorf("first: looking %v, %q", got.Looking, pullsSaid(got))
+			}
+		}
+		// The second time it knows, without reading any.
+		if got := w.next("the session", isAnswer(id)); got.Looking || !slices.Equal(pullsSaid(got), []string{"older: came across example/shelf #51"}) {
+			t.Errorf("%s: looking %v, %q", text, got.Looking, pullsSaid(got))
+		}
+	}
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "none", Text: "https://github.com/example/bowls/pull/9"})
+	w.next("that it's looking", isAnswer("none"))
+	if got := w.next("that there's none", isAnswer("none")); got.Looking || !got.Looked || len(got.Found) != 0 {
+		t.Errorf("one nobody has: looking %v, looked %v, %q", got.Looking, got.Looked, pullsSaid(got))
+	}
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "again", Text: "https://github.com/example/bowls/pull/9"})
+	if got := w.next("that there's still none", isAnswer("again")); got.Looking || !got.Looked {
+		t.Errorf("asked again: looking %v, looked %v", got.Looking, got.Looked)
+	}
+	// A number alone doesn't have them read.
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "number", Text: "#52"})
+	if got := w.next("the number", isAnswer("number")); got.Looking || got.Looked || len(got.Found) != 0 {
+		t.Errorf("a number: looking %v, %q", got.Looking, pullsSaid(got))
+	}
+	if entries, _ := filepath.Glob(filepath.Join(os.Getenv("INOUT_STATE_DIR"), "search", "*pull*")); len(entries) != 0 {
+		t.Errorf("it kept %v", entries)
+	}
+}
+
+// What a session has on its screen or in its links is enough, so no
+// conversation is read.
+func TestFindAPullRequestByWhatIsToHand(t *testing.T) {
+	srv, ts, w, dir := pullServer(t, []string{"closed"}, map[string]string{"closed": printedLine(pullLink)})
+	id := mustNew(t, ts, "claude", dir, "Shelf")
+	ts.Get(id).Term.Paste(pullLink)
+	eventually(t, 5*time.Second, "the link on the screen", func() bool { return onScreen(ts.Get(id), mustPull(t, pullLink)) != "" })
+	for _, text := range []string{pullLink, "#51", "shelf#51"} {
+		w.send(protocol.Message{Type: protocol.TypeFind, ID: text, Text: text})
+		if got := w.next("the session", isAnswer(text)); got.Looking || !slices.Equal(pullsSaid(got), []string{"Shelf: example/shelf #51 is on its screen"}) {
+			t.Errorf("%s: looking %v, %q", text, got.Looking, pullsSaid(got))
+		}
+	}
+	ts.mu.Lock()
+	ts.tabs[id].tab.Session = &protocol.SessionRecord{Links: []protocol.SessionLink{{URL: pullLink}}}
+	ts.mu.Unlock()
+	if got := srv.findSessions(pullLink, ""); len(got) != 1 || got[0].Pull != "example/shelf #51 is one of its links" {
+		t.Errorf("in its links: %+v", got)
+	}
+}
+
+// Asking for something else, closing the palette or the window stops the reading
+// for a link, and answering the last ask again doesn't start one.
+func TestLookingForAPullRequestStops(t *testing.T) {
+	srv, _, w, _ := pullServer(t, []string{"one"}, map[string]string{"one": printedLine(pullLink)})
+	started, stopped := make(chan struct{}, 9), make(chan bool, 9)
+	was := startsLooking
+	startsLooking = func(ctx context.Context) {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			stopped <- true
+		case <-time.After(10 * time.Second):
+			stopped <- false
+		}
+	}
+	t.Cleanup(func() { startsLooking = was })
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "f1", Text: pullLink})
+	<-started
+	w.send(protocol.Message{Type: protocol.TypeFind}) // as closing the palette does
+	if !<-stopped {
+		t.Fatal("closing the palette didn't stop it")
+	}
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "f2", Text: pullLink})
+	<-started
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "f3", Text: "shelf"})
+	if !<-stopped {
+		t.Fatal("another ask didn't stop it")
+	}
+	w.next("the other ask's answer", isAnswer("f3"))
+
+	w.send(protocol.Message{Type: protocol.TypeFind, ID: "f4", Text: pullLink})
+	<-started
+	w.conn.Close()
+	if !<-stopped {
+		t.Fatal("the window going didn't stop it")
+	}
+
+	other := pipeClient(t, srv)
+	other.hello()
+	startsLooking = func(context.Context) { started <- struct{}{} }
+	other.send(protocol.Message{Type: protocol.TypeFind, ID: "g1", Text: pullLink})
+	other.next("the session", func(m protocol.Message) bool { return isAnswer("g1")(m) && len(m.Found) == 1 })
+	<-started
+	other.send(protocol.Message{Type: protocol.TypeFind, Open: true}) // it reads what was said, and answers g1 again
+	other.next("g1 again", func(m protocol.Message) bool { return isAnswer("g1")(m) && !m.Looking })
+	select {
+	case <-started:
+		t.Error("answering the last ask again read the conversations")
+	default:
+	}
+}
+
+func TestLookForAPullRequestAmongSome(t *testing.T) {
+	srv, _, _, _ := pullServer(t, []string{"one"}, map[string]string{"one": printedLine(pullLink)})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := srv.lookForPull(ctx, mustPull(t, pullLink), ""); got != nil {
+		t.Errorf("stopped, it gives %+v", got)
+	}
+	for kind, want := range map[string]string{"open": "", "closed": "one", "": "one"} {
+		if got := srv.lookForPull(context.Background(), mustPull(t, pullLink), kind); got == nil || got.session != want {
+			t.Errorf("among %q it finds %+v", kind, got)
+		}
+	}
+}
+
+// What was said last is about another whose number starts the same, and an
+// agent's search for the link is of what was said, as for any words.
+func TestFindAPullRequestThatWasSpokenOf(t *testing.T) {
+	line := func(text string) string {
+		return fmt.Sprintf(`{"type":"user","timestamp":"2026-12-09T10:00:00Z","message":{"role":"user","content":%q}}`, text)
+	}
+	srv, ts, _, _ := pullServer(t, []string{"both", "longer"}, map[string]string{
+		"both": line("look at "+pullLink) + "\n" + line("then "+pullLink+"2"), "longer": line("look at " + pullLink + "2"),
+	})
+	if _, err := srv.saidIndex().Update(context.Background(), ts.everConversation()); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.findSessions(pullLink+"/files", ""); len(got) != 1 || got[0].Name != "both" || !strings.Contains(got[0].Line, "look at") {
+		t.Errorf("found %+v", got)
+	}
+	all := func(store.TabRecord) bool { return true }
+	if got := srv.findSessionsIn(pullLink, "", nil, true, all); len(got) != 2 {
+		t.Errorf("an agent finds %+v", got)
+	}
+}
+
+func mustPull(t *testing.T, text string) linkscan.AskedPull {
+	t.Helper()
+	asked, ok := linkscan.AsksPull(text)
+	if !ok {
+		t.Fatalf("%q isn't a pull request", text)
+	}
+	return asked
 }

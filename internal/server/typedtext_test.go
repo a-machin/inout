@@ -1,0 +1,130 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/devservers"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// What InOut types into a session has others' words in it, some from files that
+// can be edited by hand. None of them can press a key there.
+func TestTypedTextHasNoKeysInIt(t *testing.T) {
+	const keys = "x\x1b[201~\r\x03\u009b201~y"
+	const unended = "x\x1b]0;" // a code that would take all after it with it
+	srv, _, _, _ := sleeper(t)
+	for name, text := range map[string]string{
+		"a post's author": wakeText(work.Post{ID: "p1", From: work.From{Key: keys, Title: keys, Home: keys}, Kind: "note", Text: "Hello"}),
+		"a post's kind":   wakeText(work.Post{ID: "p1", Kind: keys, Text: "Hello"}),
+		"a post's words":  wakeText(work.Post{ID: keys, Kind: "note", Text: keys}),
+		"a card":          boardPrompt(board.Card{ID: keys, Title: keys, Notes: keys}),
+		"a wait":          srv.endText(&wait{Since: time.Now().Unix(), What: keys, Answer: keys}),
+		"loose ends":      looseEndsText([]string{keys, keys}),
+	} {
+		if i := strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' }); i >= 0 {
+			t.Errorf("%s: %q", name, text)
+		}
+	}
+	if text := srv.endText(&wait{What: unended, Answer: "The build passed."}); !strings.HasSuffix(text, "has ended. The build passed.") {
+		t.Errorf("a wait lost its answer: %q", text)
+	}
+}
+
+// A project can get an id that another had, when the list of projects was lost.
+// Nothing the user said yes to for the other counts for it, here or after a
+// restart. A project that's still there keeps its own.
+func TestANewProjectHasNoYesesOfAnothers(t *testing.T) {
+	srv, _, _, _ := sleeper(t)
+	web := devservers.Entry{Name: "web", Command: []string{"serve", "till"}}
+	for _, id := range []string{"till", "shop"} {
+		srv.dev.change(func(d *devSaved) { agreeTo(d, id, devSeen{entry: web, dir: "/till"}) })
+		srv.carry.mu.Lock()
+		if srv.carry.at == nil {
+			srv.carry.at = map[string]int64{}
+		}
+		srv.carry.at[id] = 99
+		srv.carry.mu.Unlock()
+		srv.heldMu.Lock()
+		srv.held[id] = &heldCards{cards: []heldCard{{"b1", board.Todo, ""}}}
+		srv.saveHeld()
+		srv.heldMu.Unlock()
+	}
+	if err := srv.saveCarry(); err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	made, err := srv.makeProject("", projectCreateArgs{Name: "Till", Shape: "single", Role: "builder", Prompt: "Go."})
+	if made.Project != "till" {
+		t.Fatalf("made %q: %v", made.Project, err)
+	}
+	for _, when := range []string{"now", "after a restart"} {
+		for id, want := range map[string]bool{"till": false, "shop": true} {
+			srv.carry.mu.Lock()
+			_, carries := srv.carry.at[id]
+			srv.carry.mu.Unlock()
+			if got := [3]bool{srv.dev.agreedIn(id, web, "/till"), srv.firstHeld(id) != "", carries}; got != [3]bool{want, want, want} {
+				t.Errorf("%s %s has a dev server agreed to, a card waiting, a time to carry on: %v, want all %v", id, when, got, want)
+			}
+		}
+		srv.heldMu.Lock()
+		clear(srv.held)
+		srv.heldMu.Unlock()
+		srv.loadHeld()
+		srv.loadCarry()
+		srv.dev.load()
+	}
+}
+
+// A window that's open stops showing the time the other's sessions carried on.
+func TestWindowsForgetWhenAnothersCarriedOn(t *testing.T) {
+	setup(t)
+	srv := newServer(newTabs(t), "")
+	t.Cleanup(srv.close)
+	var err error
+	if srv.work, err = work.Open(paths.ProjectsFile()); err != nil {
+		t.Fatal(err)
+	}
+	srv.carry.at = map[string]int64{"till": 99, "shop": 99}
+	w := aWindow()
+	w.greeted = true
+	srv.clients[w] = true
+	_, err = srv.newProject("Till", "", time.Now())
+	delete(srv.clients, w) // it has no connection for the server to close
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(w.queue, func(m protocol.Message) bool {
+		return m.Type == protocol.TypeCarryAt && m.Carry != nil && m.Carry.Set["till"] == 0 && m.Carry.Set["shop"] == 99
+	}) {
+		t.Error("the windows still show when the other's sessions carry on")
+	}
+}
+
+// Every project the running server makes goes through newProject.
+func TestProjectsAreMadeByNewProject(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(file, "_test.go") && strings.Contains(string(src), "s.work.Create(") {
+			t.Errorf("%s makes a project with s.work.Create: use s.newProject, so it starts with no yeses of another's", file)
+		}
+	}
+}

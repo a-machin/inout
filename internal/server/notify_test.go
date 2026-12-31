@@ -17,6 +17,7 @@ import (
 func init() {
 	// No test ever shows a real notification.
 	macNotify = func(title, text, sound string) {}
+	macClickable = func(note) bool { return false }
 }
 
 // notified is a fake notify that keeps what it was asked to show.
@@ -227,8 +228,8 @@ func TestAFlagWaitsUntilAIsBackInInOut(t *testing.T) {
 	if m := c.next("the line", isType(protocol.TypeNote)); m.Text != "Which region?" {
 		t.Fatalf("the window was told %q", m.Text)
 	}
-	if r := ts.Get(id).Record; r.Claude.Look != "" {
-		t.Fatal("still lit up")
+	if calling(ts, id) != "" {
+		t.Fatal("still calling out")
 	}
 }
 

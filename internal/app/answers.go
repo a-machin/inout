@@ -98,7 +98,7 @@ func (m *Model) working(what string) {
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, blocked decisions then the rest, each oldest first: the
+// flagged the tab, blocked decisions, then the rest, then those they've been to, each oldest first: the
 // floats' shells and pins too, by their own ids. A plugin's space stands for
 // its tab.
 func (m *Model) waitingOrder() []string {
@@ -115,16 +115,20 @@ func (m *Model) waitingOrder() []string {
 func (m *Model) findWaitingOrder() []string {
 	m.working(askWaitingOrder)
 	ids := waitingIDs(tabRefs(m.focusTabs(m.allTabs), m.focusTabs(m.openSpaceTabs())), tabRefs(m.focusTabs(m.floats)))
-	// A Claude blocked on a decision is the one to go to first.
-	var blocked, rest []string
+	// A Claude blocked on a decision is the one to go to first, and one the user has
+	// been to and left the last.
+	var blocked, rest, seen []string
 	for _, id := range ids {
-		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
+		switch i := tabIndex(m.allTabs, id); {
+		case i >= 0 && decisionBlocked(m.allTabs[i]):
 			blocked = append(blocked, id)
-		} else {
+		case i >= 0 && m.allTabs[i].LookSeen && len(m.allTabs[i].Attention) == 1 && m.allTabs[i].State != "needs_you" && m.allTabs[i].State != "error":
+			seen = append(seen, id)
+		default:
 			rest = append(rest, id)
 		}
 	}
-	return append(blocked, rest...)
+	return slices.Concat(blocked, rest, seen)
 }
 
 // waitingSessions is every session that needs A, the longest waiting

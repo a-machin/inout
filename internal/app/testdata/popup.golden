@@ -10,7 +10,7 @@
 │ GLOBAL                    PROJECT                SESSION                 VIEW                     │                  │
 │ space   main harness      S    project harness   n p  next, previous     b       sessions list    │                  │
 │ |       global float      e    notes             tab  back to last one   arrows  go to an area    │                  │
-│ N       notifications     f    forum             1-9  go to session      [ h     copy, by letter  │                  │
+│ N j     notices, card     f    forum             1-9  go to session      [ h q   copy, link, menu │                  │
 │ w       overview          B V  board, changes    t    new shell          z       hide the lists   │                  │
 │ y       catch me up       .    its settings      c    new Claude         v ]     side view, past  │                  │
 │ g G     needs you, back   \    project float     C    new, pick agent                             │                  │
@@ -21,9 +21,9 @@
 │ d Q     leave, stop all                          L k  update, runaway    +       Claude beside    │                  │
 │                                                  H u  closed, reopen     F ! =   only, out, even  │                  │
 │                                                  R Y  record, timeline   ; { }   back, swap panes │                  │
-│                                                  i    its decisions      Z       arrange panes    │                  │
+│                                                  i P  decisions, pins    Z       arrange panes    │                  │
+│                                                  & *  loose ends, tour                            │                  │
 │                                                  W    improve prompt                              │                  │
-│                                                  P    pins                                        │                  │
 │                                                                                                   │                  │
 │ ctrl+b again sends ctrl+b to the program                                                          │                  │
 ╰───────────────────────────────────────────────────────────────────────────────────────────────────╯──────────────────╯

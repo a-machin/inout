@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
 		}
 	}
-	for _, k := range []string{"T", "0", "q", "ctrl+j"} {
+	for _, k := range []string{"T", "0", "ctrl+j"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
@@ -225,6 +226,23 @@ func TestNoKeyIsBoundTwice(t *testing.T) {
 				}
 				after[k] = it.actions[i]
 			}
+		}
+	}
+	// A plugin InOut comes with would lose its key to an action that took it.
+	files, err := filepath.Glob("../builtin/*/inout-plugin.toml")
+	if err != nil || len(files) < 3 {
+		t.Fatalf("%d manifests, %v", len(files), err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`(?m)^key = "prefix (.+)"`).FindAllStringSubmatch(string(b), -1) {
+			if had, ok := after[m[1]]; ok {
+				t.Errorf("prefix %s is both %q and one of %s's", m[1], had, filepath.Base(filepath.Dir(f)))
+			}
+			after[m[1]] = Action(f)
 		}
 	}
 }
@@ -691,7 +709,7 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 func notesKeys() []PluginKey {
 	return []PluginKey{
 		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab"},
-		{Key: "prefix q", Command: "x.open", Label: "Notes for this tab"},
+		{Key: "prefix 0", Command: "x.open", Label: "Notes for this tab"},
 		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab"},
 	}
 }

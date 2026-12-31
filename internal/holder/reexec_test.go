@@ -200,6 +200,27 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	}
 }
 
+// The new build goes on telling a program its size again.
+func TestReexecKeepsTellingTheSizeAgain(t *testing.T) {
+	dir := shortDir(t)
+	bin := filepath.Join(dir, "inout")
+	installInout(t, bin, "old1")
+	t.Setenv(SizeAgainEnv, "1")
+	h := startRealHolder(t, bin, filepath.Join(dir, "s"), "r1", "sh", "-c", `trap 'n=$((n+1)); echo told $n: $(stty size)' WINCH; echo ready; while :; do sleep 0.05; done`)
+	c := dialRetry(t, h.socket)
+	readUntil(t, c, "ready")
+	if err := c.Send(Reexec, nil); err != nil {
+		t.Fatal(err)
+	}
+	closedWithout(t, c, ReexecFailed)
+	c = dialRetry(t, h.socket)
+	readUntil(t, c, "told 1: 24 80") // one could have been due as it was swapped
+	if err := c.Send(Resize, []byte(`{"cols":33,"rows":24}`)); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, c, "told 3: 24 33")
+}
+
 func TestReexecTwiceInARow(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")

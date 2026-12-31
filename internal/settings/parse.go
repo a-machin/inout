@@ -97,13 +97,14 @@ func unknownSetting(name string) error {
 // atOnce are the settings an agent changes without the user being asked first:
 // how InOut looks and moves, what it tells them, and what it tidies up. One that
 // stops agents doing something, says what programs run, lets an agent do more,
-// sends more to a model or could leave the user without their keys isn't here.
+// sends more to a model, could leave the user without their keys or could hide
+// that a session is stuck on them isn't here.
 var atOnce = map[string]bool{
 	"theme": true, "layout": true, "frames": true, "topBar": true, "keyHints": true, "motion": true, "tabIcons": true,
 	"lineNumbers": true, "clock": true, "column1Width": true, "column2Width": true,
 	"vim": true, "keyPopup.corner": true, "keyPopup.delayMs": true, "wheelLines": true,
 	"notify": true, "notifications.needsYou": true, "notifications.finished": true, "notifications.stopped": true,
-	"notifications.sound": true, "notifications.quiet": true, "memoryNotice": true,
+	"notifications.sound": true, "notifications.quiet": true, "memoryNotice": true, "goodMoments": true,
 	"model": true, "reopenTabs": true, "scrollback": true, "sleepAfterHours": true, "archiveAfterHours": true,
 	"harness.freshAfterMinutes": true, "contextWindows": true,
 	"improvements.day": true, "improvements.time": true, // they count only once improvements are on

@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
@@ -153,7 +154,7 @@ func (m *Model) focusRows(rows []col1Row) []col1Row {
 	own := func(id string) col1Counts {
 		p := m.projectInfo(id)
 		c := col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done}
-		m.countShells(&c, id)
+		m.countShells(&c, ProjectFloat, id)
 		return c
 	}
 	var out []col1Row
@@ -341,8 +342,16 @@ func (m *Model) waitingOutside() outside {
 
 func (m *Model) findWaitingOutside() outside {
 	n, here := 0, m.here()
+	var waits []string
 	for _, id := range waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats)) {
 		if t, ok := m.toastTab(id); ok && id != here && !m.tabInFocus(&t) {
+			n++
+			waits = append(waits, id)
+		}
+	}
+	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
+		// Going to it put its flag out, but its card is still to come.
+		if t.Stuck != nil && t.ID != here && !m.tabInFocus(t) && m.tellsWith(t) != settings.StuckNotification && !slices.Contains(waits, t.ID) {
 			n++
 		}
 	}

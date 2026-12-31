@@ -112,7 +112,7 @@ func TestATabThatNeverStartsSaysSo(t *testing.T) {
 	if len(closed) != 1 || closed[0].Record.ID != "two" || !strings.Contains(closed[0].Reason, starting.ErrStuck.Error()) {
 		t.Errorf("the tab history has %+v", closed)
 	}
-	want := []string{"two couldn't be started: " + starting.ErrStuck.Error() + ". It's in the tab history", "Reopened 2 tabs"}
+	want := []string{"two couldn't be started: " + starting.ErrStuck.Error() + ". It's in Closed tabs", "Reopened 2 tabs"}
 	if got := toasts(); !slices.Equal(got, want) {
 		t.Errorf("toasts %q, want %q", got, want)
 	}

@@ -95,7 +95,8 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 		l := leftover{}
 		l.Holds, l.Unsure = s.leftInTab(t)
 		out[id] = l
-		if len(l.Holds) == 0 {
+		// Loose ends can stay for days, so they don't hide uncommitted files.
+		if len(l.Holds) == 0 || len(l.Holds) == 1 && l.Holds[0] == looseHold(t.Record) {
 			further, before[id] = append(further, t), seenAs(t.Record)
 		}
 	}
@@ -171,13 +172,16 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 			hold(!slices.Contains(holds, hasUnder), hasUnder)
 		}
 	}
-	// A post only to all isn't for it in particular.
+	loose := looseHold(r)
+	hold(loose != "", loose)
+	// A post only to all isn't for it in particular, unless it's for it by what
+	// it answers (see followup.go).
 	unseen, err := s.readUnseen(id)
 	if err != nil {
 		unsure = append(unsure, "its project's forum can't be read")
 	}
 	posts := slices.DeleteFunc(unseen, func(p work.Post) bool {
-		return !slices.ContainsFunc(p.Affects, func(to string) bool { return to != "all" })
+		return !slices.Contains(p.Tabs, id) && !slices.ContainsFunc(p.Affects, func(to string) bool { return to != "all" })
 	})
 	hold(len(posts) > 0, counted(len(posts), "forum post")+" for it that it hasn't been given")
 	hold(s.deliveries.hasVisible(id), "an answer for it that it hasn't been given")

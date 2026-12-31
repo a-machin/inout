@@ -180,6 +180,7 @@ func (s *Server) goTab(r goRow) *Tab {
 type goesPlan struct {
 	goes.Ask
 	opener  string // the agent's tab, "" for the user
+	by      string // whose doing it is, when opener is a shell (see whoseDoing)
 	project string
 	root    string // the checkout it's asked from
 	main    string // the repo's main checkout, which the worktrees go beside
@@ -231,9 +232,9 @@ func (s *Server) goesQuestion(p goesPlan) questionArgs {
 	why := ""
 	switch p.Size {
 	case goes.Small:
-		why = "\n\nIt says one go is small."
+		why = "\n\nThe session that asked says this is a small job."
 	case goes.Large:
-		why = "\n\nIt says the job is large, and that you said about it: “" + p.Direction + "”"
+		why = "\n\nThe session that asked says the job is large, and that you said about it: “" + p.Direction + "”"
 	}
 	from := cmp.Or(p.on, "the last commit") + " in " + filepath.Base(p.main)
 	cost := "It costs " + goes.Times(n) + ". Each works in a folder and branch of its own, from " + from + ". Nothing is merged, and you pick one."
@@ -262,9 +263,9 @@ func (s *Server) goesNow(p goesPlan) string {
 	n := len(s.tabsWhere(func(r store.TabRecord) bool {
 		return r.Kind == "claude" && r.Claude != nil && r.PanelOf == "" && finishDoes(r, false) == protocol.FinishWorking
 	}))
-	said := "No session is working now, so it would make " + strconv.Itoa(len(p.Ways)) + "."
+	said := "No session is working now, so there would be " + strconv.Itoa(len(p.Ways)) + "."
 	if n > 0 {
-		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so it would make " + strconv.Itoa(n+len(p.Ways)) + "."
+		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so there would be " + strconv.Itoa(n+len(p.Ways)) + "."
 	}
 	if u, unseen := s.usageNow(); unseen == "" {
 		said += fmt.Sprintf(" The week is at %d%%.", int(u.Week))
@@ -274,7 +275,7 @@ func (s *Server) goesNow(p goesPlan) string {
 	}
 	home, _ := os.UserHomeDir()
 	if g, err := gitstate.Of(context.Background(), p.root, home); err == nil && g.Files > 0 {
-		said += " " + plural(g.Files, "file") + " in " + filepath.Base(p.root) + map[bool]string{true: " isn't", false: " aren't"}[g.Files == 1] + " committed, so the goes won't have that work."
+		said += " " + plural(g.Files, "file") + " in " + filepath.Base(p.root) + map[bool]string{true: " isn't", false: " aren't"}[g.Files == 1] + " committed, so the new sessions won't have that work."
 	}
 	return said
 }
@@ -338,7 +339,7 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 		// They're the user's to close, whoever asked for them.
 		tab, err := s.tabs.Open(p.opener, Opening{Kind: "claude", Cwd: r.Dir, Name: goes.TabName(p.Name, r.Way, i+1),
 			Prompt: s.spend.Text(spend.Goes, goes.Prompt(p.Ask, i+1, r.Dir, r.Branch), ""),
-			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c})
+			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c, PlacedBy: p.by})
 		if err != nil {
 			return s.goesCutShort(p, set.ID, rows, i, err)
 		}
@@ -424,7 +425,7 @@ type goesArgs struct {
 }
 
 func (s *Server) registerGoes() {
-	s.calls["goes"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["goes"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		p, a, err := s.agentsGoes(caller, raw)
 		switch {
 		case err != nil:
@@ -434,6 +435,7 @@ func (s *Server) registerGoes() {
 		case !s.hasYes("goes", caller):
 			return nil, needsYes{error: errors.New("only the user can say yes to several sessions on one job, in InOut's window")}
 		}
+		p.by = s.whoseDoing(caller, pid)
 		set, err := s.startGoes(p)
 		if err != nil && len(set.Goes) > 0 {
 			err = fmt.Errorf("%w:\n%s", err, s.goLines(set))
@@ -722,14 +724,15 @@ func shellReady(t *Tab) bool {
 	return len(args) > 0 && hasShell(append([]string{strings.TrimPrefix(args[0], "-")}, args[1:]...))
 }
 
-// typeAtPrompt types command in tab, a shell the user has just had opened in
-// dir, and never enters it: that's theirs to do. It waits for the prompt, so
+// typeAtPrompt types what came with m, an ask for a shell, in tab, which the
+// user has just had opened in dir, and never enters it: that's theirs to do. It waits for the prompt, so
 // that nothing the shell starts with takes the letters as an answer, and types
 // nothing in another folder or after something of theirs. Then it says so, with
-// ask, the message that asked for the shell.
-func (c *client) typeAtPrompt(ask, tab, dir, command string) {
-	s := c.srv
-	if !goes.Typable(command) {
+// the ask's id. can says whether a command can be
+// typed at all, and typed is called once it has been.
+func (c *client) typeAtPrompt(m protocol.Message, tab, dir string, can func(string) bool, typed func()) {
+	s, ask, command := c.srv, m.ID, m.Text
+	if !can(command) {
 		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as a shell could run something else than it reads as"})
 		return
 	}
@@ -755,11 +758,18 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 					return // it has closed
 				} else if theirs(t) || !shellReady(t) {
 					not("the shell was in use by then")
-				} else if _, err := in.typeText(s, command, false); err != nil {
+					return
+				}
+				// Before what shows it, so the window knows that for what it is.
+				c.send(protocol.Message{Type: protocol.TypeTyped, Read: true, ID: ask, Tab: tab, Text: command})
+				s.setToRead(tab, true, command)
+				if _, err := in.typeText(s, command, false); err != nil {
+					s.setToRead(tab, false, "")
 					not("it " + err.Error())
 				} else {
 					in.saidQuiet = false
 					in.waitFrom(time.Now())
+					typed()
 				}
 			}) {
 				not(notTakingInput)

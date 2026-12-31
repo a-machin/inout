@@ -22,11 +22,12 @@ var fromWindows = map[string]bool{}
 
 func init() {
 	for _, t := range []string{
+		protocol.TypeGoodMoment,
 		protocol.TypeHello, protocol.TypeShow, protocol.TypeKey, protocol.TypePaste, protocol.TypeWheel, protocol.TypeMouse,
 		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,
 		protocol.TypeCommand, protocol.TypePanel, protocol.TypeDock, protocol.TypeNotifications, protocol.TypePin, protocol.TypeUnpin,
-		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen, protocol.TypeOpenWhere,
+		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypeToCopy, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeStuckDismiss, protocol.TypeWhenStuck, protocol.TypeDecides, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen, protocol.TypeOpenWhere,
 		protocol.TypeFind, protocol.TypeFinished, protocol.TypeClosedTabs, protocol.TypeSettingsChanged, protocol.TypeProject, protocol.TypeNext,
 		protocol.TypePrevious, protocol.TypeGoToNumber, protocol.TypeMoveTab, protocol.TypeNewProject, protocol.TypeArchiveProject,
 		protocol.TypeRestoreProject, protocol.TypeRepoHome, protocol.TypeRenameProject, protocol.TypeHarness, protocol.TypeForum,
@@ -34,7 +35,7 @@ func init() {
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
 		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,
-		protocol.TypeClosing, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeGoes, protocol.TypeCarryAt, protocol.TypeStopPrograms, protocol.TypeDevServer,
+		protocol.TypeClosing, protocol.TypeLooseEnds, protocol.TypeTour, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeGoes, protocol.TypeCommands, protocol.TypeCarryAt, protocol.TypeStopPrograms, protocol.TypeDevServer,
 	} {
 		fromWindows[t] = true
 	}

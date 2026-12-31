@@ -168,7 +168,11 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 		if r.Moving {
 			right = ansi.Truncate(muted.Render(s)+right, most, "…") // the name is cut for it
 		} else if taken <= most && 1+ansi.StringWidth(left)+1+taken <= w {
-			right = muted.Render(s) + right
+			style := muted
+			if r.Stage == mostlyDoneWords {
+				style = base.Foreground(m.theme.Running)
+			}
+			right = style.Render(s) + right
 		}
 	}
 	room := w - 1
@@ -325,18 +329,34 @@ func (m *Model) listRight(r listRow, base lipgloss.Style) string {
 			}
 		}
 	}
-	return out + m.stateText(rest, base)
+	loose := ""
+	if t, ok := m.tabInfo(r.Tab); ok {
+		if n := mostlyDone(t); n > 0 {
+			loose = doneMark(n)
+		}
+	}
+	return out + m.stateWords(rest, loose, base)
 }
 
 // stateText is s with each word that starts with a state's symbol in that
 // state's colour, and the rest muted.
 func (m *Model) stateText(s string, base lipgloss.Style) string {
+	return m.stateWords(s, "", base)
+}
+
+// stateWords is stateText with the word loose, a tick with a count of loose
+// ends, as a warning.
+func (m *Model) stateWords(s, loose string, base lipgloss.Style) string {
 	if s == "" {
 		return ""
 	}
 	words := strings.Split(s, " ")
 	for i, word := range words {
-		words[i] = base.Foreground(m.symbolColour(word, m.theme.Muted)).Render(word)
+		colour := m.symbolColour(word, m.theme.Muted)
+		if loose != "" && word == loose {
+			colour = m.theme.Running
+		}
+		words[i] = base.Foreground(colour).Render(word)
 	}
 	return strings.Join(words, base.Render(" "))
 }

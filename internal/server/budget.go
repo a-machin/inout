@@ -281,7 +281,7 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 		return nil
 	case was == 0 && to == 0: // one the user wrote that can't be read
 		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
-			Body: "What it's set to isn't a number, so InOut keeps to what it was."}
+			Body: "Its budget isn't a number, so InOut can't follow it. This clears it, and no budget would stop its sessions."}
 	case was == 0:
 		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of weekly usage?", p.Name, to), Yes: "set it",
 			Body: fmt.Sprintf("Its sessions stop once %d%% of your weekly Claude usage is gone.", to)}
@@ -296,7 +296,9 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 		}
 	case to == was:
 		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", p.Name), Yes: "change it",
-			Body: fmt.Sprintf("They stop at %d%% of weekly usage.", to)}
+			Body: fmt.Sprintf("They stop at %d%% of weekly usage", to) + map[bool]string{true: ".", false: map[bool]string{
+				true:  " now, each finishing its step and committing first. After a yes:",
+				false: " now, each paused where it is. After a yes:"}[wasFinish]}[finish == wasFinish]}
 	case !stops && !unsure:
 		return nil // lower, and it stops nothing now
 	default:
@@ -306,9 +308,9 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 	switch {
 	case to == 0:
 	case finish && to > budgetClose:
-		q.Body += fmt.Sprintf(" From %d%% each finishes its step, commits and leaves a file.", to-budgetClose)
+		q.Body += fmt.Sprintf(" From %d%% each finishes its step, commits and leaves a file saying where it got to.", to-budgetClose)
 	case finish:
-		q.Body += " Each finishes its step, commits and leaves a file."
+		q.Body += " Each finishes its step, commits and leaves a file saying where it got to."
 	default:
 		q.Body += " Each is paused where it is, as esc does."
 	}
@@ -372,6 +374,8 @@ func (s *Server) askBudgetChange(ask asker, p work.Project, name string, text *s
 			return nil
 		}
 		finish = how != "now"
+	case strings.EqualFold(name, whenStuckName):
+		return s.askWhenStuck(ask, p, text, raw)
 	default:
 		return nil
 	}

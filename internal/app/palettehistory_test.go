@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,100 @@ func TestPaletteEnterSkipsRowsOfAnOlderQuery(t *testing.T) {
 	h.srv.none(t, protocol.TypeReopen)
 	if !h.m.paletteUp() {
 		t.Fatal("enter closed it with nothing taken")
+	}
+}
+
+// Asked for a pull request, enter goes to the session that has it, though
+// another has the number in its name.
+func TestPaletteGoesToThePullRequestsSession(t *testing.T) {
+	h := withFinds(t)
+	tabs := slices.Clone(threeTabs)
+	tabs[0].Name = "Kiln 51"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	typeText(h, "#51")
+	h.finds(protocol.FoundSession{Tab: "c", Session: "s1", Name: "logs", Pull: "example/shelf #51 is one of its links"})
+	rows := rowsOf(h)
+	if at := indexOfRow(rows, "example/shelf #51 is one of its links"); at < 1 || !strings.Contains(rows[at-1], "logs") {
+		t.Errorf("it doesn't say why:\n%s", strings.Join(rows, "\n"))
+	}
+	h.press("enter")
+	if h.m.focused != "c" {
+		t.Errorf("enter went to %q", h.m.focused)
+	}
+}
+
+// While conversations are read for a link the palette says so, takes what's
+// found, and closing it stops the reading.
+func TestPaletteSaysItsLookingForAPullRequest(t *testing.T) {
+	h := withFinds(t)
+	typeText(h, "https://github.com/example/shelf/pull/51")
+	ask := h.srv.last(t, protocol.TypeFind)
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looking: true})
+	if !strings.Contains(h.plain(), "looking through") {
+		t.Errorf("it doesn't say it's looking:\n%s", h.plain())
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: []protocol.FoundSession{{Tab: "c", Session: "s1", Name: "logs", Pull: "opened example/shelf #51"}}})
+	if strings.Contains(h.plain(), "looking through") {
+		t.Errorf("it still says it's looking:\n%s", h.plain())
+	}
+	if res := h.m.paletteResults(); h.m.palette.sel < 0 || res[h.m.palette.sel].tabID != "c" {
+		t.Errorf("the highlight isn't on it: %d of %+v", h.m.palette.sel, res)
+	}
+	h.srv.take()
+	h.press("esc", "esc")
+	h.srv.none(t, protocol.TypeFind)
+
+	for name, stop := range map[string]func(){
+		"closing it":         func() { h.m.CloseFloat() },
+		"clearing the query": func() { h.press("ctrl+u") },
+	} {
+		for _, looking := range []bool{true, false} { // the server may not have said so yet
+			h.press("ctrl+alt+p")
+			typeText(h, "https://github.com/example/shelf/pull/52")
+			ask = h.srv.last(t, protocol.TypeFind)
+			if looking {
+				h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looking: true})
+			}
+			h.srv.take()
+			stop()
+			if got := h.srv.last(t, protocol.TypeFind); got.Text != "" || got.Open {
+				t.Errorf("%s asked %+v", name, got)
+			}
+			h.m.CloseFloat()
+		}
+	}
+}
+
+// A pull request's link that no session has is said to have been looked for,
+// once it has been.
+func TestPaletteSaysNoSessionHasAPullRequest(t *testing.T) {
+	const none = "Found no session with this pull request"
+	h := withFinds(t)
+	typeText(h, "https://github.com/example/shelf/pull/51")
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so before the server answers")
+	}
+	ask := h.srv.last(t, protocol.TypeFind)
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looking: true})
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so while it looks")
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID}) // a server that doesn't look, or couldn't
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so when none were read")
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Looked: true})
+	if !strings.Contains(h.plain(), none) {
+		t.Errorf("it doesn't say so:\n%s", h.plain())
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: []protocol.FoundSession{{Tab: "c", Session: "s1", Name: "logs", Pull: "opened example/shelf #51"}}})
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so beside the session that has it")
+	}
+	h.press("ctrl+u")
+	typeText(h, "kiln")
+	h.finds()
+	if strings.Contains(h.plain(), none) {
+		t.Error("it says so of a word")
 	}
 }

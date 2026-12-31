@@ -2,7 +2,8 @@ package server
 
 // This file is what an agent other than Claude says it's doing: the signal it
 // prints (internal/progstatus) and inout report. Claude says so through its
-// hooks (claude.go), and what it prints is never taken.
+// hooks (claude.go), and only one thing is taken from what it prints: that a box
+// is up which only the user can answer, and that it's gone (see boxLocked).
 
 import (
 	"cmp"
@@ -14,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/progstatus"
@@ -138,7 +140,7 @@ func takesWake(tab *Tab) bool {
 // newRun gives r's agent, just started, an id of its own, and forgets what a
 // shell before it ran.
 func newRun(r *store.TabRecord) {
-	r.Run, r.Ran = "", nil
+	r.Run, r.Ran, r.ToRead = "", nil, false
 	if r.Kind == agentKind {
 		r.Run = newID()
 	}
@@ -169,17 +171,21 @@ func (e *entry) saidLocked(now time.Time) *store.Said {
 		text := cmp.Or(shownText(from.Msg), shownText(from.Title))
 		switch st.State {
 		case progstatus.Blocked:
+			if from.Kind == progstatus.Permission || strings.HasPrefix(text, "approve ") {
+				text = claude.AskShown(text) // it can have the whole command in it
+			}
+			text = record.Redact(text)
 			said.Ask = cmp.Or(text, wants[from.Kind])
 		case progstatus.Error:
-			said.Why = cmp.Or(text, "error")
+			said.Why = cmp.Or(record.Redact(text), "error")
 		}
 	case e.report != nil:
 		said = store.Said{State: e.report.state, Report: true}
 		switch said.State {
 		case claude.NeedsYou:
-			said.Ask = e.report.message
+			said.Ask = record.Redact(e.report.message)
 		case claude.Error:
-			said.Why = cmp.Or(e.report.message, "error")
+			said.Why = cmp.Or(record.Redact(e.report.message), "error")
 		}
 	default:
 		return nil
@@ -240,10 +246,16 @@ func (ts *Tabs) readSignal(id string) {
 	s := tm.Signal()
 	ts.mu.Lock()
 	quiet := len(ends) == 0 && (e.tab.Term != tm || s.Seq <= e.signal.Seq)
+	rec := e.tab.Record
 	ts.mu.Unlock()
 	if quiet {
 		return // as nearly always: every print comes here, and say copies the record
 	}
+	// The shell's prompt takes down what a Claude that's suspended said, and its
+	// box is there again when it's back.
+	suspended := s.Status.State == progstatus.Unknown && rec.Claude != nil && shellAtPrompt(rec, tm)
+	var box *boxNews
+	defer func() { ts.tellBox(id, box) }()
 	ts.say(id, func(e *entry) []claudeNews {
 		if e.tab.Term != tm {
 			return nil
@@ -252,6 +264,9 @@ func (ts *Tabs) readSignal(id string) {
 		if s.Seq > e.signal.Seq { // else another reader got a later one first
 			e.signal = s
 			e.sayLocked()
+			if !suspended {
+				box = e.boxLocked(time.Now())
+			}
 		}
 		now := e.tab.Record.Said
 		if len(ends) > 0 {
@@ -281,6 +296,74 @@ func (ts *Tabs) readSignal(id string) {
 		}
 		return news
 	})
+}
+
+// claudeApp is what Claude calls itself in what it prints.
+const claudeApp = "claude-code"
+
+// boxNews is a Claude's box having gone up or away: the tab's record then, and
+// whether the user is told.
+type boxNews struct {
+	after store.TabRecord
+	was   claude.State
+	news  bool
+}
+
+// boxLocked takes from what e's Claude prints whether a box of its is up. It's
+// nil when that changes nothing. A Claude whose hooks haven't come is left to
+// what's read off its screen. One that has taken down all it said, or reset its
+// terminal, has no box up. What's read again after a restart, or once a lost
+// connection is back, counts too but is no news. ts.mu must be held.
+func (e *entry) boxLocked(now time.Time) *boxNews {
+	c, st := e.tab.Record.Claude, e.signal.Status
+	if c == nil || c.PID == 0 || st.From.App != claudeApp && st.State != progstatus.Unknown {
+		return nil
+	}
+	b := boxNews{was: c.State}
+	next := *c
+	if st.State == progstatus.Blocked {
+		msg := shownText(st.From.Msg)
+		asks := cmp.Or(asksWhat(msg), wants[st.From.Kind], "Claude is waiting")
+		if st.From.Kind == progstatus.Permission || strings.HasPrefix(msg, claude.LeaveToUse) {
+			asks = c.AsksLeave(st.From.Msg) // the message has the whole command
+		}
+		up := false
+		if next, up = c.BoxUp(string(st.From.Kind)+":"+claude.CommandKey(st.From.Msg), asks, now); !up {
+			return nil
+		}
+		b.news = !st.From.Replayed
+	} else if next = c.BoxGone(now); next.State == c.State {
+		return nil
+	}
+	if next.State == claude.Error {
+		b.was = claude.Error // it's been told that it stopped
+	}
+	e.tab.Record.Claude = &next
+	b.after = cloneRecord(e.tab.Record)
+	return &b
+}
+
+// asksWhat is what a box asks, without the word Claude puts before it.
+func asksWhat(msg string) string {
+	for _, word := range []string{"answer: ", "choose: ", "confirm: "} {
+		if rest, ok := strings.CutPrefix(msg, word); ok {
+			return rest
+		}
+	}
+	return msg
+}
+
+// tellBox tells whoever follows tab id's Claude of b, as its hooks do.
+func (ts *Tabs) tellBox(id string, b *boxNews) {
+	if b == nil {
+		return
+	}
+	ts.events.push(Event{EventChanged, id})
+	ts.markDirty()
+	ts.tellHook(id, claude.Event{}, b.after, b.was)
+	if b.news {
+		ts.tell(id, newsNeedsYou, b.after)
+	}
 }
 
 // sayLocked works out e's Said again. ts.mu must be held.
@@ -453,14 +536,26 @@ func ended(said *store.Said) bool { return said.State == claude.Done || said.Sta
 func (ts *Tabs) sent(id string, bySession bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	changed := e != nil && e.tab.Record.Sent != bySession
+	changed := e != nil && (e.tab.Record.Sent != bySession || !bySession && e.tab.Record.SentBy != "")
 	if changed {
 		e.tab.Record.Sent = bySession
+		if !bySession {
+			e.tab.Record.SentBy = ""
+		}
 	}
 	ts.mu.Unlock()
 	if changed {
 		ts.markDirty()
 	}
+}
+
+// sentBy notes whose doing the line about to be typed into tab id is.
+func (ts *Tabs) sentBy(id, by string) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		was := r.SentBy
+		r.SentBy = by
+		return was != by
+	})
 }
 
 // entered notes Enter being pressed in tab id. At a shell's prompt it's a new
@@ -499,15 +594,14 @@ func (ts *Tabs) forgetSaid(id string) {
 	})
 }
 
-// claudeWent is for a tab whose Claude has ended: what that printed was never
-// taken, and mustn't be now. Programs in the shell left there may report.
+// claudeWent is for a tab whose Claude has ended: what that printed was taken
+// only for its boxes, and mustn't show now. Programs in the shell left there may report.
 func (ts *Tabs) claudeWent(id string) {
 	tab := ts.Get(id)
 	if tab == nil || tab.Term == nil || claudesTab(tab.Record) {
 		return
 	}
 	ts.forgetSaid(id)
-	tab.Term.AnswerSignal(true)
 }
 
 // reportArgs is what inout report sends.

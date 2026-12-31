@@ -43,6 +43,9 @@ type sessionFacts struct {
 	Low bool
 	// AsksClosing is that InOut asks closing questions by itself.
 	AsksClosing bool
+	// Decides and Tells are how much it decides without the user, "" while nobody
+	// says, and how it says it's stuck, each in words and in fewer.
+	Decides, Tells [2]string
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -79,7 +82,12 @@ const (
 	actPoints   // opens the user's points
 	actRecord   // the session's record, which has all of the closing answers
 	actWaits    // opens what sessions are waiting for
+	actLoose    // opens its loose ends
+	actTour     // opens the tour of its change
 	actTokenUse // opens Settings on the token use setting
+	actDecides  // opens the two sliders
+	actStopBack // puts a slider back on what it follows
+	actStops    // the first stop of the sliders (decides.go); the rest follow it
 )
 
 // lineSeg is a piece of a line in one style.
@@ -229,10 +237,18 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	case waitsNow(t):
 		w, _ := openWait(t)
 		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
-	case t.State == "done":
+	case t.State == "done", mostlyDone(t) > 0:
 		at := ""
 		if t.Since != 0 {
 			at = clockTime(t.Since, f.Now)
+		}
+		if n := mostlyDone(t); n > 0 { // the count first, as the end is what's cut
+			warn := lipgloss.NewStyle().Foreground(th.Running)
+			l = styledLine{{text: "✓ " + mostlyDoneWords + " · " + plural(n, "loose end"), style: warn, act: actLoose}}
+			if at != "" {
+				l = append(l, lineSeg{text: " · " + at, style: warn, act: actLoose})
+			}
+			break
 		}
 		l = styledLine{style(after("✓ finished", at), lipgloss.NewStyle().Foreground(th.Done))}
 	case !t.Running && t.Kind == "shell":
@@ -544,6 +560,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 
 	state := stateLine(th, f)
+	if mostlyDone(t) > 0 && len(state) > 1 && ansi.StringWidth(state.text()) > w {
+		state = slices.Delete(state, 1, 2) // its time, which would be cut
+	}
 	if len(state) > 0 {
 		const older = " · older build"
 		if t.Stale && ansi.StringWidth(state.text())+ansi.StringWidth(older) <= w {
@@ -614,14 +633,25 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 				waits = append(waits, l)
 			}
 		}
+		loose := looseLines(t, w, text)
+		if short {
+			loose = nil // the state line has the count
+		}
+		var see []seeWord
+		if hasTour(t) {
+			see = append(see, seeWord{"tour", actTour})
+		}
 		same := sameLines(th, f.Same, t.SameUntold)
 		if f.CarryAt != 0 {
 			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
 		}
-		return [][]styledLine{stageLines(th, f, w, stageRows), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
+		return [][]styledLine{stageLines(th, f, w, stageRows), loose, seeLine(see, muted, text), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)
+	}
+	if row := decidesRow(f, w, muted); row != nil && (h >= sameRoom || !asks) {
+		tail = append(tail, row)
 	}
 
 	// What it's for: its summary, else what A last asked.

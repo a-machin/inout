@@ -109,6 +109,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
 	srv.away.load() // before a window can say hello
+	srv.moments.load(srv.now())
+	srv.moments.started = srv.now()
 	srv.readDevLists()
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
@@ -172,6 +174,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runStages()
 	srv.wg.Add(1)
 	go srv.watchMemory()
+	srv.wg.Add(1)
+	go srv.watchMoments()
 	go srv.watchForums()
 	go srv.watchWaits()
 	go srv.renewOldViews()
@@ -409,6 +413,10 @@ func loadRecords() ([]store.TabRecord, error) {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
+			// One from before a visit left a flag up still counts as needing the user.
+			if c := records[i].Claude; c != nil {
+				c.FlagStuck("", "", time.Time{})
+			}
 			// InOut stopped before it knew whether a plugin had this one.
 			if c := records[i].Claude; c != nil && c.Pending != "" {
 				c.Ask(c.PendingAt)
@@ -464,7 +472,9 @@ type Server struct {
 	// click; zero when none has since the server started.
 	lastInput time.Time
 
-	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
+	// moments is when it's a good moment to get up (goodmoment.go).
+	moments goodMoments
+	away    awayState // when a window was last used, kept over restarts (away.go); it has its own lock
 
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.
@@ -487,7 +497,11 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	programs *programWatch // how many each tab has (runaway.go)
+	// clickable shows a notification that goes to its session when it's
+	// clicked, and reports false when nothing here can (see clicked.go).
+	clickable func(note) bool
+	programs  *programWatch // how many each tab has (runaway.go)
+	runs      tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -526,6 +540,11 @@ type Server struct {
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
 	attention   map[string]map[string]pluginCall // by tab, then plugin id
+	decides     *protocol.Decides                // what the Decisions plugin last said, nil while it hasn't
+	decidesWas  *protocol.Decides                // the same, kept while the plugin is off
+	stepsGone   map[string]int                   // the step each closed tab had of its own
+	stepsFile   sync.Mutex                       // held while they're saved
+	stuckAgain  stuckAgain
 	callTimes   callTimes
 	popups      map[string]*popup
 	popupOn     map[string]string
@@ -575,14 +594,16 @@ type Server struct {
 	// projectSet is each project's own settings as last read, under
 	// projectSetMu, which is held while the windows are told.
 	projectSetMu sync.Mutex
+	decidesMu    sync.Mutex // held as windows are sent decides
 	// projectRecordMu is held from reading a project's name or repo to its
 	// change being in the list of changes. It's taken before projectSetMu.
 	projectRecordMu sync.Mutex
 	projectSet      map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
-	boardMu sync.Mutex
-	boards  map[string]*board.Board
+	commands savedCommands // each project's saved commands (commands.go)
+	boardMu  sync.Mutex
+	boards   map[string]*board.Board
 	// boardRepo (under factsMu too) is the repo each project was last seen in.
 	boardState map[string]boardState
 	boardRepo  map[string]string
@@ -698,6 +719,8 @@ type Server struct {
 	draftMu sync.Mutex
 	drafts  map[string]*draftSwap
 
+	toRead sync.Mutex // held while windows are told of a command to read (toread.go)
+
 	finds finds // what was said in every session (see find.go)
 }
 
@@ -757,6 +780,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		clickable:      macClickable,
 		programs:       newProgramWatch(),
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
 		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
@@ -838,6 +862,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onReopening(s.carryMarks)
 	tabs.onArchived(s.projectArchived)
 	tabs.holdInput = s.holdInput
+	tabs.shellRan = s.commandRan
 	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(func(id string) {
@@ -854,6 +879,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerReport()
 	s.registerTests()
 	s.registerGoes()
+	s.registerCommands()
 	s.registerWaits()
 	s.registerInChat()
 	s.waits.load()
@@ -874,6 +900,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerBoardCalls()
 	s.registerPinCalls()
 	s.registerSessionNotesCalls()
+	s.registerLooseEndsCalls()
+	s.registerTourCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
 	s.registerRepoCalls()
@@ -949,12 +977,13 @@ func (s *Server) registerTabCalls() {
 			return nil, err
 		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, PlacedBy: s.whoseDoing(caller, pid)})
 		if err != nil {
 			return nil, err
 		}
 		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
+	s.calls["notification-clicked"] = s.notificationClicked
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
@@ -1539,7 +1568,8 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
-	attention := s.pluginAttention()
+	attention, asks := s.pluginAttention(), s.asksByTab()
+	stuck := s.stuckTabs(list)
 	sides := s.sides.infos()
 	var projects []work.Project
 	if s.work != nil {
@@ -1560,7 +1590,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Stuck: stuck[r.ID], WhenStuck: r.WhenStuck, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)
@@ -1584,6 +1614,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		info.Closing = s.closingOf(r)
+		info.LooseEnds = looseEndsOf(r)
+		info.Tour = tourOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it
@@ -1632,12 +1664,13 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+				info.LookSeen = c.LookSeen
 			}
 			if !c.LookCleared.IsZero() {
 				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
-		info.Attention = append(info.Attention, attention[r.ID]...)
+		info.Attention = append(append(info.Attention, asks[r.ID]...), attention[r.ID]...)
 		infos[i] = info
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))

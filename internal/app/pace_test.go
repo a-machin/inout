@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ type pacedRun struct {
 	start time.Time
 	ticks []paceTickMsg // the ticks Update handed back
 	asked int           // how many it has asked for
+	owed  int           // of those, the ones not in ticks yet
 	shown string
 }
 
@@ -52,6 +54,7 @@ func pacedWindowRun(t *testing.T, cost time.Duration) *pacedRun {
 	r.p.now = func() time.Time { return r.at }
 	r.p.tick = func(d time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
 		r.asked++
+		r.owed++
 		at := r.at.Add(d)
 		return func() tea.Msg { return handedBack{f(at).(paceTickMsg)} }
 	}
@@ -72,24 +75,48 @@ func (r *pacedRun) send(msg tea.Msg) {
 // handedBack marks a pace tick among the window's own commands.
 type handedBack struct{ tick paceTickMsg }
 
-// run keeps the pace ticks in cmd. The window's own timers are left to run.
+// run keeps the pace ticks in cmd, however long a busy computer takes to hand
+// them over. The window's own timers are left to run.
 func (r *pacedRun) run(cmd tea.Cmd) {
-	if cmd == nil {
-		return
-	}
-	got := make(chan tea.Msg, 1)
-	go func() { got <- cmd() }()
-	select {
-	case msg := <-got:
-		switch msg := msg.(type) {
-		case handedBack:
-			r.ticks = append(r.ticks, msg.tick)
-		case tea.BatchMsg:
-			for _, c := range msg {
-				r.run(c)
-			}
+	r.t.Helper()
+	ticks := make(chan paceTickMsg)
+	var all sync.WaitGroup
+	var start func(tea.Cmd)
+	start = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
 		}
-	case <-time.After(20 * time.Millisecond):
+		all.Go(func() {
+			switch msg := cmd().(type) {
+			case handedBack:
+				ticks <- msg.tick
+			case tea.BatchMsg:
+				for _, c := range msg {
+					start(c)
+				}
+			}
+		})
+	}
+	start(cmd)
+	done := make(chan struct{})
+	go func() { all.Wait(); close(done) }()
+	enough, never := time.After(20*time.Millisecond), time.After(time.Minute)
+	for late := false; !late || r.owed > 0; {
+		select {
+		case tick := <-ticks:
+			r.ticks = append(r.ticks, tick)
+			r.owed--
+			continue
+		case <-enough:
+			late = true
+			continue
+		case <-done:
+		case <-never:
+		}
+		if r.owed > 0 {
+			r.t.Fatalf("%d ticks asked for and never handed back", r.owed)
+		}
+		return
 	}
 }
 
@@ -296,8 +323,31 @@ func TestTicksDontPileUp(t *testing.T) {
 		r.rows("t1", "noise")
 		r.wait(4 * time.Millisecond)
 	}
-	if r.asked > 3*keys {
+	// One for what the other tab printed, and a sooner one for the echo.
+	if r.asked > 2*keys {
 		t.Errorf("%d keys started %d ticks", keys, r.asked)
+	}
+}
+
+// The real window keeps the columns from one drawing to the next: a session
+// printing draws, and works nothing in them out again.
+func TestTheRealWindowKeepsTheColumns(t *testing.T) {
+	r := pacedWindowRun(t, 5*time.Millisecond)
+	r.rows(r.open(), "first")
+	r.wait(time.Second)
+	n := countWork(r.p.window.model())
+	r.drawn = nil
+	for i := range 5 {
+		r.rows(r.open(), "line "+strconv.Itoa(i))
+		r.wait(time.Second)
+	}
+	if len(r.drawn) != 5 || !r.shows("line 4") {
+		t.Fatalf("%d drawings, so this shows nothing about them", len(r.drawn))
+	}
+	for _, what := range []string{askColumns, askListRows, askColumn1Rows, askColumnStack} {
+		if n[what] != 0 {
+			t.Errorf("worked %s out %d times in %d drawings", what, n[what], len(r.drawn))
+		}
 	}
 }
 

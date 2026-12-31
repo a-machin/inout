@@ -88,7 +88,7 @@ func TestAFlagLightsAPaneUntilTheKeysGetThere(t *testing.T) {
 	if m := c.next("the note", isType(protocol.TypeNote)); m.Tab != id || m.Text != "Which region?" {
 		t.Fatalf("note %+v", m)
 	}
-	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+	eventually(t, 5*time.Second, "the look to be seen", func() bool { return calling(ts, id) == "" })
 }
 
 func TestAnOfferWaitsForThePaneToHaveTheKeys(t *testing.T) {

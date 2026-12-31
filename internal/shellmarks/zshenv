@@ -27,6 +27,7 @@ fi
       preexec_functions+=(_inout_start)
       # First, so what the other hooks here do isn't in the time.
       precmd_functions=(_inout_end $precmd_functions)
+      print -rn -- $'\e]133;D;;inout=marks\a' > $TTY # it will mark them
     }
 
     # _inout_start marks a command's start. It gives only up to four words of

@@ -6,6 +6,7 @@ package server
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -66,6 +67,9 @@ func (s *Server) askToType(caller, as, id, text string, enter bool) (any, error)
 	if _, _, err := s.barTab(id); err != nil {
 		return nil, err
 	}
+	if why := typingRisk(s.tabs.Get(id), text, enter); why != nil {
+		return nil, &plugin.Error{Code: plugin.CodeRefused, Message: s.calledTab(id) + " " + why.Error()}
+	}
 	if err := s.allowNotice(caller); err != nil {
 		return nil, err
 	}
@@ -102,6 +106,71 @@ func (s *Server) askToType(caller, as, id, text string, enter bool) (any, error)
 		log.Printf("server: asking about plugin %s typing into tab %s: %v", caller, id, err)
 	}
 	return map[string]string{"popup": pop.id}, nil
+}
+
+var errWouldRun = fmt.Errorf("%w, and enter would run it", errHeldDraft)
+
+// errWouldGoOn is for a shell that waits for the rest of a line already sent.
+var errWouldGoOn = errors.New("is waiting for the rest of a command or for an answer, and enter would send it")
+
+// typingRisk is why a yes to typing text into tab would do more than its popup
+// shows, nil when it wouldn't: Enter sends what's already half typed there, and
+// a question up there takes any key as its answer. A line break in text can act
+// as Enter, and so can other control characters: ctrl+o runs a shell's line.
+func typingRisk(tab *Tab, text string, enter bool) error {
+	switch {
+	case tab == nil:
+		return nil // the caller says so
+	case asking(tab):
+		return errHeldAsking
+	case !enter && !strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }):
+		return nil
+	case halfTyped(tab):
+		return errWouldRun
+	case hasShell(tab.Record.Argv) && tab.Term != nil && !runsClaude(tab) && !otherAgent(tab) && shellWaits(tab.Term):
+		return errWouldGoOn
+	}
+	return nil
+}
+
+// typeAsked types what pop asked about, now that the user has said yes in
+// window c, and tells its plugin. The tab is looked at again first, as it may
+// have changed since the popup came: then nothing is typed, and the window
+// says why.
+func (s *Server) typeAsked(c *client, pop *popup) {
+	id, t := pop.tab, pop.typing
+	var wait func() (noEnter, err error)
+	if !s.up(id) {
+		why := s.whyAsleep(id)
+		wait = func() (error, error) { return nil, why }
+	} else {
+		wait = s.queueText(id, "", t.text, t.enter, func(tab *Tab) error {
+			why := typingRisk(tab, t.text, t.enter)
+			if why == nil {
+				why = untypable(tab, t.text)
+			}
+			if why != nil {
+				return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
+			}
+			return nil
+		}, nil)
+	}
+	go func() { // it's in the tab's queue, so keys the user types next go after it
+		choice := "y"
+		noEnter, err := wait()
+		if err == nil && noEnter != nil {
+			err = fmt.Errorf("enter wasn't pressed in %s: %w", s.calledTab(id), noEnter)
+		}
+		if err != nil {
+			log.Printf("server: plugin %s typing into tab %s: %v", pop.plugin, id, err)
+			if noEnter == nil || t.text == "" {
+				choice = "" // nothing was typed
+			}
+			why := err.Error()
+			c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: strings.ToUpper(why[:1]) + why[1:]})
+		}
+		s.popupAnswered(pop, choice)
+	}()
 }
 
 // typingTimedOut answers typing popup id "" if A still hasn't.

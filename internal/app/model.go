@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/improve/run"
@@ -89,8 +90,10 @@ const (
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
+	modeCard                      // the card about a stuck session has the keys (stuckcard.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 	modeGrab                      // letters are on what can be copied (grab.go)
+	modeCopyMenu                  // the copy menu shows (copymenu.go)
 )
 
 type linkState int
@@ -139,16 +142,21 @@ type Model struct {
 	plugins protocol.PluginsInfo
 	// projectSettings is every project's own settings, as the server last sent them.
 	projectSettings []protocol.ProjectSettings
-	inks            projectInks // their colours as drawn
-	pluginKeys      []keys.PluginKey
-	nav             *keys.Nav
-	theme           theme.Theme
-	look            look
-	files           files             // settings.json and the themes, in memory
-	filesTaken      bool              // the settings are what files has, not only what the window started with
-	setOnDisk       settings.Settings // as they are without a change not in the file yet
-	worker          fileWorker
-	home            string
+	// decides is how much sessions decide, nil while the Decisions plugin hasn't said.
+	decides *protocol.Decides
+	// boxed is the stuck sessions whose box the user has gone from to the session,
+	// by tab, with what each was stuck on: they've a card from then on.
+	boxed      map[string]string
+	inks       projectInks // their colours as drawn
+	pluginKeys []keys.PluginKey
+	nav        *keys.Nav
+	theme      theme.Theme
+	look       look
+	files      files             // settings.json and the themes, in memory
+	filesTaken bool              // the settings are what files has, not only what the window started with
+	setOnDisk  settings.Settings // as they are without a change not in the file yet
+	worker     fileWorker
+	home       string
 
 	w, h int
 	// allTabs is every project's tabs, in tree order (floats and panels left
@@ -255,8 +263,9 @@ type Model struct {
 	slowTicking bool // harnessSlowMsg is on its way
 	newSeq      int
 	notice      string
-	holding     string // what closing something waits for (closingHeld), said until it's over
-	holdEsc     bool   // esc still closes it at once: nothing has been typed since
+	holding     string              // what closing something waits for (closingHeld), said until it's over
+	tourWaits   map[string]tourWait // tours asked for from here, by tab
+	holdEsc     bool                // esc still closes it at once: nothing has been typed since
 
 	scroll scrollback // how far the focused tab is scrolled back
 	// parked is where the other panes of the split are scrolled back to, by
@@ -264,6 +273,7 @@ type Model struct {
 	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
 	grab       *grabbing  // the letters on what can be copied, while they're up
+	copyMenu   *copyMenu  // the copy menu, while it's up
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
 	sentShrink int        // the columns the last show took off the tab for the gutter
@@ -278,6 +288,7 @@ type Model struct {
 	find          *findJob // a search waiting for history rows
 
 	palette      *palette               // the command palette, while its float is open
+	cardAt       string                 // the tab whose stuck card the user stepped to
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
 	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
 	namesKeys    bool                   // the terminal names each key it sends (splitkeys.go)
@@ -316,6 +327,8 @@ type Model struct {
 	activeSent time.Time // when an active message was last sent
 
 	asks []protocol.Message // InOut's own questions waiting to show, oldest first
+	// askAside is those the user has gone to the session of before answering.
+	askAside []asideAsk
 	// whereAsked asks where a sleeping session whose worktree has gone opens,
 	// waiting to show (see askedWhere).
 	whereAsked *protocol.Message
@@ -365,9 +378,25 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
-	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
-	goesDraft *goesForm        // the form for a new one, kept while it is closed
+	goSets      []protocol.GoSet                   // the sets of goes at a job, the newest last (goespage.go)
+	saved       map[string][]protocol.SavedCommand // each project's saved commands, as last heard
+	commandsSeq int                                // of asks about them
+	savedForm   *commandForm                       // the form that asked for it, kept for if it isn't
+	toRead      map[string]*typedForThem           // the commands typed for the user, by tab, until they enter them
+	enters      int                                // how many enters have come
+	enterAt     time.Time                          // when the last did
+	readAsked   int                                // how many questions the terminal has been asked
+	readAsks    []readAsk                          // the questions the terminal hasn't answered (typedforthem.go)
+	termAnswers bool                               // it has answered one
+	termSilent  bool                               // it's taken not to
+	lates       int                                // how many it was late with since
+	heldEnter   bool                               // the key being taken may be the last enter, held
+	savedAsk    string                             // the ask for a shell one is about to be typed in
 
+	goesDraft *goesForm // the form for a new one, kept while it is closed
+
+	// moment is that it's a good moment to get up, nil for no line (goodmoment.go).
+	moment        *protocol.Moment
 	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
 	touched       bool           // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped      // A's last key when it was typing (typing.go)
@@ -385,6 +414,8 @@ type Model struct {
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
 	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
+	answering     heldAnswer          // the answer a box has been given, until it's sure it's no word (answerheld.go)
+	clicking      bool                // what's pressed is a click's, so it starts no word
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -435,6 +466,12 @@ type Model struct {
 
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
+	// reviewOn is the tab that took the user to, or one they've gone on to since,
+	// reviewMoves how often they have, and reviewAt when it took them: the bottom
+	// bar doesn't say the way back for ever (saysWayBack).
+	reviewOn    string
+	reviewMoves int
+	reviewAt    time.Time
 
 	spun int // frames the working mark has turned
 
@@ -467,11 +504,16 @@ type confirmation struct {
 	yes               func() tea.Cmd
 	mainLabel         string // what m does, "" for no such answer (see askWhere)
 	main              func() tea.Cmd
-	other             string    // the body v puts in place of this one, "" for none
-	whole             bool      // v has
-	opened            time.Time // when a command's opened, whatever has been typed at it since
-	asked             string    // the question a command waits on (see ask.go), "" for the window's own
-	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
+	goes              string            // the tab g goes to, "" for no such answer
+	here              bool              // which is on screen already, so g only takes the question away
+	from              *protocol.Message // a command's question as it came
+	other             string            // the body v puts in place of this one, "" for none
+	whole             bool              // v has
+	opened            time.Time         // when a command's opened, whatever has been typed at it since
+	asked             string            // the question a command waits on (see ask.go), "" for the window's own
+	stuck             string            // the Stuck.ID the box is about (stuckbox.go), "" for any other question
+	stuckTab          string            // the tab that is
+	shown             time.Time         // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
 // Messages the model sends itself.
@@ -556,10 +598,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
 		}
+		if on := m.Selection().Tab; m.reviewFrom != "" && on != m.reviewOn { // a float over it is no move
+			m.reviewOn = on
+			m.reviewMoves++
+		}
 		m.noteVisit()
 		m.noteProject()
 		m.notesOnFloat()
-		m.settleBays(msg) // last: the list may now be another project's
+		m.momentTouched(msg) // once a click on it has been handled
+		m.settleBays(msg)    // last: the list may now be another project's
 	}()
 	m.bayUsed(msg)
 	switch msg.(type) {
@@ -570,9 +617,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
-		m.behind = false // a terminal may not say the window is back
-		m.noJump()       // before it is handled, which may ask again
+		m.back()   // a terminal may not say the window is
+		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && isEnter(k.Code, k.Mod) {
+		m.enters, m.enterAt = m.enters+1, m.now()
 	}
 	if m.past = m.forPast(msg); m.past == pastOver {
 		return m, m.stopTick() // what it says goes once Ash pauses
@@ -590,7 +640,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.past = pastNo // what's sent from here on was held from before
 	m.prefixDone(msg)
-	m.syncGrab()       // before anything asks what has the keys
+	m.syncGrab() // before anything asks what has the keys
+	m.syncCopyMenu(msg)
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
 		if c := m.themesFollow(); c != nil {
@@ -606,6 +657,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		follow() // the work may have been done, and have an answer
 	}
 	m.paletteListAgain(msg)
+	m.commandsDue()
 	if m.copyCmd != nil {
 		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
@@ -632,6 +684,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
+	m.syncStuckBox()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -709,10 +762,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideDone(msg)
 	case sideTimeUp:
 		m.sideLate(msg)
+	case readTick:
+		return m.askTerminal(msg)
+	case readLate:
+		m.terminalLate(msg)
+	case uv.PrimaryDeviceAttributesEvent:
+		m.terminalAnswered()
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.FocusMsg:
-		m.behind = false
+		m.back()
 	case tea.BlurMsg:
 		m.behind = true
 		m.hover.on = false
@@ -721,10 +780,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange || m.mode == modeGrab {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu {
 			return nil
 		}
-		if m.overToast(msg.X, msg.Y) {
+		if m.overToast(msg.X, msg.Y) || m.overOverlay("card", msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does
 		}
 		if m.overPrefixMenu(msg.X, msg.Y) {
@@ -776,10 +835,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab:
-			// A pop-up waits for a key: the paste goes nowhere.
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu:
+			m.notForBox() // a pop-up waits for a key: the paste goes nowhere
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			m.askTyped() // only an answer takes it away, and a paste isn't one
+			m.notForBox() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -874,6 +933,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.focusLeft = nil // the server may not have heard
+		m.moment = nil    // a server that has just started says when again
 		m.awayAgain()
 		m.goesAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
@@ -885,8 +945,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.recordReconnected()
 		m.pointsReconnected()
+		m.tourReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
+		m.commandsReconnected()
 		m.historyReconnected()
 		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
@@ -985,6 +1047,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case pauseOverMsg:
 		m.pauseTicking = false // drawing again is all it's for
+	case answerOverMsg:
+		return m.answerOver(msg.seq)
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:

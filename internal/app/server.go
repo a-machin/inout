@@ -171,6 +171,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.programHintsChanged(hints)
 		m.recordTabs()
 		m.pointsTabs()
+		m.tourTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -226,6 +227,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeDecides:
+		m.decides = msg.Decides
+		m.placeTook() // a project's settings have a row for it
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeProjectSet:
@@ -293,6 +297,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypeToCopy:
+		m.toCopyArrived(msg)
+	case protocol.TypeTour:
+		m.tourArrived(msg)
 	case protocol.TypePoints:
 		m.pointsArrived(msg)
 	case protocol.TypeToast:
@@ -314,6 +322,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finish = msg.Finish
 	case protocol.TypeGoes:
 		m.goesCame(msg.ID, msg.Goes)
+	case protocol.TypeCommands:
+		m.commandsCame(msg.ID, msg.Commands)
 	case protocol.TypeCarryAt:
 		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
@@ -332,22 +342,38 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.scopeArrived(msg.ID, msg.Tab)
 	case protocol.TypeAway:
 		m.awayCame(msg.Away)
+	case protocol.TypeGoodMoment:
+		m.moment = msg.Moment
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeFolderGone:
 		m.folderGone(msg)
 	case protocol.TypeDesktop:
 		m.copyCmd = tea.Batch(m.copyCmd, tea.Raw(terminalNotice(msg.Text)))
+	case protocol.TypeTyping:
+		m.commandComing(msg.ID, msg.Tab)
+	case protocol.TypeTyped:
+		m.commandTyped(msg)
+	case protocol.TypeTypedOver:
+		if c := m.toRead[msg.Tab]; c != nil && c.typed { // else one is on its way
+			delete(m.toRead, msg.Tab)
+		}
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {
+			delete(m.toRead, msg.Tab) // it wasn't typed
+		}
 		m.goNotTyped(msg.ID)
+		m.commandNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
+		m.toCopyArrived(protocol.Message{ID: msg.ID}) // when it was the copy menu's, there's nothing to come
 		m.repoAnswered(msg.ID)
 		m.pageRefused(msg.ID)
+		m.commandNotTyped(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
@@ -355,7 +381,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, errors.New(msg.Text)) {
 			return
 		}
-		if m.agentsRefused(msg.ID) {
+		if m.agentsRefused(msg.ID) || m.commandsRefused(msg.ID, msg.Text) {
 			return
 		}
 		if m.rewindRefused(msg.ID) {

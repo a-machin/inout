@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -167,7 +168,7 @@ func (m *Model) findCol1(all bool) []col1Row {
 		if i < 8 {
 			r.Num = i + 2
 		}
-		m.countShells(&r.Counts, id)
+		m.countShells(&r.Counts, ProjectFloat, id)
 		head := &rows[heading]
 		switch {
 		case isHome(p): // the heading itself, the first of its repo
@@ -193,7 +194,7 @@ func (m *Model) findCol1(all bool) []col1Row {
 		rows[heading].Alone = false
 		rows = append(rows, col1Row{Kind: col1Edit, ID: newRow, Indent: true})
 	} else if heading < 0 {
-		for _, line := range emptyColumn(m.shellLayout().Col1.W - 4) {
+		for _, line := range emptyColumn(m.shellLayout().Col1.W-4, m.keyOr(keys.TopHarness)) {
 			rows = append(rows, col1Row{Kind: col1Empty, ID: "empty", Label: line})
 		}
 	}
@@ -210,12 +211,11 @@ func (m *Model) findCol1(all bool) []col1Row {
 }
 
 // emptyColumn is what stands where the projects would be when there are
-// none, wrapped to w.
-func emptyColumn(w int) []string {
+// none, wrapped to w. main is the main harness's key.
+func emptyColumn(w int, main string) []string {
 	out := []string{"No projects yet.", ""}
 	line := ""
-	// By words: wrapping at hyphens would split AB-901.
-	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one. Or name one yourself with n here.") {
+	for _, word := range strings.Fields("A project keeps the sessions for one piece of work together. Say what you're working on to the main harness (" + main + ") and it makes one. Or name one yourself with n here.") {
 		if line != "" && ansi.StringWidth(line+" "+word) > w {
 			out = append(out, line)
 			line = ""
@@ -262,34 +262,24 @@ func (m *Model) topHarnessCounts() (c col1Counts) {
 	return c
 }
 
-// topLevelCounts counts the tabs in no project, the harness apart, and the
-// global float's shells: one with a program running is working, unless its
-// Claude needs A.
+// topLevelCounts counts the tabs in no project, the harness apart, and what
+// waits on the user in the global float's shells. With the main harness's and the
+// projects' it comes to what the top bar says is working.
 func (m *Model) topLevelCounts() (c col1Counts) {
 	for _, t := range m.allTabs {
 		if t.ProjectID == "" && t.Role != "harness" {
 			c.countTab(t)
 		}
 	}
-	for _, t := range shellTabs(m, GlobalFloat, "") {
-		switch {
-		case t.State == "needs_you", t.State == "error":
-			c.NeedsYou++
-		case t.Running:
-			c.Working++
-		}
-		if len(t.Attention) > 0 {
-			c.Flagged++
-		}
-	}
+	m.countShells(&c, GlobalFloat, "")
 	return c
 }
 
-// countShells adds to c what waits on A in the shells in project's float. One
+// countShells adds to c what waits on A in the shells in scope's float. One
 // that's only running isn't counted, as a dev server left on isn't work under
 // way.
-func (m *Model) countShells(c *col1Counts, project string) {
-	for _, t := range shellTabs(m, ProjectFloat, project) {
+func (m *Model) countShells(c *col1Counts, scope FloatScope, project string) {
+	for _, t := range shellTabs(m, scope, project) {
 		if t.State == "needs_you" || t.State == "error" {
 			c.NeedsYou++
 		}

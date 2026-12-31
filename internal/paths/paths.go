@@ -17,18 +17,12 @@ func home() string {
 
 // ConfigDir is INOUT_CONFIG_DIR, or ~/.config/inout.
 func ConfigDir() string {
-	if d := os.Getenv("INOUT_CONFIG_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(home(), ".config", "inout")
+	return folder("INOUT_CONFIG_DIR", ".config", "inout")
 }
 
 // StateDir is INOUT_STATE_DIR, or ~/.local/share/inout.
 func StateDir() string {
-	if d := os.Getenv("INOUT_STATE_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(home(), ".local", "share", "inout")
+	return folder("INOUT_STATE_DIR", ".local", "share", "inout")
 }
 
 func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }
@@ -68,6 +62,10 @@ func Projects() string { return filepath.Join(StateDir(), "projects") }
 // ProjectDir is a project's own folder.
 func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
 
+// CommandsKnown is the saved commands of a project as the user last wrote or
+// used each. It isn't in the project's folder, which its sessions write in.
+func CommandsKnown(id string) string { return filepath.Join(StateDir(), "commands-known", id+".json") }
+
 // ProjectSettings is a project's own settings, with only what differs from
 // Settings.
 func ProjectSettings(id string) string { return filepath.Join(ProjectDir(id), "settings.json") }
@@ -101,6 +99,10 @@ func Tabs() string { return filepath.Join(StateDir(), "tabs.json") }
 
 // Notifications is the history of toasts and notes from every tab.
 func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }
+
+// StepsSaid is how much each project and session decided when the Decisions plugin
+// last said, so a step that has gone up since is noticed after a restart too.
+func StepsSaid() string { return filepath.Join(StateDir(), "steps-said.json") }
 
 // Telling is there while the notification that something (kind) has stopped
 // every session is on its way.

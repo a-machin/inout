@@ -119,7 +119,7 @@ done
 # timing_first is whether to wait now, as scripts/perf is timing a build: its
 # lock is held, and this run hasn't waited $timing_wait for it in all. The
 # system lets the lock go when its holder ends.
-timing_why="scripts/perf is timing a build, which tests would slow: waiting for it to end"
+timing_why="scripts/perf is timing a build, or scripts/trim-cache is clearing old build files: waiting for it to end"
 timing_held() {
 	[ -e "$timing" ] || return 1
 	if command -v lockf >/dev/null 2>&1; then
@@ -136,17 +136,24 @@ timing_first() {
 	[ "$(date +%s)" -lt "$INOUT_TEST_TIMING_UNTIL" ]
 }
 
-# Go's build cache is trimmed once a day, by a run that finds nothing else
-# going. Off until it's agreed that a test run may delete from it.
-trim=${INOUT_TEST_TRIM:-off}
+# trim deletes what Go's build cache hasn't used for a day, at most once a day.
+# INOUT_TEST_TRIM=off does without. Its arguments go to scripts/trim-cache.
 trimmed=${INOUT_TEST_TRIMMED:-/tmp/inout-cache-trimmed}
-if [ "$trim" = on ] && [ -z "${INOUT_TEST_HOLDS:-}" ] && [ -z "$(find "$trimmed" -mmin -1440 2>/dev/null)" ]; then
-	scripts/trim-cache 24
+trim_due() {
+	[ "${INOUT_TEST_TRIM:-on}" != off ] && [ -z "$(find "$trimmed" -mmin -1440 2>/dev/null)" ]
+}
+trim() {
+	scripts/trim-cache "$@" 24
 	if [ $? -ne 75 ]; then
 		touch "$trimmed" # also when it refused, which it says once a day
-	elif [ -n "$(find "$trimmed" -mmin +2880 2>/dev/null)" ]; then
-		echo "Go's build cache hasn't been trimmed for over two days, as something is always building."
+	elif [ $# -gt 0 ]; then
+		echo "Go's build cache wasn't cleared, as something was still going. The next full run tries again."
 	fi
+}
+# Any run does it when nothing else is going. On a busy computer that never
+# comes, so a full run also does, once it has its turn (below).
+if [ -z "${INOUT_TEST_HOLDS:-}" ] && trim_due; then
+	trim
 fi
 
 # Which lock this run needs, if any.
@@ -322,18 +329,32 @@ leave() {
 trap leave EXIT
 trap 'exit 130' INT TERM
 
-# Before this run counts as running, which a timing refuses to start beside.
+# A full run holds the first of the locks scripts/trim-cache takes, and waits
+# there for the runs and builds beside it to end. New ones wait for it.
+if [ "$lock" = "$full" ] && [ -n "${INOUT_TEST_ENTRY:-}" ] && trim_due; then
+	echo "Go's build cache is cleared of old files once a day: waiting for what's going to end, then doing it."
+	(export INOUT_TRIM_HOLDS=1 && trim -wait)
+fi
+
+# Before this run counts as running, which a timing refuses to start beside. It
+# looks again after: a run that goes without a lock may have looked just before
+# scripts/trim-cache took this one, which looks for runs once it has.
+entry() { # says in the queue that this run is waiting or running
+	[ -n "${INOUT_TEST_ENTRY:-}" ] || return 0
+	was=$(cat "$INOUT_TEST_ENTRY")
+	echo "${was%%|*}|$lock|$1|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
+}
 said=
-while timing_first; do
+while :; do
+	if ! timing_first; then
+		entry running
+		timing_first || break
+		entry waiting
+	fi
 	[ -n "$said" ] || echo "$timing_why, for up to $((timing_wait / 60)) minutes in all."
 	said=1
 	sleep 2
 done
-
-if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
-	was=$(cat "$INOUT_TEST_ENTRY")
-	echo "${was%%|*}|$lock|running|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
-fi
 
 waited=0
 while [ $waited -lt "$memory_wait" ] && [ "$(memory)" = critical ]; do
@@ -347,7 +368,7 @@ done
 GOFLAGS="${GOFLAGS:-} -buildvcs=false -trimpath"
 export GOFLAGS
 # Run from a tab, the tests would find the InOut the tab is in.
-bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
+bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_STATE_DIR -u INOUT_CONFIG_DIR -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
 
 # keeper starts scripts/testkeep with its arguments. It's built once, and again
 # when its source changes, as go run takes a second or two each time on a busy

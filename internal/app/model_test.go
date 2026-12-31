@@ -163,6 +163,7 @@ type harness struct {
 	// keep is how many history lines it holds before more drop (0: no limit).
 	dropped, keep int
 	opens         protocol.Message // what waitOpen has a plugin open
+	typing        bool             // the test types: a box's answer waits, as it does for a user
 }
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {
@@ -262,6 +263,9 @@ func (h *harness) press(names ...string) tea.Cmd {
 	for _, n := range names {
 		h.m.entered, h.m.pressed = lastEnter{}, lastPress{}
 		cmd = h.update(key(n))
+		if a := h.m.answering; a.key != "" && !h.typing { // and leaves it at that
+			cmd = h.update(answerOverMsg{a.seq})
+		}
 	}
 	return cmd
 }
@@ -819,7 +823,7 @@ func TestPopupFitsANarrowTab(t *testing.T) {
 	if x <= tabX || x+w >= tabX+tabW {
 		t.Fatalf("popup x=%d w=%d in a %d-column tab area at %d", x, w, tabW, tabX)
 	}
-	if !strings.Contains(h.plain(), "notifications") {
+	if !strings.Contains(h.plain(), "notices, card") {
 		t.Fatal("the popup lost a group")
 	}
 }
@@ -833,7 +837,7 @@ func TestPopupOnTheStripFitsANarrowScreen(t *testing.T) {
 	if x != 0 || w > 60 {
 		t.Fatalf("popup x=%d w=%d on a 60-column screen", x, w)
 	}
-	if !strings.Contains(h.plain(), "notifications") {
+	if !strings.Contains(h.plain(), "notices, card") {
 		t.Fatal("the popup lost a group")
 	}
 }

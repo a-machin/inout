@@ -62,6 +62,11 @@ type devWorld struct {
 // not on its list yet.
 func devWorldWith(t *testing.T) *devWorld {
 	t.Helper()
+	again, wait := rowAgain, devDialWait
+	t.Cleanup(func() { rowAgain, devDialWait = again, wait }) // once the server, which reads them, has closed
+	if devDialWait > time.Millisecond {                       // else slowPorts has set it
+		devDialWait = busy
+	}
 	srv, ts, _, dir := callServer(t)
 	p, err := srv.work.Create("Recipe app", "", time.Now())
 	if err != nil {
@@ -164,6 +169,9 @@ func (w *devWorld) isUp(from string) string {
 	return r.Text
 }
 
+// devAnswers is whether something accepts connections on port.
+func devAnswers(port int) bool { return tryPort(port) == portAnswers }
+
 func (w *devWorld) started() int {
 	data, _ := os.ReadFile(w.starts)
 	return strings.Count(string(data), "\n")
@@ -224,7 +232,7 @@ func TestNothingRunsWithoutAYes(t *testing.T) {
 	}
 	for _, op := range []string{"dev-start", "dev-restart"} {
 		_, q, err = w.do(op, w.a, askNo, devArgs{Name: "web"})
-		if err == nil || q == nil || !strings.Contains(q.Body, "--more") {
+		if err == nil || q == nil || !strings.HasPrefix(q.Body, "You haven't said yes to it as it is now") || !strings.Contains(q.Body, "--more") {
 			t.Errorf("%s: asked %+v, %v", op, q, err)
 		}
 	}

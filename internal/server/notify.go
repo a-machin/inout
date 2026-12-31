@@ -201,9 +201,10 @@ func (s *Server) mayTell(project string, set settings.Settings) bool {
 	return s.notifies(project, set) && !set.Notifications.QuietAt(s.clock())
 }
 
-// tellDesktop shows text as a notification about project, "" for none, with
-// the sound A chose, if notifications are on and it isn't quiet time.
-func (s *Server) tellDesktop(project, text string) {
+// tellDesktop shows text as a notification about tab id in project, each "" for
+// none, with the sound A chose, if notifications are on and it isn't quiet
+// time. Clicking it goes to the tab, if A turned that on and this computer can.
+func (s *Server) tellDesktop(id, project, text string) {
 	set := s.tabs.cfg()
 	if !s.mayTell(project, set) {
 		return
@@ -212,7 +213,14 @@ func (s *Server) tellDesktop(project, text string) {
 	if sound == "off" {
 		sound = ""
 	}
-	s.notify(notifyTitle, text, sound)
+	title := notifyTitle
+	if name := claude.OneLine(s.projectName(project)); name != "" {
+		title += " · " + name
+	}
+	if id != "" && set.Notifications.Click && s.clickable(note{title, text, sound, id}) {
+		return
+	}
+	s.notify(title, text, sound)
 }
 
 // tellOf is tellDesktop for news of tab id in project, if A wants that kind
@@ -230,7 +238,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 		s.told.goesOn(id)
 	}
 	if wanted && !s.outOfFocus(project) {
-		s.tellDesktop(project, text)
+		s.tellDesktop(id, project, text)
 	}
 }
 
@@ -252,7 +260,7 @@ func (s *Server) waitsNews(id, by, why string) {
 	if !set.Notifications.NeedsYou || s.outOfFocus(r.ProjectID) || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
 		return
 	}
-	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
+	s.tellDesktop(id, r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
 }
 
 // waitOver is by's call on tab id having ended: a plugin cleared its own, the
@@ -391,12 +399,14 @@ func waitsOnA(c *claude.Session) bool {
 	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "" || c.InChat() != "")
 }
 
-// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
-// float stands for its tab, which is listed once.
+// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state),
+// then those only waiting on a flag they've been to and left. A float stands for
+// its tab, which is listed once.
 func (ts *Tabs) waitingOrder() []string {
 	type waiting struct {
 		id    string
 		since time.Time
+		seen  bool
 	}
 	ts.mu.Lock()
 	var all []waiting
@@ -410,11 +420,17 @@ func (ts *Tabs) waitingOrder() []string {
 			if r.FloatOf != "" {
 				id = r.FloatOf
 			}
-			all = append(all, waiting{id, waitingSince(c)})
+			all = append(all, waiting{id, waitingSince(c), c.LookSeen && c.State != claude.NeedsYou && c.State != claude.Error && c.InChat() == ""})
 		}
 	}
 	ts.mu.Unlock()
 	slices.SortStableFunc(all, func(a, b waiting) int {
+		if a.seen != b.seen {
+			if b.seen {
+				return -1
+			}
+			return 1
+		}
 		if a.since.IsZero() != b.since.IsZero() { // from before a restart, so nobody knows
 			if b.since.IsZero() {
 				return -1

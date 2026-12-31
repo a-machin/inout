@@ -751,6 +751,20 @@ func (m *Model) helpWheel(delta int) {
 	p.top = max(min(p.top, m.helpLastTop()), 0)
 }
 
+// from is line at, with the first word of the next one when it ends inside a name
+// with a hyphen, such as prev-tab, which wrapping can break there.
+func (p *helpPage) from(at int) string {
+	l := strings.TrimRight(p.plain[at], " ")
+	if !strings.HasSuffix(l, "-") || at+1 >= len(p.plain) {
+		return l
+	}
+	rest := strings.Fields(p.plain[at+1])
+	if len(rest) == 0 {
+		return l
+	}
+	return l + rest[0]
+}
+
 // helpFind moves to the next line (or the one before, going back) that
 // holds the query, ignoring case, wrapping round the page.
 func (m *Model) helpFind(forward bool) {
@@ -769,7 +783,7 @@ func (m *Model) helpFind(forward bool) {
 		if !forward {
 			at = ((from-i)%n + n) % n
 		}
-		if strings.Contains(strings.ToLower(p.plain[at]), q) {
+		if strings.Contains(strings.ToLower(p.from(at)), q) {
 			p.hit = at
 			p.top = max(min(at-2, m.helpLastTop()), 0)
 			return

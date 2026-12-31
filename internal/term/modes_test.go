@@ -208,3 +208,53 @@ func TestFocusReportsOnlyWhenAskedFor(t *testing.T) {
 		t.Fatalf("after turning focus events off the program got %q, want no more focus reports", got)
 	}
 }
+
+// Text can't end its own paste: what came after would be keys, and one could
+// be Enter or an answer.
+func TestPasteCantEndItself(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"a\x1b[201~\rb", "a\rb"},
+		{"a\x1b[200~b", "ab"},
+		{"a\u009b201~b", "ab"},
+		{"a\x9b201~b", "ab"},
+		{"a\x1b[20\x1b[201~1~b", "ab"}, // what's left when one is taken out makes another
+		{"a\x1b[2\u009b201~01~b", "ab"},
+		{"a\x1b[0201~b\x1b[201;1~c", "abc"},
+		{"\u66db201~ costs ~200~", "\u66db201~ costs ~200~"}, // a character with that byte in it
+		{"a\x1b[31mb\tc", "a\x1b[31mb\tc"},                   // the user's own paste keeps the rest
+	} {
+		tm, r := detached(t, 80, 24, store.Modes{BracketedPaste: true})
+		tm.Paste(tc.text)
+		tm.Paste("end")
+		r.waitFor(t, "\x1b[200~"+tc.want+"\x1b[201~\x1b[200~end\x1b[201~")
+	}
+}
+
+func TestWhichKeysEnterALine(t *testing.T) {
+	enter, keypad := uv.Key{Code: uv.KeyEnter}, uv.Key{Code: uv.KeyKpEnter}
+	shifted := uv.Key{Code: uv.KeyEnter, Mod: uv.ModShift}
+	for name, c := range map[string]struct {
+		modes store.Modes
+		print string
+		key   uv.Key
+		want  bool
+	}{
+		"enter":                      {key: enter, want: true},
+		"with caps lock":             {key: uv.Key{Code: uv.KeyEnter, Mod: uv.ModCapsLock}, want: true},
+		"shift+enter":                {key: shifted, want: true},
+		"shift+enter, kitty keys on": {modes: store.Modes{Kitty: []int{1}}, key: shifted},
+		"enter, kitty keys on":       {modes: store.Modes{Kitty: []int{1}}, key: enter, want: true},
+		"alt+enter":                  {key: uv.Key{Code: uv.KeyEnter, Mod: uv.ModAlt}},
+		"cmd+enter":                  {key: uv.Key{Code: uv.KeyEnter, Mod: uv.ModSuper}},
+		"keypad enter":               {key: keypad, want: true},
+		"keypad enter, keypad mode":  {print: "\x1b=", key: keypad},
+		"ctrl+j":                     {key: uv.Key{Code: 'j', Mod: uv.ModCtrl}, want: true},
+		"a letter":                   {key: uv.Key{Code: 'a', Text: "a"}},
+	} {
+		tm, _ := detached(t, 80, 24, c.modes)
+		tm.emu.WriteString(c.print)
+		if got := tm.EntersLine(c.key); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

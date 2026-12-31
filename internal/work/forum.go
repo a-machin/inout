@@ -61,7 +61,8 @@ type Post struct {
 	Kind    string   `json:"kind"` // decision contract status question challenge note
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
-	// Tabs are the sessions Affects names that have no key, by their tab's id.
+	// Tabs are the sessions Affects names that have no key, by their tab's id,
+	// and those a post to all is for by what it answers.
 	Tabs    []string `json:"tabs,omitempty"`
 	ReplyTo string   `json:"replyTo,omitempty"`
 	// Later is the names in Affects with nothing to do about it now (see
@@ -72,6 +73,13 @@ type Post struct {
 	Summary string `json:"summary,omitempty"`
 	// NeedsUser is whether the user has to do or decide something.
 	NeedsUser bool `json:"needsUser,omitempty"`
+	// Corrects is the id of the author's own earlier post that this one puts
+	// right, and Wrong the words in it that were wrong: "" takes back all of it.
+	// See corrections.go.
+	Corrects string `json:"corrects,omitempty"`
+	Wrong    string `json:"wrong,omitempty"`
+	// UserSaw is whether the user had seen the post when it was corrected.
+	UserSaw bool `json:"userSaw,omitempty"`
 }
 
 var postKinds = map[string]bool{

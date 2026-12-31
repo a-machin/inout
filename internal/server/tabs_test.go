@@ -1217,6 +1217,8 @@ func TestEmojiPicksAreSeededInTests(t *testing.T) {
 	}
 }
 
+// A window is told what a busy shell runs, cut down as what last ran is, and
+// nothing for a shell at its prompt.
 func TestCommandOfBusyShell(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
@@ -1225,38 +1227,17 @@ func TestCommandOfBusyShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	// An idle shell's command is the shell itself.
-	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
-		return ts.Get(id).Command == "/bin/sh -l"
-	})
-	// The comment is the shell's, so sleep's own command line has none.
+	if got := ts.Get(id).Command; got != "" {
+		t.Fatalf("an idle shell's command is %q", got)
+	}
 	tab.Term.Paste("sleep 30 # marker\n")
 	eventually(t, 5*time.Second, "the running command", func() bool {
-		return ts.Get(id).Command == "sleep 30"
+		return ts.Get(id).Command == "sleep …"
 	})
 	msg := listMessage(ts.List(), "")
-	if got := msg.Tabs[0].Command; got != "sleep 30" {
-		t.Fatalf("TabInfo.Command = %q, want sleep 30", got)
+	if got := msg.Tabs[0].Command; got != "sleep …" {
+		t.Fatalf("TabInfo.Command = %q, want sleep …", got)
 	}
-}
-
-// A command line is shown quoted, so copying it runs the same thing.
-func TestCommandIsQuoted(t *testing.T) {
-	setup(t)
-	ts := newTabs(t)
-	tab, err := ts.New("shell", resolved(t), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := tab.Record.ID
-	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
-		return ts.Get(id).Command == "/bin/sh -l"
-	})
-	tab.Term.Paste("sh -c 'sleep 31; true' it\\'s\n")
-	want := `sh -c 'sleep 31; true' 'it'\''s'`
-	eventually(t, 5*time.Second, "the quoted command "+want, func() bool {
-		return ts.Get(id).Command == want
-	})
 }
 
 func TestEmojiSymbolsGivesNewTabsDistinctSlots(t *testing.T) {
@@ -1324,7 +1305,7 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 		store.TabRecord{ID: "g", Parent: "c1", Order: 3},
 		store.TabRecord{ID: "sib", Order: 4},
 	)
-	got := ts.MoveToProject("s", "ab-616")
+	got := ts.MoveToProject("s", "ab-616", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c1", "c2", "g", "s"}) {
 		t.Fatalf("moved %v", got)
@@ -1334,7 +1315,7 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}
 	}
-	if got := ts.MoveToProject("nope", "x"); len(got) != 0 {
+	if got := ts.MoveToProject("nope", "x", ""); len(got) != 0 {
 		t.Fatalf("moved %v for an unknown tab", got)
 	}
 }
@@ -1349,7 +1330,7 @@ func TestMoveToProjectLeavesOtherProjects(t *testing.T) {
 		store.TabRecord{ID: "away", Parent: "s", ProjectID: "inout", Order: 2},
 		store.TabRecord{ID: "awaykid", Parent: "away", ProjectID: "inout", Order: 3},
 	)
-	got := ts.MoveToProject("s", "ab-616")
+	got := ts.MoveToProject("s", "ab-616", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c", "s"}) {
 		t.Fatalf("moved %v", got)

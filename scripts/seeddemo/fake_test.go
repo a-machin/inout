@@ -58,7 +58,7 @@ func TestEventJSON(t *testing.T) {
 		t.Fatalf("got %+v from %s", e, b)
 	}
 	b, _ = json.Marshal(f.preTool("Bash make test"))
-	if e, _ = claude.ParseEvent(bytes.NewReader(b)); e.ToolName != "Bash" || e.ToolSummary != "make test" {
+	if e, _ = claude.ParseEvent(bytes.NewReader(b)); e.ToolName != "Bash" || e.ToolSummary != "make" { // the program alone, as the rest can have a password in it
 		t.Fatalf("got %+v from %s", e, b)
 	}
 	b, _ = json.Marshal(f.notify("wants to run make test"))

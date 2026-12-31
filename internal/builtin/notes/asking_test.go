@@ -476,7 +476,7 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	h.sendFails = true
 	h.mu.Unlock()
 	followUp("a1", "again")
-	says("a1", "Couldn't type into the quick question's tab")
+	says("a1", "Nothing was typed: tab 3 has something typed and not sent")
 }
 
 func TestAsksSurviveRestart(t *testing.T) {

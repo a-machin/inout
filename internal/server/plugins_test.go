@@ -227,6 +227,34 @@ func hookVia(t *testing.T, srv *Server, tab string, pid int, e claude.Event) {
 	}
 }
 
+// A turn that writes a tour isn't told to plugins: the notes plugin would have a
+// model write the session's record again, from the tour.
+func TestPluginsArentToldOfATour(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"claude/userPromptSubmit", "claude/stop"}}, sidePanel)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+	for _, prompt := range []string{"Add the refund", claude.TourAsk("inout"), "Now the tax"} {
+		hookVia(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: prompt})
+		hookVia(t, srv, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	}
+	eventually(t, 5*time.Second, "the last prompt", func() bool {
+		p := heard(msgs, "claude/userPromptSubmit")
+		return len(p) > 0 && p[len(p)-1]["prompt"] == "Now the tax"
+	})
+	eventually(t, 5*time.Second, "its stop", func() bool { return len(heard(msgs, "claude/stop")) >= 2 })
+	if p, n := heard(msgs, "claude/userPromptSubmit"), len(heard(msgs, "claude/stop")); len(p) != 2 || n != 2 {
+		t.Errorf("told of %d prompts and %d stops, and only two weren't the tour's", len(p), n)
+	}
+}
+
 func TestPluginHearsClaude(t *testing.T) {
 	dir := setup(t)
 	subscribe := map[string]any{"subscribe": []string{"claude/sessionStart", "claude/stop", "claude/state"}}
@@ -1512,7 +1540,7 @@ id = "fake.add"
 title = "Add selection"
 
 [[keys]]
-key = "prefix q"
+key = "prefix 0"
 command = "fake.open"
 label = "notes"
 group = "View"
@@ -1579,7 +1607,7 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:   []protocol.PluginKey{{Key: "prefix q", Command: "fake.open", Group: "View", Label: "notes"}},
+		Keys:   []protocol.PluginKey{{Key: "prefix 0", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces: []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
 		Lists: []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
@@ -2314,7 +2342,7 @@ func TestPluginInstructions(t *testing.T) {
 	if fail != "" {
 		t.Fatalf("plugin-instructions: %s", fail)
 	}
-	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
+	if want, _ := json.Marshal(map[string]string{"text": looseEndsNote + "\n\n## Fake\n\nAsk before you add."}); string(data) != string(want) {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
 	}
 
@@ -2950,6 +2978,33 @@ func TestTabUpdateNoteMovesIt(t *testing.T) {
 	}
 }
 
+// A plugin's program can miss its first change of size, coming just as it
+// starts, so it's told its size again. What the user opened isn't.
+func TestAPluginsTabIsToldItsSizeAgain(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	argv := []string{"sh", "-c", `trap 'n=$((n+1)); echo told $n: $(stty size)' WINCH; echo "ready [$INOUT_HOLDER_SIZE_AGAIN]"; while :; do sleep 0.05; done`}
+	plugins := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "command", "cwd": dir, "argv": argv}))
+	own, err := ts.New("command", dir, "", argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shows := func(id, text string) func() bool {
+		return func() bool { return strings.Contains(lastLines(ts.Get(id).Term, 10), text) }
+	}
+	for _, id := range []string{plugins, own.Record.ID} {
+		eventually(t, 10*time.Second, "the program", shows(id, "ready []"))
+		srv.resize(id, 68, 20, nil)
+		eventually(t, 10*time.Second, "the program told", shows(id, "told 1: 20 68"))
+	}
+	eventually(t, 10*time.Second, "the plugin's told again", shows(plugins, "told 2: 20 68"))
+	time.Sleep(time.Second)
+	if shows(plugins, "told 3")() || shows(own.Record.ID, "told 2")() {
+		t.Errorf("told too often:\n%s\n%s", lastLines(ts.Get(plugins).Term, 10), lastLines(own.Term, 10))
+	}
+}
+
 // tab/open with resume and prompt resumes the session and gives it the
 // prompt after --.
 func TestTabOpenResumeWithPrompt(t *testing.T) {
@@ -3048,6 +3103,113 @@ func TestTabSendAsksFirst(t *testing.T) {
 	srv.plugMu.Unlock()
 	if left != 0 {
 		t.Fatalf("%d popups kept", left)
+	}
+}
+
+// Enter would run what is half typed in the tab, which the popup doesn't show.
+// So nothing that ends in Enter is asked about while something is, and a yes
+// types nothing when it has been typed since.
+func TestTabSendNeverRunsAHalfTypedLine(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	shell, err := ts.New("command", dir, "", []string{"sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := shell.Record.ID
+	w := windowOn(t, srv, id)
+	send := func(text string, enter bool) (string, error) {
+		out, err := callGranted(t, srv, "fake", []string{"tabs.type"}, "tab/send", map[string]any{"tab": id, "text": text, "enter": enter})
+		var p struct {
+			Popup string `json:"popup"`
+		}
+		json.Unmarshal(out, &p)
+		return p.Popup, err
+	}
+	answered := func(n int) string {
+		t.Helper()
+		eventually(t, 5*time.Second, "popup/answered", func() bool { return len(heard(msgs, "popup/answered")) == n })
+		return heard(msgs, "popup/answered")[n-1]["choice"].(string)
+	}
+	typed := func(line string) {
+		t.Helper()
+		w.typeText(id, line)
+		eventually(t, 10*time.Second, "the line on its screen", func() bool { return strings.Contains(lastLines(shell.Term, 10), line) })
+	}
+	ran := func() bool {
+		time.Sleep(200 * time.Millisecond)
+		return strings.Contains(lastLines(shell.Term, 10), "ran-42")
+	}
+
+	// Asked with nothing typed there, and typed before the yes.
+	pop, err := send("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the popup", isPopup(pop, true))
+	typed("echo ran-$((6*7))")
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(1); got != "" || ran() {
+		t.Fatalf("answered %q, and the shell has\n%s", got, lastLines(shell.Term, 10))
+	}
+	w.next("why nothing was typed", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "something typed and not sent")
+	})
+
+	// Asked with it there already.
+	for _, c := range []struct {
+		text  string
+		enter bool
+	}{{"", true}, {"; true", true}, {"; true\n", false}, {"\x0f", false}} {
+		_, err := send(c.text, c.enter)
+		wantCode(t, err, plugin.CodeRefused, "tab 1 has something typed and not sent, and enter would run it")
+	}
+	// Text alone runs nothing, so it's still asked about.
+	pop, err = send("; true", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the second popup", isPopup(pop, true))
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(2); got != "y" || ran() {
+		t.Fatalf("answered %q, and the shell has\n%s", got, lastLines(shell.Term, 10))
+	}
+
+	// Once the user has sent it, it's asked about as usual.
+	w.typeText(id, "\r")
+	eventually(t, 10*time.Second, "what the line printed", func() bool { return strings.Contains(lastLines(shell.Term, 10), "ran-42") })
+	pop, err = send("echo then-$((6*7))", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.next("the third popup", isPopup(pop, true))
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: pop, Choice: "y"})
+	if got := answered(3); got != "y" {
+		t.Fatalf("answered %q", got)
+	}
+	eventually(t, 10*time.Second, "what the plugin's line printed", func() bool { return strings.Contains(lastLines(shell.Term, 10), "then-42") })
+
+	// The start of a line that goes on has been sent, but not run.
+	w.typeText(id, "echo ran-\\\r")
+	eventually(t, 10*time.Second, "the shell waiting for the rest", func() bool { return shellWaits(shell.Term) })
+	_, err = send("43", true)
+	wantCode(t, err, plugin.CodeRefused, "tab 1 is waiting for the rest of a command or for an answer, and enter would send it")
+}
+
+// A question up in the tab is the user's to answer, and Enter would.
+func TestTabSendNeverAnswersAQuestion(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	a, _, _ := threeTabs(t, ts, dir)
+	windowOn(t, srv, a)
+	ts.update(a, func(r *store.TabRecord) bool { r.Claude = &claude.Session{State: claude.NeedsYou}; return true })
+	for _, enter := range []bool{true, false} {
+		_, err := callGranted(t, srv, "fake", []string{"tabs.type"}, "tab/send", map[string]any{"tab": a, "text": "1", "enter": enter})
+		wantCode(t, err, plugin.CodeRefused, "tab 1 is waiting on an answer from the user")
 	}
 }
 

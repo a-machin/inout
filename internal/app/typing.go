@@ -252,7 +252,7 @@ func (m *Model) keysNow() keysAt {
 		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
 	scope := m.openScope()
 	was.program = m.openTabFloat() != nil || scope != nil ||
-		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy || m.mode == modeGrab)
+		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy || m.mode == modeGrab || m.mode == modeCopyMenu)
 	was.copying = m.mode == modeCopy || m.mode == modeGrab
 	was.past = m.copy != nil && m.copy.past != nil
 	was.asks = m.enterAsks()
@@ -572,7 +572,7 @@ func (m *Model) typingTick() tea.Cmd {
 // come. From a plugin's own float or strip its keys are commands, so what it
 // opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.mode == modeArrange || m.mode == modeGrab || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
+	if m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
 		return true
 	}
 	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {
@@ -595,8 +595,12 @@ func (m *Model) pluginOpening(msg protocol.Message) string {
 	return m.plugins.Spaces[i].Plugin
 }
 
-// pluginUp is the plugin whose float is open, "" for none.
+// pluginUp is the plugin whose float is open, or whose tab the global or the
+// project float is on, "" for none.
 func (m *Model) pluginUp() string {
+	if f := m.openScope(); f != nil {
+		return m.spacePlugin(f.Tab())
+	}
 	f := m.openSpaceFloat()
 	if f == nil {
 		return ""

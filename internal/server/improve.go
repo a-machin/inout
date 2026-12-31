@@ -172,7 +172,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 // too when that's on and it isn't quiet time.
 func (s *Server) tellImprove(text string) {
 	s.toast(text)
-	s.tellDesktop("", text)
+	s.tellDesktop("", "", text)
 }
 
 // untilClosed is a context that ends when the server stops.
@@ -268,7 +268,7 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 		s.renameWeekly(p)
 	}
 	if !ok {
-		p, err = s.work.Create(weekly.ProjectName, "", s.clock())
+		p, err = s.newProject(weekly.ProjectName, "", s.clock())
 	} else if p.Archived {
 		err = s.bringBackProject(p.ID)
 	}

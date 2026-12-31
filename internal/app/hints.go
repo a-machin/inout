@@ -27,11 +27,13 @@ const hintSep = " · "
 // else the open float's, the focused block's, or the terminal's while it has
 // focus. Those of the program A's keys go to come before the window's own,
 // and without them when keyHints is off.
-func (m *Model) barHints() []Hint {
+func (m *Model) barHints() []Hint { return m.momentHints(m.allBarHints()) }
+
+func (m *Model) allBarHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
 	_, moded := m.modeHints()
 	if !moded {
-		if red := m.runawayHints(); len(red) > 0 {
+		if red := m.firstHints(); len(red) > 0 {
 			if !m.set.KeyHints && !m.ownHints() && len(m.programHints()) == 0 {
 				return red
 			}
@@ -48,7 +50,7 @@ func (m *Model) barHints() []Hint {
 	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {
 		return append([]Hint{{Key: m.rowKey(keys.Return), Label: "back to comparing", Action: keys.Return, Spare: true}}, hs...)
 	}
-	if moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+	if moded || m.shell.float != nil || !m.saysWayBack() {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)
@@ -58,6 +60,10 @@ func (m *Model) barHints() []Hint {
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
 }
+
+// firstHints are those that come before all the others, with keyHints off too: the
+// red line's, and how to answer what was asked here.
+func (m *Model) firstHints() []Hint { return append(m.runawayHints(), m.asideHints()...) }
 
 // escTwice is hs saying esc esc for the way out of a text field with vim's
 // keys while A types in it: the first esc only ends the typing. A click on it
@@ -223,10 +229,14 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.dropHints("go there", len(m.opened.rows)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
+	case modeCard:
+		return m.cardHints(), true
 	case modeArrange:
 		return m.arrangeHints(), true
 	case modeGrab:
-		return grabHints(), true
+		return m.grabHints(), true
+	case modeCopyMenu:
+		return copyMenuHints(), true
 	case modeAgentPicker:
 		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:
@@ -250,7 +260,7 @@ func fieldHints(do string) []Hint {
 // program's, which says them nowhere else.
 func (m *Model) hintsShown() bool {
 	_, instead := m.barText()
-	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.runawayHints()) > 0)
+	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.firstHints()) > 0)
 }
 
 // ownHints reports whether the hints are those of something A has opened to
@@ -308,6 +318,31 @@ func hintsWidth(hs []Hint) int {
 
 func (h Hint) width() int { return ansi.StringWidth(h.Key + " " + h.Label) }
 
+// noticeBesideNeeds is a notice and how many sessions need the user, as they fit
+// with no hints, when the notice would have pushed that out: it's the only sign of
+// them where no card shows. Its own key goes first, then the end of the notice.
+// Elsewhere than in a terminal, and beside a program's own keys, the hints have a
+// way out, which stays.
+func (m *Model) noticeBesideNeeds(lead string, counts barCount, room int) (string, barCount) {
+	fits := func(c barCount, room int) bool {
+		return c.text != "" && ansi.StringWidth(lead)+ansi.StringWidth(c.text)+2 <= room
+	}
+	if m.mode != modeTab || m.shell.float != nil || !m.terminalKeys() || len(m.firstHints()) > 0 || len(m.programHints()) > 0 || m.barToItself() || m.barNotice() == "" || m.waiting() == 0 || fits(counts, room) {
+		return "", barCount{}
+	}
+	mark, n := m.waitingMark(m.here())
+	if n <= 0 {
+		return "", barCount{}
+	}
+	w := m.shellLayout().Bar.W
+	if c := m.barCounts(w - ansi.StringWidth(lead) - 2); fits(c, w) {
+		return lead, c
+	}
+	c := barCount{atRight: true}
+	c.add(mark, barSpan{jump: true})
+	return ansi.Truncate(lead, max(w-ansi.StringWidth(c.text)-2, 0), "…"), c
+}
+
 // barParts is the bottom bar's text as it fits: what comes before the hints
 // (with the gap after it), the hints, and the waiting counts after them.
 // Short of room the hints give way to the rest, but for the first (the main
@@ -337,7 +372,7 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
 			keep = []Hint{firm[0], firm[n-1]}
 		}
-		if _, moded := m.modeHints(); !moded && len(m.runawayHints()) > 0 {
+		if _, moded := m.modeHints(); !moded && len(m.firstHints()) > 0 {
 			keep = firm
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
@@ -355,6 +390,9 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		}
 	}
 	counts = m.barCounts(room - ansi.StringWidth(lead) - 2)
+	if cut, c := m.noticeBesideNeeds(lead, counts, room); c.text != "" {
+		return cut, nil, c
+	}
 	if n := ansi.StringWidth(counts.text) + 2; counts.text != "" && ansi.StringWidth(lead) <= room-n {
 		w, room = w-n, room-n
 	} else {
@@ -457,6 +495,11 @@ func (m *Model) barPress(x int) tea.Cmd {
 				m.leaveFocus()
 				return nil
 			}
+			if sp.moment {
+				m.barChanged = m.now()
+				m.stopMoments()
+				return nil
+			}
 			if sp.away {
 				m.barChanged = m.now()
 				return m.openAway()
@@ -487,8 +530,7 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 	}
 	if h.Press != "" {
 		if m.mode == modeConfirm && m.confirm.asked != "" {
-			m.answerAsk(h.Press) // as on its box
-			return nil
+			return m.answerAsk(h.Press) // as on its box
 		}
 		return m.pressHint(h.Press)
 	}
@@ -539,6 +581,8 @@ func (m *Model) programHintsChanged(was []Hint) {
 // field only ends its insert mode: a click on "esc esc cancel" presses it
 // again, so it does what it says. Copy mode's yy and pp are two presses too.
 func (m *Model) pressHint(name string) tea.Cmd {
+	m.clicking = true
+	defer func() { m.clicking = false }()
 	if m.mode == modeCopy && (name == "yy" || name == "pp") {
 		cmd := m.key(keyPress(name[:1]))
 		if m.mode == modeCopy { // else the second would go to the program

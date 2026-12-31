@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
@@ -19,7 +20,9 @@ import (
 const whoMost = 20
 
 // keyLike is a name that means a workstream or a session with that key.
-var keyLike = regexp.MustCompile(`^(?i:main|all|a|inout|[0-9]+[a-z]+[0-9]*)$`)
+var keyLike = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?i:main|all|a|inout|[0-9]+[a-z]+[0-9]*)$`)
+})
 
 // addressed is affects as a post keeps it: each tab's id or title as its key, or
 // as its title with its tab in tabs. none is the names no open session among
@@ -116,7 +119,7 @@ func called(records []store.TabRecord, a string) []store.TabRecord {
 		case !takesPosts(r):
 		case r.ID == a:
 			return []store.TabRecord{r}
-		case a == "" || keyLike.MatchString(a):
+		case a == "" || keyLike().MatchString(a):
 		case strings.EqualFold(work.OneLine(r.Title), a):
 			byTitle = append(byTitle, r)
 		case strings.EqualFold(work.OneLine(r.Name), a):
@@ -165,7 +168,7 @@ func sessionName(r store.TabRecord) string {
 	if r.Key != "" {
 		return r.Key
 	}
-	if t := sessionTitle(r); t != "" && !keyLike.MatchString(t) {
+	if t := sessionTitle(r); t != "" && !keyLike().MatchString(t) {
 		return t
 	}
 	return r.ID
