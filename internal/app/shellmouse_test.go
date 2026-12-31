@@ -83,14 +83,14 @@ func TestBlockAt(t *testing.T) {
 	}
 }
 
-// A click on a project in column 1 switches the screen to it and, as enter
-// does, moves focus into column 2.
+// A click on a project in column 1 switches the screen to it, with the keys in
+// what it opens.
 func TestClickProjectRowSwitches(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.clicked(10, 9) // Beta: ✳ Harness y 5, ⌂ Top level 6, No repo 7, Alpha 8, Beta 9
 	h.follow(listTabs)
 	wantOn(t, h, "pb", "b3", "a click on Beta")
-	wantFocus(t, h, BlockList, "a click on Beta")
+	wantFocus(t, h, BlockTerminal, "a click on Beta")
 }
 
 func TestClickHarnessRowDropsMainHarness(t *testing.T) {

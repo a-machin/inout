@@ -109,7 +109,8 @@ const (
 	TypeLooseEnds = "loose-ends"
 	// TypeTour asks for the tour of tab Tab's change: Message{ID, Tab}. The
 	// answer is another, with Tour. With TourAsk in Name it asks the tab's
-	// session to write one, and an info says why when it can't.
+	// session to write one, and an info says why when it can't. With TourCan
+	// the answer has in Text why it can't be asked now, "" when it can.
 	TypeTour = "tour"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
@@ -556,6 +557,10 @@ const (
 	ActUndoEsc  = "esc"
 )
 
+// ActMayGo is the Act that does nothing: it asks whether the window may be taken
+// to another tab now, or its user is in the middle of something.
+const ActMayGo = "may-go"
+
 // Act is an action a window is asked for, or the window's answer.
 type Act struct {
 	// Name is the action's (internal/acts) and By the session that asked, as
@@ -576,6 +581,15 @@ type Act struct {
 	Undo string `json:"undo,omitempty"`
 	Why  string `json:"why,omitempty"`
 	Busy bool   `json:"busy,omitempty"`
+
+	// Unsent, to the window, is that the tab with its keys has something half
+	// typed or a question up, which only matters while a program has the keys.
+	// In an answer that's Busy it's why.
+	Unsent bool `json:"unsent,omitempty"`
+
+	// From is the tab that asks to go somewhere: a float it's in itself is no
+	// reason to wait.
+	From string `json:"from,omitempty"`
 }
 
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
@@ -1000,6 +1014,9 @@ type Closing struct {
 
 // TourAsk is a TypeTour that asks for a new one.
 const TourAsk = "ask"
+
+// TourCan is a TypeTour that finds out whether one can be asked for.
+const TourCan = "can"
 
 // Tour is that a session has a tour of its change: when it was written (unix
 // seconds) and its stops, and whether one is being written now.
@@ -1505,7 +1522,8 @@ type ProjectInfo struct {
 	// none: its main agent is the repo's.
 	Home string `json:"home,omitempty"`
 	// Working, NeedsYou and Done count the project's tabs by what their
-	// Claude is doing; Flagged counts the tabs that flagged A.
+	// Claude is doing; Flagged counts the tabs that flagged A and aren't in
+	// NeedsYou.
 	Working  int `json:"working,omitempty"`
 	NeedsYou int `json:"needsYou,omitempty"`
 	Done     int `json:"done,omitempty"`

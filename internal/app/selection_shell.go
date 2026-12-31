@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
@@ -34,6 +35,51 @@ func (m *Model) Selection() Selection {
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
 	return m.toProject(id)
+}
+
+// intoProject is SelectProject for a project the user has picked by name: what
+// they type next is for the session, forum or board it opens. With nothing open
+// there the sessions list has the keys.
+func (m *Model) intoProject(id string) tea.Cmd {
+	cmd := m.SelectProject(id)
+	m.keysInto(id)
+	return cmd
+}
+
+// keysInto gives the keys to what project id has just opened, and has the bottom
+// bar say how to get to its sessions list (listHint).
+func (m *Model) keysInto(id string) {
+	_, _, coming := m.fixedComing()
+	opened := m.focused != "" && !m.goingEmpty() && (!m.nothingOpen() || m.projectOf(m.focused) == id)
+	if !opened && !coming {
+		m.Focus(BlockList)
+		return
+	}
+	m.Focus(BlockTerminal)
+	if opened {
+		m.wentInto = m.focused
+	}
+}
+
+// listHint is the key for the sessions list, for the bottom bar once the user has
+// picked a project and until they type in what it opened. With the list out of
+// sight that's the key that brings it out, but in a split that key goes to the
+// next pane.
+func (m *Model) listHint() (Hint, bool) {
+	if m.wentInto == "" || m.focused != m.wentInto || !m.set.KeyHints ||
+		m.mode != modeTab || m.shell.float != nil || m.shell.focus != BlockTerminal || m.dockKeys() || !m.focusable(BlockList) {
+		return Hint{}, false
+	}
+	a, label := keys.FocusList, "sessions list"
+	if !m.shellLayout().Columns() {
+		if m.paneTowards(dirLeft) == "" && m.blockTowards(dirLeft) == BlockList {
+			a = keys.FocusLeft
+		} else {
+			label = "projects list"
+		}
+	}
+	k := m.rowKey(a)
+	return Hint{Key: k, Label: label, Action: a}, k != ""
 }
 
 // toProject is SelectProject with the open float left to the caller.
@@ -188,9 +234,10 @@ func (m *Model) nothingOpenTerm() bool {
 
 // keysNowhere reports whether what's typed in the terminal has nothing to go
 // to: nothing is open, or A is on the way to a project with no tabs, and the
-// session they left is still the one on screen.
+// session they left is still the one on screen. A tab gone to from there has the
+// keys at once, though the window's project is only as new as the server's list.
 func (m *Model) keysNowhere() bool {
-	return m.nothingOpenTerm() || m.openTabFloat() == nil && m.goingEmpty()
+	return m.nothingOpenTerm() && !m.goingTo(m.focused) || m.openTabFloat() == nil && m.goingEmpty()
 }
 
 // refocus moves focus off a block that can't have it any more: from

@@ -829,9 +829,7 @@ func TestPaletteEnterProject(t *testing.T) {
 	if sel := h.m.Selection(); sel.Project != "sd" {
 		t.Fatalf("selection %+v, want project sd", sel)
 	}
-	if h.m.shell.focus != BlockList {
-		t.Fatalf("focus %v, want column 2", h.m.shell.focus)
-	}
+	wantFocus(t, h, BlockTerminal, "picking a project")
 }
 
 func TestPaletteEnterSession(t *testing.T) {

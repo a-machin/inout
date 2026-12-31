@@ -262,26 +262,26 @@ func TestKeysHeldForANewShell(t *testing.T) {
 		"the first refused": {func(h *harness, first, second string) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: first, Text: "no room"})
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
-		}, "no room", "s3", "", "b"},
+		}, "1 character not sent. no room", "s3", "", "b"},
 		"the second refused": {func(h *harness, first, second string) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: second, Text: "no room"})
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
-		}, "no room. " + typeAgain, "s1", "a", ""},
+		}, "1 character not sent. no room. " + typeAgain, "s1", "a", ""},
 		"the first ended": {func(h *harness, first, second string) {
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "gone"})
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
-		}, newTabEnded, "s3", "", "b"},
+		}, "1 character not sent. " + newTabEnded, "s3", "", "b"},
 		"the first late": {func(h *harness, first, second string) {
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
 			h.m.now = func() time.Time { return time.Now().Add(awaitFor) }
 			h.update(tabLateMsg{})
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
-		}, newTabLate, "s3", "", "b"},
+		}, "1 character not sent. " + newTabLate, "s3", "", "b"},
 		"a reconnect": {func(h *harness, first, second string) {
 			h.update(reconnectedMsg{h.srv})
 			bring(h, s1, s2, s3)
 			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
-		}, newTabLate + ". " + typeAgain, "s1", "", ""},
+		}, "2 characters not sent. " + newTabLate + ". " + typeAgain, "s1", "", ""},
 	} {
 		h = open()
 		h.srv.silent = true
@@ -348,8 +348,8 @@ func TestNewShellRefusedGoesBack(t *testing.T) {
 			h.press("ctrl+t", "q")
 			c.ends(h)
 			wantScope(t, h, name, ProjectFloat, from)
-			if h.m.notice != c.says {
-				t.Errorf("%s: notice %q, want %q", name, h.m.notice, c.says)
+			if want := "1 character not sent. " + c.says; h.m.notice != want {
+				t.Errorf("%s: notice %q, want %q", name, h.m.notice, want)
 			}
 			h.srv.none(t, protocol.TypeKey)
 			wantKeyTo(t, h, name+", still typing", "")
@@ -603,7 +603,7 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 	h.press("q")
 	refuse(h, "that pin has gone")
 	wantNone(t, h, "refused with no float before it")
-	if h.m.notice != "that pin has gone. "+typeAgain {
+	if h.m.notice != "1 character not sent. that pin has gone. "+typeAgain {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	wantKeyTo(t, h, "refused", "")
@@ -925,7 +925,7 @@ func TestGoToAShellThatEnds(t *testing.T) {
 	h.m.goToShell("sb")
 	h.press("l")
 	moveTo(h, "pb")
-	if h.m.notice != "That shell has ended. "+typeAgain {
+	if h.m.notice != "1 character not sent. That shell has ended. "+typeAgain {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.srv.take()

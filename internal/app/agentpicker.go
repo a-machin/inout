@@ -76,10 +76,11 @@ func (m *Model) agentsTyped() tea.Cmd {
 	typed := m.agents.typed
 	m.agents.typed = nil
 	var cmds []tea.Cmd
-	for _, msg := range typed {
+	for i, msg := range typed {
 		cmds = append(cmds, m.replay(msg))
 		if keyName(msg) == "enter" && m.mode == modeAgentPicker {
 			m.stopTyping(m.notice)
+			m.lose(typedChars(typed[i+1:]...))
 			break
 		}
 	}
@@ -113,6 +114,7 @@ func keyName(msg tea.Msg) string {
 // agentsGiveUp closes a list whose agents never came. What was typed for it
 // goes nowhere, and neither does what the user types as it closes.
 func (m *Model) agentsGiveUp() {
+	m.lose(typedChars(m.agents.typed...))
 	m.closeAgentPicker()
 	m.stopTyping(agentsLate)
 }

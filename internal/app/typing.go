@@ -57,6 +57,7 @@ type cameFrom struct {
 // why is what happened, for the bottom bar, which also says what to do.
 func (m *Model) stopTyping(why string) {
 	m.typedAway()
+	m.lose(m.stopped.chars) // held for something before this
 	if !strings.HasSuffix(why, typeAgain) {
 		why = strings.TrimSuffix(why, ".") + ". " + typeAgain
 	}
@@ -97,7 +98,12 @@ func (m *Model) typingStopped(msg tea.Msg) bool {
 		}
 		return true
 	}
-	m.typeAnew()
+	if !m.sendStopped() {
+		m.stoppedAt = time.Time{} // key drops what's held, and says so
+		if _, key := msg.(tea.KeyPressMsg); !key || m.link != linkUp {
+			m.dropStopped()
+		}
+	}
 	return false
 }
 
@@ -492,6 +498,7 @@ func (m *Model) called(f Float) string {
 // nowTyping notes that A has typed key, "" for a paste, in what has the keys.
 func (m *Model) nowTyping(key string) {
 	m.lastTyped = lastTyped{in: m.shell.float, key: key, at: m.now()}
+	m.wentInto = ""
 }
 
 // typedAway ends A typing: they've done something else.
@@ -548,11 +555,11 @@ func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
 type typingOverMsg struct{}
 
 // typingTick wakes the window when A may have stopped typing in what a plugin's
-// float or an agent's goto to a shell waits for, or a pop-up over the notes,
+// float, an agent's goto to a shell or a pop-up waits for,
 // nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
-	popUps := len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
+	popUps := (m.midNote() || m.midSentence()) && (len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 || m.nextStuckBox() != nil)
 	wait := typingFor
 	if !m.midNote() {
 		wait = m.sentenceFor()

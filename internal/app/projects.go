@@ -404,7 +404,9 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	return false, nil
 }
 
-// open does what enter does on row r.
+// open does what enter does on row r. On a project that's one step along the
+// lists, so the sessions list has the keys next, and slides out where there's no
+// room for it. Any other way of picking one goes into what it opens (intoProject).
 func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 	switch {
 	case r.Kind == col1Harness:
@@ -556,6 +558,10 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	b.list.find(cursorRows(rows), rows[i].key())
 	b.lost = false
 	cmd, notice := b.land(m, rows), m.notice
+	if r := rows[i]; (r.isProject() || r.Kind == col1Top) && m.shellLayout().Columns() {
+		m.keysInto(r.Project) // the sessions list is in sight already
+		return cmd
+	}
 	open := b.open(m, rows[i])
 	if notice != "" {
 		m.notice = notice

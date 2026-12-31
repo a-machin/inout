@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // This file takes what looks like a password or key out of a file a session
@@ -71,7 +72,9 @@ var cleaning = sync.OnceValue(func() (c struct {
 })
 
 // cleanSecrets is text with what looks like a secret taken out.
-func cleanSecrets(text string) string {
+func cleanSecrets(text string) string { return unseen.Through(text, cleaned, cleanAsIs) }
+
+func cleanAsIs(text string) string {
 	c := cleaning()
 	for _, r := range c.rules {
 		text = r.find.ReplaceAllString(text, r.with)

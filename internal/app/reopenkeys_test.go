@@ -58,7 +58,7 @@ func TestAReopenedTabThatEndsAtOnce(t *testing.T) {
 	h.press("ctrl+shift+t")
 	typeText(h, "lost")
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeReopen).ID, Tab: "gone"})
-	if h.m.notice != reopenedEnded+". "+typeAgain {
+	if h.m.notice != "4 characters not sent. "+reopenedEnded+". "+typeAgain {
 		t.Errorf("it says %q", h.m.notice)
 	}
 	h.stillTyping()

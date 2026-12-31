@@ -409,7 +409,9 @@ func (p *awayPage) goTo(m *Model, r awayRow) tea.Cmd {
 		m.notice = "That project is archived"
 	default:
 		m.closeFloats()
-		return m.toProject(r.project)
+		cmd := m.toProject(r.project)
+		m.keysInto(r.project)
+		return cmd
 	}
 	return nil
 }

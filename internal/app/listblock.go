@@ -465,6 +465,12 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			return true, nil
 		}
 	}
+	if s := m.Selection(); s.Scope == ScopeProject && m.picked && m.pickedTo != s.Project {
+		switch {
+		case a == keys.ListDown, a == keys.ListUp, a == keys.ListTop, a == keys.ListBottom, a == keys.ListOpen, a == keys.Archive, a.TabNumber() > 0:
+			return true, nil // the rows are still the project left, on the way to an empty one
+		}
+	}
 	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:
 		if !b.move(rows, listStep(a, n, len(rows))) {

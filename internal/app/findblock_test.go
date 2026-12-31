@@ -514,7 +514,7 @@ func TestSearchEnterProject(t *testing.T) {
 	searchFor(h, "ab642")
 	h.press("enter")
 	h.answer()
-	wantFocus(t, h, BlockList, "enter on a project")
+	wantFocus(t, h, BlockTerminal, "enter on a project")
 	wantScreen(t, h, "enter", Selection{Project: "sd", Tab: "ab1"})
 	if h.m.searching() != nil {
 		t.Error("search is still up")

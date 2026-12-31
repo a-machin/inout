@@ -176,6 +176,50 @@ func TestGoingBackWaitsForTheUserToStopTyping(t *testing.T) {
 	}
 }
 
+// A line half typed is left alone while its program has the keys. In a list
+// they aren't typing it, so there the window goes.
+func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
+	for _, on := range []BlockID{BlockTerminal, BlockList} {
+		h := stepWindow(t, "a1")
+		h.m.Focus(on)
+		got := h.acts(protocol.Act{Name: acts.GoToProject, Project: "pb", Unsent: true})
+		if waits := on == BlockTerminal; got.Busy != waits || got.Unsent != waits || (h.m.focused == "a1") != waits {
+			t.Errorf("with the keys in %v: %+v, on %s", on, got, h.m.focused)
+		}
+	}
+}
+
+// Asked whether it may be taken somewhere, the window only answers.
+func TestMayGoOnlyAnswers(t *testing.T) {
+	h := stepWindow(t, "a1")
+	was := h.m.notice
+	if got := h.done(protocol.Act{Name: protocol.ActMayGo}); got.Undo != "" || h.m.focused != "a1" || h.m.notice != was {
+		t.Errorf("%+v, on %s, the bar says %q", got, h.m.focused, h.m.notice)
+	}
+	h.press("l", "s")
+	if got := h.acts(protocol.Act{Name: protocol.ActMayGo}); !got.Busy {
+		t.Errorf("while typing: %+v", got)
+	}
+}
+
+// Something may be half written in a plugin's strip or float, so an agent
+// elsewhere waits for it. One asked in there is let through.
+func TestGoingWaitsForAPluginsStripAndFloat(t *testing.T) {
+	strip := dockWindow(t)
+	strip.press("ctrl+shift+j")
+	float := spaceWindow(t, "a1")
+	f := openOverlay(t, float)
+	float.m.lastTyped = lastTyped{}
+	for in, h := range map[string]*harness{"dt": strip, f.tab: float} {
+		if got := h.acts(protocol.Act{Name: protocol.ActMayGo, From: "elsewhere"}); !got.Busy {
+			t.Errorf("in %s, from elsewhere: %+v", in, got)
+		}
+		if got := h.acts(protocol.Act{Name: protocol.ActMayGo, From: in}); got.Busy || got.Said == "" {
+			t.Errorf("in %s, from there: %+v", in, got)
+		}
+	}
+}
+
 func TestNowhereToGoBackToIsSaid(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs[:1])
 	if got := h.acts(protocol.Act{Name: "previous-session"}); got.Why != "No previous session" {
