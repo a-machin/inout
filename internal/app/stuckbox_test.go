@@ -173,3 +173,17 @@ func TestTwoBoxes(t *testing.T) {
 		t.Fatal("the second isn't up")
 	}
 }
+
+// Only the keys the box shows answer it. The enter that ends a line typed as it
+// came up doesn't, however long the user stopped to think first.
+func TestTheBoxTakesOnlyItsOwnKeys(t *testing.T) {
+	h, step := boxHarness(t)
+	boxNow(h)
+	for _, k := range []string{"enter", "n", "y", "space"} {
+		step(2 * time.Second)
+		h.press(k)
+		if !boxUp(h) || h.m.Selection().Tab != "d" {
+			t.Fatalf("%s answered it", k)
+		}
+	}
+}

@@ -59,9 +59,9 @@ func (m *Model) syncStuckBox() {
 // stuckBoxKey is a key once the box takes them.
 func (m *Model) stuckBoxKey(k string) tea.Cmd {
 	switch k {
-	case "g", "enter":
+	case "g":
 		return m.answerStuckBox("g")
-	case "x", "esc", "n":
+	case "x", "esc":
 		return m.answerStuckBox("x")
 	default:
 		m.askTyped() // the start of a word
