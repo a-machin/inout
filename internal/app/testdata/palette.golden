@@ -23,7 +23,6 @@
 │         │ Try a job several ways                                                                           │         │
 │         │ Save a command to use again                                                                      │         │
 │         │ Back from what needs you                                                                    ^b G │         │
-│         │ Decisions this session waits on                                                             ^b i │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
