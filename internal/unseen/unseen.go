@@ -72,21 +72,24 @@ func Through(s, gone string, take func(string) string) string {
 	case asIs == s:
 		return out
 	}
-	// Both found some, and not always the same. A word that was changed in s as it is,
-	// and one that was changed here into something else, goes whole.
-	left, had := map[string]bool{}, map[string]bool{}
-	for _, w := range word.FindAllString(Seen(asIs), -1) {
-		left[w] = true
-	}
-	for _, w := range word.FindAllString(seen, -1) {
-		had[w] = true
-	}
+	// Both found some, and not always the same. A word that s as it is has fewer of
+	// goes whole, wherever it is, as which of them was hidden there isn't known.
+	left, had, now := counted(Seen(asIs)), counted(seen), counted(out)
 	return word.ReplaceAllStringFunc(out, func(w string) string {
-		if !left[w] && (had[w] || strings.Contains(w, gone)) {
+		if max(had[w], now[w]) > left[w] {
 			return gone
 		}
 		return w
 	})
+}
+
+// counted is how many there are of each word in s.
+func counted(s string) map[string]int {
+	n := map[string]int{}
+	for _, w := range word.FindAllString(s, -1) {
+		n[w]++
+	}
+	return n
 }
 
 var word = regexp.MustCompile(`\S+`)

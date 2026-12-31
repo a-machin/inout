@@ -313,6 +313,11 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 			}
 		}
 	}
+	// Hidden only as it's written, and its words are further on too.
+	line, _, _ := strings.Cut(Redact("x\u200bpwd: correct horse\npassword: zebra7\nhe is correct\nthe horse ran\n"), "\n")
+	if strings.Contains(line, "correct") || strings.Contains(line, "horse") {
+		t.Errorf("one whose words are further on left %+q", line)
+	}
 	if s := "a\u200bb"; Redact(s) != s {
 		t.Error("a text with no secret in it changed")
 	}
