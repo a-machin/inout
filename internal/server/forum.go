@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -854,10 +853,8 @@ func usersWhole(text string) string {
 			return -1
 		}
 		return r
-	}, strings.ReplaceAll(wordless.ReplaceAllString(text, ""), "\r\n", "\n")))
+	}, strings.ReplaceAll(unseen.Wordless.ReplaceAllString(text, ""), "\r\n", "\n")))
 }
-
-var wordless = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 
 // typedWhole is typedLine with all of it and its line breaks.
 func typedWhole(text string) string {

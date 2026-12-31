@@ -189,12 +189,12 @@ func TestAScreenIsntAPost(t *testing.T) {
 	cs := connect(t, "t1")
 	for screen, want := range map[string]string{
 		`{"from":"A","text":"ok` + "\u200b" + `"}`: `{"from":"A","text":"ok"}`,
-		"  \u23bf \u00a0done":                      "  \u23bf  done",
+		"  \u23bf \u00a0done":                      "  \u23bf \u00a0done",
 	} {
 		f.mu.Lock()
 		f.answers["read-tab"] = screen
 		f.mu.Unlock()
-		got, _ := callTool(t, cs, "read_tab", map[string]any{"tab": "t2"})
+		got, _ := callTool(t, cs, "read_tab", map[string]any{"id": "t2"})
 		if !strings.HasPrefix(got, want) || strings.Contains(got, "taken out") != strings.Contains(screen, "\u200b") {
 			t.Errorf("%+q gave %+q", screen, got)
 		}

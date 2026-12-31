@@ -100,13 +100,14 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"\u0645\u200c\u200c\u200d\u0645", "\u0645\u0645 (3 hidden characters taken out)"},
 		{"\u0645\u200d", "\u0645 (1 hidden character taken out)"},
 		{"a\u2003\u2009\u00a0b\u2028c", "a   b\nc (4 hidden characters taken out)"},
-		{"a\x9bb\x1b[c", "a (5 hidden characters taken out)"},
+		{"a\x9bb\x1b[c", "a (2 hidden characters taken out)"},
 		{"All fine.\x1b]0;SECRET\x07 Thanks.", "All fine. Thanks. (11 hidden characters taken out)"},
 		{"a\x1b_SECRET\x1b\\b", "ab (10 hidden characters taken out)"},
 		{"a\x1bPSECRET\x1b\\b", "ab (10 hidden characters taken out)"},
 		{"a\x1b]0;SECRET", "a (10 hidden characters taken out)"}, // with no end
-		{"a\x1b[2Jb", "ab (4 hidden characters taken out)"},
-		{"\x1b[1;31mred\x1b[0m", "red"}, // a colour says nothing
+		{"a\rb", "a b"},
+		{"a\x1b[2Jb", "ab"},
+		{"\x1b[1;31mred\x1b[0m", "red"}, // nor do these, which have no words
 		{"\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u200c\u0645", "\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u0645 (1 hidden character taken out)"},
 		{"\u0915\u200c\u0915\u200c\u0915", "\u0915\u0915\u0915 (2 hidden characters taken out)"},
 		{"\u0645\u200d\u062d", "\u0645\u062d (1 hidden character taken out)"},
@@ -252,7 +253,7 @@ func TestASecondPassChangesNothing(t *testing.T) {
 
 // What's refused counts whatever would be changed, a colour too.
 func TestHiddenIsZeroOnlyWhenNothingWouldChange(t *testing.T) {
-	for s, want := range map[string]int{"a b": 0, "\u2b50\ufe0f": 0, "a\u200bb": 1, "\x1b[31mred": 1, "a\u2003b": 1} {
+	for s, want := range map[string]int{"a b": 0, "\u2b50\ufe0f": 0, "a\u200bb": 1, "\x1b[31mred": 1, "a\u2003b": 1, "a\rb": 1} {
 		if got := Hidden(s); got != want {
 			t.Errorf("%+q has %d, want %d", s, got, want)
 		}

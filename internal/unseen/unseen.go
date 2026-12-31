@@ -64,19 +64,20 @@ func Count(s string) (string, int) {
 	return replace(s, func(rune) string { n++; return "" }, func() { n++ }), n
 }
 
-// colour is a code that only colours what's after it.
-var colour = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+// Wordless is the terminal codes with only numbers in them: they colour what's after
+// them, move the cursor or clear the screen.
+var Wordless = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 
 // Codes is s without its terminal codes, and how many characters were in them, as a
-// terminal shows none of the words in one. Colours don't count: programs' output is
-// full of them, and they have no words.
+// terminal shows none of the words in one. Wordless ones don't count: programs'
+// output is full of them.
 func Codes(s string) (string, int) {
 	if !strings.Contains(s, "\x1b") && utf8.ValidString(s) {
 		return s, 0
 	}
 	out := ansi.Strip(s)
 	n := utf8.RuneCountInString(s) - utf8.RuneCountInString(out)
-	for _, c := range colour.FindAllString(s, -1) {
+	for _, c := range Wordless.FindAllString(s, -1) {
 		n -= len(c)
 	}
 	return out, max(n, 0)
@@ -194,7 +195,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 			b.WriteRune(r)
 		case unicode.IsSpace(r):
 			as := space(r, spaced)
-			if as != r {
+			if as != r && r != '\r' { // which was a line's end once
 				odd()
 			}
 			b.WriteRune(as)

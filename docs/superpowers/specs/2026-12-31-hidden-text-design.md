@@ -22,7 +22,7 @@ What's stored is never changed either. Text is cleaned on its way out.
 | A role, or a standing project's prompt, that an agent writes | Refused |
 | A path field in an answer from InOut's own tools | Left as it is, with a warning beside the answer |
 | The names or allowed values a plugin's tool takes | The tool is listed as turned off |
-| Words inside a terminal code | Taken out and counted. A plain colour code goes without a note |
+| Words inside a terminal code | Taken out and counted. A code with only numbers in it, for a colour or the cursor, goes without a note |
 
 JSON is cleaned one string at a time, as what the string says and not how it's written, so it stays valid.
 
