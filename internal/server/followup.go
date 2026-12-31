@@ -25,13 +25,15 @@ const (
 	// saidLong the most characters of each, and waitsMost the most it's told
 	// what they wait for.
 	saidMost  = 5
-	saidLong  = 30
+	saidLong  = 24
 	waitsMost = 3
 )
 
 // followed is the tabs of the sessions among records that p, a post to all in
-// project, is for by name: whoever wrote the post it answers, and those that
-// answered that one too. There are none when p says it can wait, or on low.
+// project, is for by name: whoever wrote the post it answers and, when p's
+// author wrote that too or is the user, those that answered it. Anyone else's
+// answer doesn't count for those, or sessions answering one post would go on
+// waking each other. There are none when p says it can wait, or on low.
 func (s *Server) followed(project string, records []store.TabRecord, p work.Post) []string {
 	if p.ReplyTo == "" || p.Corrects != "" || !slices.Contains(p.Affects, "all") || slices.Contains(p.Later, "all") || !s.spend.MayWake(spend.ForumWake, false) {
 		return nil
@@ -44,12 +46,24 @@ func (s *Server) followed(project string, records []store.TabRecord, p work.Post
 	if err != nil {
 		return nil
 	}
+	i := slices.IndexFunc(posts, func(q work.Post) bool { return q.ID == p.ReplyTo })
+	if i < 0 {
+		return nil
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	wrote := func(tab, key string, q work.Post) bool {
+		return q.From.Home == "" && (pf.wrote(tab, nil, q) || key != "" && q.From.Key == key)
+	}
+	ends := wrote(p.From.Tab, p.From.Key, posts[i])
+	if p.From.Tab == "" && p.From.Key == "A" {
+		ends = true
+	}
 	var out []string
 	for _, r := range records {
-		wrote := func(q work.Post) bool {
-			return (q.ID == p.ReplyTo || q.ReplyTo == p.ReplyTo) && q.From.Home == "" && (q.From.Tab == r.ID || r.Key != "" && q.From.Key == r.Key)
-		}
-		if takesPosts(r) && r.ID != p.From.Tab && slices.ContainsFunc(posts, wrote) {
+		if takesPosts(r) && r.ID != p.From.Tab && slices.ContainsFunc(posts, func(q work.Post) bool {
+			return (q.ID == p.ReplyTo || ends && q.ReplyTo == p.ReplyTo) && wrote(r.ID, r.Key, q)
+		}) {
 			out = append(out, r.ID)
 		}
 	}
@@ -71,36 +85,42 @@ func (s *Server) whoIsWoken(project string, p work.Post, follows []string, byUse
 	records := projectRecords(s.tabs.List(), project)
 	var w wokenText
 	for _, r := range records {
-		if !takesPosts(r) || r.ID == p.From.Tab || !turnOver(r) {
+		if !takesPosts(r) || r.ID == p.From.Tab {
 			continue
 		}
 		pf.mu.Lock()
 		named := pf.names(r, p, newestOnWorkstream(records, r.Key))
 		woken, held, given := pf.has(r.ID, p.ID, true), pf.heldFor(r.ID, p.ID), pf.has(r.ID, p.ID, false)
 		pf.mu.Unlock()
-		name := claude.Shorten(sessionName(r), saidLong)
-		switch {
-		case held || given:
-		case woken || named && r.Asleep:
-			if slices.Contains(follows, r.ID) {
+		if held || given || !named && !slices.Contains(p.Affects, "all") {
+			continue
+		}
+		name := nameToGive(records, r)
+		if named {
+			why := ""
+			if !woken {
+				why = s.wakeWaitsFor(r, p)
+			}
+			if why != "" {
+				w.yet, w.why = append(w.yet, name), append(w.why, why)
+			} else if slices.Contains(follows, r.ID) && (woken || turnOver(r)) {
 				w.wakes = append(w.wakes, name)
 			}
-		case named:
-			if why := s.wakeWaitsFor(r, p); why != "" {
-				w.yet, w.why = append(w.yet, name), append(w.why, why)
-			}
-		case !slices.Contains(p.Affects, "all"):
+			continue
+		}
+		switch {
+		case !turnOver(r):
 		case r.Kind == agentKind:
 			w.others = append(w.others, name)
 		default:
 			w.idle = append(w.idle, name)
 		}
 	}
-	return s.spend.Text(spend.WhoIsWoken, w.full(p.ReplyTo, byUser), w.short())
+	return s.spend.Text(spend.WhoIsWoken, w.full(p.ReplyTo, byUser), w.short(byUser))
 }
 
 // wokenText is what goes in the words a post's author is told. The names are
-// cut and only some given, which keeps full under 300 tokens and short under 130.
+// cut and only some given, which keeps full under 400 tokens and short under 200.
 type wokenText struct {
 	wakes  []string // that it wakes, for what it answers
 	idle   []string // that a post to all doesn't
@@ -112,7 +132,7 @@ type wokenText struct {
 func (w wokenText) full(answers string, byUser bool) string {
 	var says []string
 	if n := len(w.wakes); n > 0 {
-		says = append(says, "which wakes "+someOf(w.wakes)+", as "+oneOr(n, "it", "they")+" wrote or answered "+answers)
+		says = append(says, "it wakes "+someOf(w.wakes)+", as "+oneOr(n, "it", "they")+" wrote or answered "+answers)
 	}
 	if n := len(w.idle); n > 0 {
 		says = append(says, someOf(w.idle)+oneOr(n, " has finished, and a post to all doesn't wake it: it gets it with its next prompt",
@@ -123,7 +143,7 @@ func (w wokenText) full(answers string, byUser bool) string {
 	}
 	if len(w.idle)+len(w.others) > 0 {
 		if byUser {
-			says = append(says, "For one that should carry on now, post to it by name")
+			says = append(says, "To have one carry on now, send it a prompt")
 		} else {
 			says = append(says, "For one that should carry on now, post again with it in affects")
 		}
@@ -137,18 +157,33 @@ func (w wokenText) full(answers string, byUser bool) string {
 	return strings.Join(says, ". ")
 }
 
-func (w wokenText) short() string {
+func (w wokenText) short(byUser bool) string {
 	var says []string
 	if len(w.wakes) > 0 {
-		says = append(says, "which wakes "+someOf(w.wakes))
+		says = append(says, "it wakes "+someOf(w.wakes))
 	}
 	if left := slices.Concat(w.idle, w.others); len(left) > 0 {
-		says = append(says, "not woken: "+someOf(left)+". Name one in affects to wake it")
+		says = append(says, "not woken: "+someOf(left))
+		if !byUser {
+			says = append(says, "Name one in affects to wake it")
+		}
 	}
 	if len(w.yet) > 0 {
 		says = append(says, "can't be woken yet: "+someOf(w.yet))
 	}
 	return strings.Join(says, ". ")
+}
+
+// nameToGive is what a post's author is told to call r: its name when a post to
+// that reaches it alone, or its tab's id, with the start of its name.
+func nameToGive(records []store.TabRecord, r store.TabRecord) string {
+	name := sessionName(r)
+	if len([]rune(name)) <= saidLong {
+		if to := reached(records, []string{name}); len(to) == 1 && to[0] == r.ID {
+			return name
+		}
+	}
+	return r.ID + " (" + claude.Shorten(name, saidLong) + ")"
 }
 
 // turnOver is whether r's agent has said it has finished its turn.
@@ -160,15 +195,31 @@ func turnOver(r store.TabRecord) bool {
 }
 
 // wakeWaitsFor is what r, which p names and hasn't woken, waits for before it's
-// woken, "" when that's a moment.
+// given p, "" when it's working or that's a moment.
 func (s *Server) wakeWaitsFor(r store.TabRecord, p work.Post) string {
+	if c := doing(r); c != nil && !turnOver(r) {
+		switch c.State {
+		case claude.NeedsYou:
+			return "it's waiting on the user, and gets it once they answer"
+		case claude.Error, claude.Paused:
+			return "it stopped part way through, and gets it with its next prompt"
+		}
+		return ""
+	}
 	switch {
 	case s.stopHolds(r, p):
 		return "it was asked to stop, and gets it once it may carry on"
-	case s.heldByWindow(r.ID):
-		return "the user has it open, and it is once they leave it"
 	case s.wakeFactsOf(r.ID).Draft:
 		return "the user has something typed in it, and it gets this once that's sent"
+	case s.heldByWindow(r.ID):
+		return "the user has it open, and it is once they leave it"
+	}
+	if r.Asleep {
+		if _, gone := goneTree(r); gone {
+			return "its worktree has gone, so only the user can open it again"
+		}
+	} else if t := s.tabs.Get(r.ID); t != nil && boxHeld(t) {
+		return "its prompt box isn't open and empty, and it is once that's so"
 	}
 	return ""
 }
