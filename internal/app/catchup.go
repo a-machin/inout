@@ -252,6 +252,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	if w, ok := openWait(t); ok && waitsNow(t) {
 		return "Waiting for " + cleanWhole(w.What)
 	}
+	if n := mostlyDone(t); n > 0 {
+		return plural(n, "loose end") + ": " + looseList(t.LooseEnds)[0]
+	}
 	if a := accountOf(t); a.Now != "" || a.Summary != "" {
 		return strings.TrimPrefix(m.accountWords(t), "Now: ")
 	}
@@ -300,6 +303,10 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	}
 	p.top = max(min(p.top, len(rows)-room), 0)
 	for _, r := range rows[p.top:min(p.top+room, len(rows))] {
+		style := mark[r.mark]
+		if r.mark == "✓" && mostlyDone(r.tab) > 0 {
+			style = lipgloss.NewStyle().Foreground(m.theme.Running)
+		}
 		if r.id == "" {
 			body = append(body, muted.Bold(true).Render(" "+r.heading))
 			continue
@@ -314,7 +321,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 			age = ageText(m.now().Sub(time.Unix(r.since, 0)))
 		}
 		if two {
-			body = append(body, m.catchupTwo(r, name, age, inner, r.id == sel, mark[r.mark]))
+			body = append(body, m.catchupTwo(r, name, age, inner, r.id == sel, style))
 			continue
 		}
 		lineW := max(inner-nameW-ansi.StringWidth(age)-8, 1)
@@ -329,7 +336,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 			base = base.Background(m.theme.Selected)
 			nameStyle, lineStyle = text.Background(m.theme.Selected).Bold(true), text.Background(m.theme.Selected)
 		}
-		body = append(body, base.Render("  ")+mark[r.mark].Background(base.GetBackground()).Render(r.mark)+base.Render(" ")+
+		body = append(body, base.Render("  ")+style.Background(base.GetBackground()).Render(r.mark)+base.Render(" ")+
 			nameStyle.Render(fit(name, nameW))+base.Render("  ")+lineStyle.Render(line+gap)+base.Render("  ")+muted.Background(base.GetBackground()).Render(age)+base.Render(" "))
 	}
 	return m.frameBox("Global › Catch me up", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)

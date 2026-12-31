@@ -813,6 +813,8 @@ func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.S
 			return "◌", lipgloss.NewStyle().Foreground(th.Working)
 		}
 		return "◌" + workingFor(now.Sub(time.Unix(t.Since, 0))), lipgloss.NewStyle().Foreground(th.Working)
+	case mostlyDone(t) > 0:
+		return doneMark(mostlyDone(t)), lipgloss.NewStyle().Foreground(th.Running)
 	case t.State == "done":
 		return "✓", lipgloss.NewStyle().Foreground(th.Done)
 	case t.State == "paused":

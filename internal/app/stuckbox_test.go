@@ -187,3 +187,18 @@ func TestTheBoxTakesOnlyItsOwnKeys(t *testing.T) {
 		}
 	}
 }
+
+// Seen once is enough: taken to the session some other way, the user gets a card
+// when they come away, not the box again.
+func TestABoxSeenAtTheSessionIsntShownAgain(t *testing.T) {
+	h, step := boxHarness(t)
+	boxNow(h)
+	h.m.goTo("a")
+	h.update(nil)
+	h.m.goTo("d")
+	step(time.Minute)
+	h.update(nil)
+	if boxUp(h) || !strings.Contains(cardText(h), "Kiln timer") {
+		t.Errorf("the box is back, or there's no card:\n%s", h.plain())
+	}
+}

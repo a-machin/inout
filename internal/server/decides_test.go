@@ -2,7 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -249,8 +252,14 @@ func TestWhoseANewSessionIs(t *testing.T) {
 	typedIn, err := ts.New("command", ts.Get(one).Record.Cwd, "", []string{"sleep", "60"})
 	must(t, err)
 	ts.update(typedIn.Record.ID, func(r *store.TabRecord) bool { r.Sent = true; return true })
+	usersNext, err := ts.Open(users.Record.ID, Opening{Kind: "command", Argv: []string{"sleep", "60"}})
+	must(t, err)
+	itsNext, err := ts.Open(its.Record.ID, Opening{Kind: "command", Argv: []string{"sleep", "60"}})
+	must(t, err)
 	for _, c := range []struct{ what, from, by string }{
 		{"the user's shell", users.Record.ID, ""},
+		{"a shell the user opened from that one", usersNext.Record.ID, ""},
+		{"a shell opened from the session's shell", itsNext.Record.ID, one},
 		{"the session", one, one},
 		{"a shell the session opened", its.Record.ID, one},
 		{"a shell somebody else typed in", typedIn.Record.ID, typedIn.Record.ID},
@@ -336,5 +345,74 @@ func TestAYesToAStepThatHasChanged(t *testing.T) {
 	})
 	if err != errChangedMeanwhile || len(heard(msgs, "decides/set")) != 0 {
 		t.Errorf("it gave %v, and the plugin heard %v", err, heard(msgs, "decides/set"))
+	}
+}
+
+// An agent in the user's own shell that InOut has had no word from is known by
+// its process, whichever way it starts one.
+func TestASessionStartedByAnAgentThatHasSaidNothing(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	tab, err := ts.Open("", Opening{Kind: "shell", Cwd: ts.Get(one).Record.Cwd})
+	must(t, err)
+	dir := t.TempDir()
+	codex, at := filepath.Join(dir, "codex"), filepath.Join(dir, "pid")
+	must(t, os.WriteFile(codex, []byte("#!/bin/sh\nsleep 60 &\necho $! > "+at+"\nwait\n"), 0o700))
+	id := tab.Record.ID
+	srv.typeInto(id, codex, true)
+	ts.sent(id, false) // as if the user had typed it
+	pid := 0
+	eventually(t, busy, "it's running", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0
+	})
+	writeRole(t, "digger", "", "Dig.")
+	before := map[string]bool{}
+	for _, r := range ts.allRecords() {
+		before[r.ID] = true
+	}
+	for op, args := range map[string]string{
+		"new-tab":       `{"kind":"command","argv":["sleep","60"]}`,
+		"start-session": `{"role":"digger","prompt":"Dig"}`,
+	} {
+		if m := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: id, PID: pid, Args: json.RawMessage(args)}); m.Error != "" {
+			t.Fatalf("%s: %s", op, m.Error)
+		}
+		for _, r := range ts.allRecords() {
+			if before[r.ID] {
+				continue
+			}
+			before[r.ID] = true
+			if r.Placed == nil || r.Placed.By != id {
+				t.Errorf("%s: placed is %+v", op, r.Placed)
+			}
+		}
+	}
+}
+
+// Undoing a change that has been overtaken is refused before the user is asked.
+func TestAnOvertakenWayIsntAskedAbout(t *testing.T) {
+	srv, _, project, one, _ := decidesServer(t)
+	c, err := srv.setForProjectAs(project, whenStuckName, "box", false, by{"Sam", ""})
+	must(t, err)
+	_, err = srv.setForProjectAs(project, whenStuckName, "notification", false, by{"Sam", ""})
+	must(t, err)
+	asked := 0
+	_, err = srv.settingsCall(one, json.RawMessage(`{"undo":"`+c.ID+`"}`), func(questionArgs) (string, error) { asked++; return askYes, nil })
+	if err == nil || asked != 0 {
+		t.Errorf("it asked %d times, %v", asked, err)
+	}
+}
+
+// A session can still work in the tabs it opened: whose doing that was is kept
+// beside who opened them.
+func TestASessionStillHasTheTabsItOpened(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	id, fail := opCall(t, srv, "new-tab", one, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}})
+	if r := ts.Get(id); fail != "" || r == nil || r.Record.OpenedFor != one || !openedBy(ts.Get(one).Record, r.Record) {
+		t.Fatalf("%q, %q", id, fail)
+	}
+	if _, fail := opCall(t, srv, "send-tab", one, map[string]any{"id": id, "text": "x"}); fail != "" {
+		t.Error(fail)
 	}
 }

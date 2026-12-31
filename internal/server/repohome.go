@@ -122,14 +122,14 @@ func repoMemoryFile(project string) string {
 
 // registerRepoCalls adds the ops about a repo's home.
 func (s *Server) registerRepoCalls() {
-	s.calls["repo-home-create"] = s.repoHomeCreate
+	s.callsBy["repo-home-create"] = s.repoHomeCreate
 	s.calls["repo-memory"] = s.repoMemory
 }
 
 // repoHomeCreate is repo-home-create: the harness makes a project a repo's
 // home, one named or a new one, and opens its main agent when it has none, as
 // its entry in A's settings says when it's a standing project.
-func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error) {
+func (s *Server) repoHomeCreate(caller string, pid int, raw json.RawMessage) (any, error) {
 	var a struct {
 		Repo    string `json:"repo"`
 		Project string `json:"project"`
@@ -154,7 +154,7 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return s.openHome(p, repo)
+	return s.openHomeFor(p, repo, s.whoseDoing(caller, pid))
 }
 
 // repoHomeFor makes a home for the repo project is in, a new project called
@@ -182,8 +182,13 @@ func (s *Server) repoHomeFor(project string) (repoHomeCreated, error) {
 // openHome opens the main agent of p, the home of repo, when it has none: the
 // last one again, in its conversation, when there is one (see startMain).
 func (s *Server) openHome(p work.Project, repo string) (repoHomeCreated, error) {
+	return s.openHomeFor(p, repo, "")
+}
+
+// openHomeFor is openHome as the doing of the agent in tab by, "" for the user.
+func (s *Server) openHomeFor(p work.Project, repo, by string) (repoHomeCreated, error) {
 	s.resendTabs() // its repo may be a different one now
-	tab, err := s.startMain(p.ID, "")
+	tab, err := s.startMainFor(p.ID, "", by)
 	if err != nil {
 		return repoHomeCreated{}, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
 	}

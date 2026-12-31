@@ -51,7 +51,7 @@ With no plugin, one that's off, or one that never sends `decides/steps`, the fir
 
 Nothing without a yes. With the settings call an agent can ask to change `whenStuck` or `decides`, for a project, and the user gets InOut's question box, which says what the new stop means. The plugin's own ask, in the decisions pane, stays.
 
-Moving, starting or reopening a session never raises what it may decide. A shell an agent opened or typed in counts as the agent's, so going through one changes nothing. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
+Moving, starting or reopening a session never raises what it may decide. A shell an agent opened or typed in counts as the agent's, so going through one changes nothing. So does an agent InOut has had no word from, by its process, and a project's main agent that an agent starts. A yes from the user to a call doesn't make it theirs. One gap is left: a command an agent typed into the user's own shell and left running in the background counts as the user's once they've typed there themselves. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
 
 ## Our calls
 

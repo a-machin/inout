@@ -83,6 +83,9 @@ type (
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"at most 160 characters each; an empty list clears them"`
 	}
+	looseEndsArgs struct {
+		Ends []string `json:"ends" jsonschema:"160 characters each; empty for none"`
+	}
 	offerArgs struct {
 		Path string `json:"path"`
 		Line int    `json:"line,omitempty" jsonschema:"the line to open at"`
@@ -162,13 +165,16 @@ type (
 	forumPostArgs struct {
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text"`
-		Affects []string `json:"affects,omitempty" jsonschema:"who it's for: 1B for a workstream, 1B1 for one session, main for the main agent, a session's tab id or title, or all. Leave out with project"`
-		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do about it now, so they aren't woken"`
+		Affects []string `json:"affects,omitempty" jsonschema:"1B (a workstream), 1B1 (one session), main, a session's tab id or title, or all. Not with project"`
+		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do now, so they aren't woken"`
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the post it answers"`
 		Project string   `json:"project,omitempty" jsonschema:"another project, by id or name"`
 
-		Summary   string `json:"summary,omitempty" jsonschema:"always give this: one plain sentence for the user on what happened and what it changes for them, with no ids, branches or jargon"`
-		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"only when the user has to do or decide something"`
+		Summary   string `json:"summary,omitempty" jsonschema:"always give this: what happened and what it changes for the user, in one plain sentence, no ids or jargon"`
+		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"the user has to act or decide"`
+
+		Corrects string `json:"corrects,omitempty" jsonschema:"your post this puts right"`
+		Wrong    string `json:"wrong,omitempty" jsonschema:"its wrong words, if not all"`
 	}
 	forumReadArgs struct {
 		ID        string `json:"id,omitempty" jsonschema:"one post, whole, with its conversation"`
@@ -335,6 +341,13 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 			}
 			return "session-notes", a
 		})
+	add(m, s, "loose_ends", "Records up to 8 things left undone in finished work (debug code, a missing test), not what you agreed to leave out. Each call replaces the list. Not for a subagent.",
+		func(a looseEndsArgs) (string, any) {
+			if a.Ends == nil {
+				a.Ends = []string{} // an empty list, not null
+			}
+			return "loose-ends", a
+		})
 	s.addSideTools(m)
 	add(m, s, "new_tab", "Opens a tab (a shell, Claude, another agent or a command) without moving the user, and gives its id. For one under yours in the list, run inout tab new --under.",
 		func(a newTabArgs) (string, any) {
@@ -380,7 +393,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 			}
 			return "start-session", a
 		})
-	add(m, s, "forum_post", "Posts to this project's forum as it happens, and gives the post's id. With project, posts to another project's main agent, in its forum.",
+	add(m, s, "forum_post", "Posts to this project's forum as it happens, and gives the post's id. With project, to that project's main agent.",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "Forum posts, oldest first. A long answer sums up older posts in a line (id gives one whole) and leaves out the oldest (before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })

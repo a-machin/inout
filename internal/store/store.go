@@ -74,27 +74,31 @@ type TabRecord struct {
 	WhenStuck string `json:"whenStuck,omitempty"`
 	// Placed is the agent's session that put the tab where it is, nil when the
 	// user did. Reopened is the closed tab it was brought back from.
-	Placed     *Placed         `json:"placed,omitempty"`
-	Reopened   string          `json:"reopened,omitempty"`
-	Modes      Modes           `json:"modes"`
-	FloatOf    string          `json:"floatOf,omitempty"`
-	PanelOf    string          `json:"panelOf,omitempty"`
-	Claude     *claude.Session `json:"claude,omitempty"`
-	Resume     string          `json:"resume,omitempty"`
-	Emoji      string          `json:"emoji,omitempty"`
-	Group      string          `json:"group,omitempty"`
-	ProjectID  string          `json:"projectId,omitempty"`
-	Role       string          `json:"role,omitempty"`
-	Key        string          `json:"key,omitempty"`
-	Title      string          `json:"title,omitempty"`
-	Parent     string          `json:"parent,omitempty"`
-	OpenedBy   *Opener         `json:"openedBy,omitempty"`
-	Found      []Found         `json:"found,omitempty"`
-	NoteID     string          `json:"noteId,omitempty"`
-	Env        []string        `json:"env,omitempty"`
-	Pins       []Pin           `json:"pins,omitempty"`
-	Pin        string          `json:"pin,omitempty"`
-	AgentNotes *AgentNotes     `json:"agentNotes,omitempty"`
+	Placed    *Placed         `json:"placed,omitempty"`
+	Reopened  string          `json:"reopened,omitempty"`
+	Modes     Modes           `json:"modes"`
+	FloatOf   string          `json:"floatOf,omitempty"`
+	PanelOf   string          `json:"panelOf,omitempty"`
+	Claude    *claude.Session `json:"claude,omitempty"`
+	Resume    string          `json:"resume,omitempty"`
+	Emoji     string          `json:"emoji,omitempty"`
+	Group     string          `json:"group,omitempty"`
+	ProjectID string          `json:"projectId,omitempty"`
+	Role      string          `json:"role,omitempty"`
+	Key       string          `json:"key,omitempty"`
+	Title     string          `json:"title,omitempty"`
+	Parent    string          `json:"parent,omitempty"`
+	OpenedBy  *Opener         `json:"openedBy,omitempty"`
+	// OpenedFor is the tab of the agent whose doing the opening was, itself or
+	// from a shell of its own, "" for the user's.
+	OpenedFor  string      `json:"openedFor,omitempty"`
+	Found      []Found     `json:"found,omitempty"`
+	NoteID     string      `json:"noteId,omitempty"`
+	Env        []string    `json:"env,omitempty"`
+	Pins       []Pin       `json:"pins,omitempty"`
+	Pin        string      `json:"pin,omitempty"`
+	AgentNotes *AgentNotes `json:"agentNotes,omitempty"`
+	LooseEnds  *LooseEnds  `json:"looseEnds,omitempty"`
 	// ClosingAnswers isn't about Closing, the tab closing.
 	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
@@ -242,6 +246,17 @@ type AgentNotes struct {
 	Notes   []string `json:"notes,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Cleared []string `json:"cleared,omitempty"`
+}
+
+// LooseEnds are what a Claude says it left undone: the session they're from,
+// when it said so (unix seconds), and those the user said are fine as they are,
+// which are not shown again, with when that was. It is replaced, never changed.
+type LooseEnds struct {
+	Session string   `json:"session,omitempty"`
+	Ends    []string `json:"ends,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Fine    []string `json:"fine,omitempty"`
+	FineAt  int64    `json:"fineAt,omitempty"`
 }
 
 // ClosingAnswers is a session's answers to its closing questions, the conversation

@@ -16,9 +16,9 @@
 │ d Q     leave, stop all   L k  update, runaway    +       Claude beside    │                     │
 │ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
 │                           R Y  record, timeline   ; { }   back, swap panes │                     │
-│ PROJECT                   i    its decisions      Z       arrange panes    │                     │
-│ S       project harness   W    improve prompt                              │                     │
-│ e       notes             P    pins                                        │                     │
+│ PROJECT                   i P  decisions, pins    Z       arrange panes    │                     │
+│ S       project harness   &    its loose ends                              │                     │
+│ e       notes             W    improve prompt                              │                     │
 │ f       forum             l    links                                       │                     │
 │ B V     board, changes    E    add a note                                  │                     │
 │ .       its settings      a    quick question                              │                     │

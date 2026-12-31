@@ -494,9 +494,9 @@ type Opening struct {
 	// Choice, when set, is the agent and model to start, whatever Kind says:
 	// chooseAgent's (Open only). A Claude tab without it runs claudeChoice's.
 	Choice *agent.Choice
-	// AgentRuns is that an agent InOut has no word from asked for it, by its
-	// process.
-	AgentRuns bool
+	// PlacedBy is the tab of the agent whose doing it is, where the tab it's
+	// opened from doesn't say (see whoseDoing).
+	PlacedBy string
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -538,6 +538,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	rec.Group, rec.Server = o.Group, o.Server
 	if place == nil {
 		rec.ProjectID = o.Project
+		if o.PlacedBy != "" {
+			rec.Placed = placedBy(o.PlacedBy)
+		}
 		return ts.addFirst(rec, first, "", false)
 	}
 	rec.ProjectID = place.Record.ProjectID
@@ -553,14 +556,16 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	}
 	// A Claude tab counts before its first hook too, and without any set up.
 	rec.ByAgent = holdsAgent(from.Record)
-	if by := agentBehind(from); by != "" || o.AgentRuns {
-		if by == "" || by == from.Record.ID {
-			by = place.Record.ID
-		}
+	by := cmp.Or(o.PlacedBy, agentBehind(from))
+	if by == from.Record.ID {
+		by = place.Record.ID
+	}
+	if by != "" {
 		rec.Placed = placedBy(by)
 	}
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
+		rec.OpenedFor = by
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
 }
@@ -573,14 +578,17 @@ func holdsAgent(r store.TabRecord) bool {
 // agentBehind is the tab of the agent whose doing a call from tab is, "" for the
 // user's own. A shell an agent opened, or last typed a line in, is the agent's: it
 // could otherwise do there as the user what it can't as itself. usersShell, which
-// says who may answer for the user, draws the same line.
+// says who may answer for the user, is stricter: a shell opened from another of
+// the user's is still theirs here.
 func agentBehind(tab *Tab) string {
 	r := tab.Record
 	switch {
 	case holdsAgent(r):
 		return r.ID
-	case r.OpenedBy != nil:
-		return cmp.Or(r.OpenedBy.Tab, r.ID)
+	case r.OpenedFor != "":
+		return r.OpenedFor
+	case r.OpenedBy != nil && (r.ByAgent || r.OpenedBy.Session != "" || r.OpenedBy.Run != ""): // from before OpenedFor was kept
+		return r.OpenedBy.Tab
 	case r.ByAgent || r.Sent || r.Server != "" || r.PluginsOwn() || otherAgent(tab):
 		return r.ID
 	}

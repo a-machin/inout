@@ -306,7 +306,8 @@ func (f *decidesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "tab", "shift+tab":
 		f.swap()
 	case "u":
-		if f.back(m) != "" {
+		// Or its first change is still on its way, so it has none of its own yet.
+		if on := f.moving[f.row]; f.back(m) != "" || on.to >= 0 && !on.at.IsZero() && m.now().Sub(on.at) < answersIn {
 			f.move(m, f.row, -1)
 		}
 	default:

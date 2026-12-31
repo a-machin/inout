@@ -471,3 +471,17 @@ func TestAPostThatNamesItsDecisionIsCountedOnce(t *testing.T) {
 		t.Fatalf("questions %q", got)
 	}
 }
+
+// A post its author took back whole is left out, what it asked too. One with
+// only some words put right stays.
+func TestAPostTakenBackIsLeftOut(t *testing.T) {
+	for wrong, want := range map[string]string{"": "", "needs a name": "post"} {
+		fix := reply("p2", "p1", "s", "s", "status", "It has a name already.")
+		fix.Corrects, fix.Wrong = "p1", wrong
+		p := project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{session("s", "p")},
+			Posts: map[string][]work.Post{"p": {needsHim("p1", "s", "The page needs a name", day(10)), fix}}}), "p")
+		if got := kinds(p.Questions); got != want {
+			t.Errorf("with %q wrong the questions are %q, want %q", wrong, got, want)
+		}
+	}
+}

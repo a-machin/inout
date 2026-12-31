@@ -42,12 +42,13 @@ const (
 
 // Page is what is open.
 type Page struct {
-	ID    string   // which one: the same ID again keeps the place in the text
-	Tag   string   // drawn before the title, such as a card's id
-	Title string   // any text: it is made safe to draw
-	Facts []string // the lines under the title, already styled and safe
-	Text  string   // markdown, any text
-	Empty string   // said when there is no Text
+	ID     string   // which one: the same ID again keeps the place in the text
+	Tag    string   // drawn before the title, such as a card's id
+	Title  string   // any text: it is made safe to draw
+	Struck bool     // the title is struck out: it was taken back
+	Facts  []string // the lines under the title, already styled and safe
+	Text   string   // markdown, any text
+	Empty  string   // said when there is no Text
 }
 
 // View shows a Page.
@@ -100,7 +101,7 @@ func (v *View) SetColours(colours map[string]string) {
 func (v *View) Open(p Page) {
 	if p.ID != v.page.ID {
 		v.top, v.lit = 0, false
-	} else if v.doc != nil && p.Tag == v.page.Tag && p.Title == v.page.Title && p.Text == v.page.Text && p.Empty == v.page.Empty {
+	} else if v.doc != nil && p.Tag == v.page.Tag && p.Title == v.page.Title && p.Struck == v.page.Struck && p.Text == v.page.Text && p.Empty == v.page.Empty {
 		if !slices.Equal(p.Facts, v.page.Facts) {
 			v.page.Facts = slices.Clone(p.Facts)
 			v.laid = false
@@ -318,10 +319,11 @@ func (v *View) lay() {
 	indent := ansi.StringWidth(tag)
 	closing := ansi.StringWidth(closeLabel)
 	title := strings.Split(ansi.Wrap(oneLine(v.page.Title), max(min(inner-indent-closing-2, widest), 1), ""), "\n")
+	heading := v.styles.Heading.Strikethrough(v.page.Struck)
 	var head []string
 	for i, l := range title {
 		if i > 0 {
-			head = append(head, pad+strings.Repeat(" ", indent)+v.styles.Heading.Render(l))
+			head = append(head, pad+strings.Repeat(" ", indent)+heading.Render(l))
 			continue
 		}
 		way := v.muted
@@ -329,7 +331,7 @@ func (v *View) lay() {
 			way = v.hot
 		}
 		gap := max(inner-indent-ansi.StringWidth(l)-closing, 1)
-		head = append(head, pad+v.muted.Render(tag)+v.styles.Heading.Render(l)+strings.Repeat(" ", gap)+way.Render(closeLabel))
+		head = append(head, pad+v.muted.Render(tag)+heading.Render(l)+strings.Repeat(" ", gap)+way.Render(closeLabel))
 	}
 	v.factsAt = len(head)
 	for _, f := range v.page.Facts {

@@ -21,6 +21,11 @@ import (
 // session is stuck on it no longer, is being looked at or has another way of
 // saying so. It runs after every update.
 func (m *Model) syncStuckBox() {
+	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
+		if t.Stuck != nil && m.at(t) {
+			m.boxedNow(t.ID, t.Stuck.ID) // the user has seen it, so it's a card from then on
+		}
+	}
 	if m.mode == modeConfirm && m.confirm.stuck != "" {
 		if !slices.ContainsFunc(m.stuckCards(), func(t *protocol.TabInfo) bool {
 			return t.ID == m.confirm.stuckTab && t.Stuck.ID == m.confirm.stuck && m.tellsWith(t) == settings.StuckBox
@@ -76,12 +81,17 @@ func (m *Model) answerStuckBox(k string) tea.Cmd {
 	if k != "g" {
 		m.send(protocol.Message{Type: protocol.TypeStuckDismiss, Tab: c.stuckTab, Name: c.stuck})
 	}
-	if m.boxed == nil {
-		m.boxed = map[string]string{}
-	}
-	m.boxed[c.stuckTab] = c.stuck // so it isn't up again before the server has answered
+	m.boxedNow(c.stuckTab, c.stuck) // so it isn't up again before the server has answered
 	if k != "g" {
 		return nil
 	}
 	return m.awayFromHere(func() tea.Cmd { return m.goToWaitingTab(c.stuckTab) })
+}
+
+// boxedNow notes that tab's question id has had its box.
+func (m *Model) boxedNow(tab, id string) {
+	if m.boxed == nil {
+		m.boxed = map[string]string{}
+	}
+	m.boxed[tab] = id
 }

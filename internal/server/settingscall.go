@@ -1164,6 +1164,8 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 				return nil, why
 			}
 			_, err = s.askForProject(p, moves, ask)
+		} else if err == nil {
+			_, err = s.undoMoves(p, c) // before the user is asked for nothing
 		}
 		if err != nil {
 			return nil, err

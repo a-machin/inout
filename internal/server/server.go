@@ -877,6 +877,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerBoardCalls()
 	s.registerPinCalls()
 	s.registerSessionNotesCalls()
+	s.registerLooseEndsCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
 	s.registerRepoCalls()
@@ -952,7 +953,7 @@ func (s *Server) registerTabCalls() {
 			return nil, err
 		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, AgentRuns: s.runsUnderAnAgent(caller, pid)})
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, PlacedBy: s.whoseDoing(caller, pid)})
 		if err != nil {
 			return nil, err
 		}
@@ -1588,6 +1589,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		info.Closing = s.closingOf(r)
+		info.LooseEnds = looseEndsOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it

@@ -151,7 +151,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		OpenedBy: r.OpenedBy, WhenStuck: r.WhenStuck, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, ClosingAnswers: r.ClosingAnswers,
+		OpenedBy: r.OpenedBy, OpenedFor: r.OpenedFor, WhenStuck: r.WhenStuck, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, LooseEnds: r.LooseEnds, ClosingAnswers: r.ClosingAnswers,
 		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
 		Worktree: r.Worktree, StartNote: r.StartNote,
 	}
@@ -914,6 +914,15 @@ func (s *Server) agentTab(r store.TabRecord, pid int) string {
 		return ""
 	}
 	return s.lookTab(by)
+}
+
+// whoseDoing is agentTab for a call from tab caller, "" for a window.
+func (s *Server) whoseDoing(caller string, pid int) string {
+	tab := s.tabs.Get(caller)
+	if tab == nil {
+		return ""
+	}
+	return s.agentTab(tab.Record, pid)
 }
 
 func (s *Server) runsUnderAnAgent(id string, pid int) bool {

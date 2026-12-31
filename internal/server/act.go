@@ -105,7 +105,7 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 			if !s.hasYes("act", caller) {
 				return nil, needsYes{error: fmt.Errorf("%s's main agent isn't running, and going there would start it", s.projectWords(ask.Project))}
 			}
-			if _, err := s.startMain(ask.Project, ""); err != nil {
+			if _, err := s.startMainFor(ask.Project, "", s.agentTab(from, pid)); err != nil {
 				return nil, err
 			}
 		}
@@ -277,7 +277,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if to == "" {
 			return got, errors.New("give the new name")
 		}
-		if _, err := s.asCall("update-tab", from.ID, map[string]string{"id": ask.Tab, "name": to}); err != nil {
+		if _, err := s.asCall("update-tab", from.ID, pid, map[string]string{"id": ask.Tab, "name": to}); err != nil {
 			return got, err
 		}
 		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(claude.OneLine(was.Name)))}
@@ -286,7 +286,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if err != nil {
 			return got, err
 		}
-		if _, err := s.asCall("move-tab", from.ID, map[string]string{"id": ask.Tab, "project": to}); err != nil {
+		if _, err := s.asCall("move-tab", from.ID, pid, map[string]string{"id": ask.Tab, "project": to}); err != nil {
 			return got, err
 		}
 		got = protocol.Act{Said: name + " is now in " + cmp.Or(s.projectName(to), "the "+topLevel), Undo: fmt.Sprintf("act %s %s --project %s", ask.Name, ask.Tab, acts.Quote(was.ProjectID))}
@@ -297,12 +297,12 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
 		}
 	case acts.ClosingQuestions:
-		if _, err := s.asCall("closing-questions", from.ID, tabNamed{ID: ask.Tab}); err != nil {
+		if _, err := s.asCall("closing-questions", from.ID, pid, tabNamed{ID: ask.Tab}); err != nil {
 			return got, err
 		}
 		got = protocol.Act{Said: "asked " + name + " its closing questions"}
 	case acts.CloseTab:
-		said, err := s.asCall("close-tab", from.ID, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
+		said, err := s.asCall("close-tab", from.ID, pid, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
 		if err != nil {
 			return got, err
 		}
@@ -343,7 +343,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 	case acts.ReloadTab, acts.ReloadAll, acts.CarryOn, acts.FinishUp, acts.FinishUndo:
 		op := map[string]string{acts.ReloadTab: "reload-tab", acts.ReloadAll: "reload-all", acts.CarryOn: "carry-on",
 			acts.FinishUp: "finish-up", acts.FinishUndo: "finish-up-undo"}[ask.Name]
-		said, err := s.asCall(op, from.ID, map[string]string{"id": ask.Tab})
+		said, err := s.asCall(op, from.ID, pid, map[string]string{"id": ask.Tab})
 		if err != nil {
 			return got, err
 		}
@@ -376,8 +376,8 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 	return got, nil
 }
 
-// asCall is call op as tab caller makes it.
-func (s *Server) asCall(op, caller string, args any) (any, error) {
+// asCall is call op as process pid in tab caller makes it.
+func (s *Server) asCall(op, caller string, pid int, args any) (any, error) {
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return nil, err
@@ -387,7 +387,12 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 	if agreed, yes := s.yesTo.Load(op + " " + caller); yes && !bytes.Equal(agreed.(givenYes).args, raw) {
 		return nil, errChangedMeanwhile
 	}
-	out, err := s.calls[op](caller, raw)
+	var out any
+	if by := s.callsBy[op]; by != nil {
+		out, err = by(caller, pid, raw)
+	} else {
+		out, err = s.calls[op](caller, raw)
+	}
 	var no needsYes
 	if errors.As(err, &no) {
 		no.op, no.args = op, raw

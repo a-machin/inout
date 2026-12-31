@@ -180,6 +180,7 @@ func (s *Server) goTab(r goRow) *Tab {
 type goesPlan struct {
 	goes.Ask
 	opener  string // the agent's tab, "" for the user
+	by      string // whose doing it is, when opener is a shell (see whoseDoing)
 	project string
 	root    string // the checkout it's asked from
 	main    string // the repo's main checkout, which the worktrees go beside
@@ -338,7 +339,7 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 		// They're the user's to close, whoever asked for them.
 		tab, err := s.tabs.Open(p.opener, Opening{Kind: "claude", Cwd: r.Dir, Name: goes.TabName(p.Name, r.Way, i+1),
 			Prompt: s.spend.Text(spend.Goes, goes.Prompt(p.Ask, i+1, r.Dir, r.Branch), ""),
-			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c})
+			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c, PlacedBy: p.by})
 		if err != nil {
 			return s.goesCutShort(p, set.ID, rows, i, err)
 		}
@@ -424,7 +425,7 @@ type goesArgs struct {
 }
 
 func (s *Server) registerGoes() {
-	s.calls["goes"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["goes"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		p, a, err := s.agentsGoes(caller, raw)
 		switch {
 		case err != nil:
@@ -434,6 +435,7 @@ func (s *Server) registerGoes() {
 		case !s.hasYes("goes", caller):
 			return nil, needsYes{error: errors.New("only the user can say yes to several sessions on one job, in InOut's window")}
 		}
+		p.by = s.whoseDoing(caller, pid)
 		set, err := s.startGoes(p)
 		if err != nil && len(set.Goes) > 0 {
 			err = fmt.Errorf("%w:\n%s", err, s.goLines(set))

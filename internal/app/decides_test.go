@@ -320,3 +320,15 @@ func TestTheProjectsSettingsFollowTheSlider(t *testing.T) {
 		}
 	}
 }
+
+// u straight after the first change takes that back, though the session has
+// nothing of its own yet.
+func TestUStraightAfterAChange(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	h.press("right")
+	h.srv.take()
+	h.press("u")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Index != 0 {
+		t.Errorf("u sent %d, want 0", m.Index)
+	}
+}
