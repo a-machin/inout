@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/linkscan"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -24,8 +25,13 @@ const (
 )
 
 // historyScore is a found session's score at its best: under one found by
-// name in SESSIONS, over letters scattered through an action's label.
+// name in SESSIONS and an action found by another word for it, over an
+// action's initials.
 const historyScore = 400
+
+// pullScore is for a session with the pull request that was asked for, over one
+// that only has its number in its name.
+const pullScore = 2000
 
 // paletteHistory is what the palette holds of the server's answers.
 type paletteHistory struct {
@@ -34,6 +40,8 @@ type paletteHistory struct {
 	ask     string // that ask's id
 	found   []protocol.FoundSession
 	reading bool // the server hasn't read every conversation yet
+	looking bool // it's reading them for a pull request's link, and answers again
+	link    bool // the last ask was such a link, so it may be about to
 	// answered is the last ask having been: until then found is for the
 	// query before. The server answers again when it has read more.
 	answered bool
@@ -71,14 +79,31 @@ func (m *Model) askHistory() {
 	} else {
 		h.asked = asked
 	}
-	h.answered = false
+	if q == "" {
+		m.stopLooking()
+	}
+	h.answered, h.looking, h.link = false, false, false
 	m.askSeq++
 	h.ask = "find-" + strconv.Itoa(m.askSeq)
 	if q == "" && h.only != closedOnly {
 		h.found, h.reading, h.answered = nil, false, true // nothing to look for
 		return
 	}
+	if asked, ok := linkscan.AsksPull(q); ok {
+		h.link = asked.URL != ""
+	}
 	m.send(protocol.Message{Type: protocol.TypeFind, ID: h.ask, Text: q, Kind: h.only})
+}
+
+// stopLooking has the server stop reading conversations for a link that's no
+// longer in the palette, or that is about to be read for: a newer ask does that.
+func (m *Model) stopLooking() {
+	if m.palette == nil || !m.takesFind() {
+		return
+	}
+	if h := m.palette.history; h.link && (h.looking || !h.answered) {
+		m.send(protocol.Message{Type: protocol.TypeFind})
+	}
 }
 
 // historyFound takes the server's answer to the last ask.
@@ -87,7 +112,7 @@ func (m *Model) historyFound(msg protocol.Message) {
 		return
 	}
 	h, repick := &m.palette.history, m.repicks(msg)
-	h.found, h.reading, h.answered = msg.Found, msg.Reading, true
+	h.found, h.reading, h.looking, h.answered = msg.Found, msg.Reading, msg.Looking, true
 	if repick {
 		m.palette.sel = m.paletteBest(m.paletteResults())
 	}
@@ -121,7 +146,7 @@ func (m *Model) historyReconnected() {
 	if m.palette == nil {
 		return
 	}
-	m.palette.history.asked, m.palette.history.reading = "", false
+	m.palette.history.asked, m.palette.history.reading, m.palette.history.looking = "", false, false
 	m.readHistory()
 	m.askHistory()
 }
@@ -154,6 +179,9 @@ func (m *Model) paletteFound() []palItem {
 		}
 		it := palItem{kind: palFound, project: f.ProjectID, tabID: f.Tab, closed: f.Closed, session: f.Session,
 			label: label + " · " + project, right: state, score: historyScore - i}
+		if f.Pull != "" {
+			it.score = pullScore - i
+		}
 		if !m.palette.history.answered {
 			it.stale, it.score = true, -2 // under "Ask Claude", so it's never picked
 		}
@@ -163,6 +191,9 @@ func (m *Model) paletteFound() []palItem {
 				it.said = "Claude: "
 			}
 			it.said += cleanWhole(f.Line)
+		}
+		if f.Pull != "" {
+			it.said = cleanWhole(f.Pull)
 		}
 		out = append(out, it)
 	}

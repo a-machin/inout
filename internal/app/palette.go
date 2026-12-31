@@ -51,6 +51,7 @@ const (
 const (
 	paletteTakeOut = iota // what's in the split, in its list
 	paletteRecent         // the last visited, while the query is empty
+	paletteHere           // what can be done where the user is, then too (see palettehere.go)
 	paletteProjects
 	paletteSessions
 	palettePages // the open tabs that aren't sessions, in a split's list
@@ -62,7 +63,7 @@ const (
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
+var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
 
 // palette is the open palette's state.
 type palette struct {
@@ -97,8 +98,9 @@ type palItem struct {
 	mark   *lipgloss.Style
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
-	recent bool // listed under RECENT
-	page   bool // a tab with no session row: a main agent, a forum
+	recent bool   // listed under RECENT
+	here   string // the heading for where the user is that it's listed under, "" for none
+	page   bool   // a tab with no session row: a main agent, a forum
 	// opens is "forum", "board" or "notes" for one of those, in a split's list.
 	// It's open when it has a tab.
 	opens string
@@ -114,6 +116,9 @@ type palItem struct {
 func (it palItem) group() int {
 	if it.recent {
 		return paletteRecent
+	}
+	if it.here != "" {
+		return paletteHere
 	}
 	switch it.kind {
 	case palProject:
@@ -208,6 +213,7 @@ func (paletteFloat) Hints(m *Model) []Hint {
 }
 
 func (paletteFloat) Closed(m *Model) {
+	m.stopLooking()
 	m.palette = nil
 	m.overviewAsks() // its searches may have taken the place of the overview's ask
 }
@@ -355,20 +361,16 @@ func (m *Model) paletteResults() []palItem {
 				continue // nobody has had several goes at a job
 			}
 		}
-		score := fuzzy(q, a.Label())
+		score := actionScore(q, a, a.Label())
 		if a == keys.Return {
 			if p, _ := m.backToGoes(); p != nil {
 				finish = "Back to comparing the ways a job was tried"
-				score = max(score, fuzzy(q, finish))
+				score = max(score, nameScore(q, finish))
 			}
 		}
-		for _, was := range a.OldLabels() {
-			score = max(score, fuzzy(q, was))
-		}
-		score = max(score, otherWords(q, a))
 		ungroup := a == keys.GroupByStage && m.shell.list.bays.on
 		if ungroup {
-			score = max(score, fuzzy(q, stopGrouping))
+			score = max(score, nameScore(q, stopGrouping))
 		}
 		if score >= 0 {
 			label := cmp.Or(finish, a.Label())
@@ -414,7 +416,11 @@ func (m *Model) paletteResults() []palItem {
 		if !m.palette.command {
 			top = m.openedPalette()
 		}
-		return append(append(append(append(append(top, recent...), rest...), projects...), actions...), m.typedPaletteItems(q)...)
+		here, actions := m.paletteHere(actions)
+		if len(recent) == 0 {
+			rest, here = append(rest, here...), nil // somewhere to go is always first
+		}
+		return slices.Concat(top, recent, here, rest, projects, actions, m.typedPaletteItems(q))
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
@@ -889,12 +895,9 @@ func (m *Model) paletteKeep(held heldRow) {
 
 // paletteBest is the row to highlight: the best score, the earliest row (so
 // a tab) winning a tie. The row about what was just opened is never it while
-// there's another.
+// there's another, nor is what can be done here: enter goes somewhere.
 func (m *Model) paletteBest(res []palItem) int {
-	best := 0
-	if len(res) > 1 && res[0].kind == palOpened {
-		best = 1
-	}
+	best := max(slices.IndexFunc(res, func(it palItem) bool { return it.kind != palOpened && it.here == "" }), 0)
 	for i, it := range res {
 		if it.score > res[best].score {
 			best = i
@@ -903,21 +906,60 @@ func (m *Model) paletteBest(res []palItem) int {
 	return best
 }
 
-// otherWordsScore is under what a name with the query in it gets, and over one
-// that only has its letters.
-const otherWordsScore = 100
+// otherWordsScore is under what a name with the query in it gets, and over a
+// session that only once said it. One of an action's initials is under all of
+// those.
+const (
+	otherWordsScore = 450
+	initialsScore   = 50
+)
+
+// actionScore is how well query matches a, which is called label: by its name
+// or what it was called before, else by other words for it. -1 is no match.
+func actionScore(query string, a keys.Action, label string) int {
+	score := nameScore(query, label)
+	for _, was := range a.OldLabels() {
+		score = max(score, nameScore(query, was))
+	}
+	return max(score, otherWords(query, a, label))
+}
+
+// nameScore scores an action's name that has query whole in it, typed with its
+// spaces or without, or words that start with its letters, one after the other
+// ("cmu" for "Catch me up"). Letters that are only somewhere in the name find
+// too much: "theme" is in "Split with the project harness".
+func nameScore(query, name string) int {
+	if query == "" || strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+		return fuzzy(query, name)
+	}
+	if wholeFromWord(query, name) {
+		return matchScore(query, name)
+	}
+	var initials []rune
+	for _, w := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' }) {
+		initials = append(initials, []rune(w)[0])
+	}
+	if q := strings.ToLower(query); len([]rune(q)) > 1 && strings.Contains(string(initials), q) {
+		return initialsScore
+	}
+	return -1
+}
 
 // otherWords scores a by the other words for it: each word of query has to be
 // the start of one of them or of one in its name. It's -1 when one isn't, or the
 // query is too short to tell.
-func otherWords(query string, a keys.Action) int {
+func otherWords(query string, a keys.Action, label string) int {
 	asked := strings.Fields(strings.ToLower(query))
 	if len([]rune(strings.Join(asked, ""))) < 3 {
 		return -1
 	}
-	has := strings.Fields(strings.ToLower(a.OtherWords() + " " + a.Label()))
+	has := strings.Fields(strings.ToLower(a.OtherWords() + " " + label))
 	for _, q := range asked {
-		if !slices.ContainsFunc(has, func(w string) bool { return strings.HasPrefix(w, q) }) {
+		one := q // "todos" is a todo
+		if len(q) > 3 {
+			one = strings.TrimSuffix(q, "s")
+		}
+		if !slices.ContainsFunc(has, func(w string) bool { return strings.HasPrefix(w, q) || w == one }) {
 			return -1
 		}
 	}
@@ -1201,6 +1243,9 @@ func paletteLines(res []palItem) []palLine {
 	for i, it := range res {
 		if i == 0 || res[i-1].group() != it.group() {
 			header := paletteHeadings[it.group()]
+			if it.here != "" {
+				header = it.here
+			}
 			if it.kind == palChoice {
 				header = strings.ToUpper(it.said)
 			}
@@ -1317,7 +1362,9 @@ func (m *Model) paletteHead(inner int) (right string, room int) {
 	if h := m.palette.history; h.only != "" {
 		parts = append(parts, h.only+" only")
 	}
-	if m.palette.history.reading {
+	if m.palette.history.looking {
+		parts = append(parts, "looking through conversations")
+	} else if m.palette.history.reading {
 		parts = append(parts, "still reading old sessions")
 	}
 	if m.palette.input.Normal() {
@@ -1389,6 +1436,9 @@ func (m *Model) paletteBox() string {
 	}
 	if len(res) == 0 {
 		none := "No matches"
+		if p.history.looking {
+			none = "Looking through conversations, newest first"
+		}
 		if p.split != nil && len(m.sidesFor("", p.split.at)) == 0 {
 			none = noPaneRoom
 		}

@@ -176,6 +176,27 @@ func TestAwayReadsDecisions(t *testing.T) {
 	}
 }
 
+// An answer that's a whole draft or list says in a few words what was done.
+func TestAwayReadsWhatADecisionsAnswerSays(t *testing.T) {
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	for id, answer := range map[string]map[string]any{
+		"d1": {"text": "1. Flour\n2. Shelf", "order": []int{2, 1}, "says": "reordered, 1 item moved"},
+		"d2": {"text": "Mend the shelf"},
+		"d3": {"text": "Mend the shelf", "says": " "},
+	} {
+		writeDecision(t, "shop", id, map[string]any{"session": "s1", "tab": "t1", "state": "sent", "answer": answer})
+	}
+	got, bad := readDecisions(decisionsDir())
+	if len(got) != 3 || bad != 0 {
+		t.Fatalf("%d read, %d bad", len(got), bad)
+	}
+	for i, want := range []string{"reordered, 1 item moved", "Mend the shelf", "Mend the shelf"} {
+		if got[i].Answer != want {
+			t.Errorf("%s says %q, want %q", got[i].ID, got[i].Answer, want)
+		}
+	}
+}
+
 func TestAwayClosedOnPurpose(t *testing.T) {
 	for reason, want := range map[string]bool{whyWindow: true, whyArchived: true, whyFinished: true, "close_tab": true,
 		"close_tab, by tab Main (t1)": true, whyLost: false, whyQuit: false, whyInOut: false, whyUnseen: false, "": false,

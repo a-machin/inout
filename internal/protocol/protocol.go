@@ -826,6 +826,9 @@ type Message struct {
 	// find: the sessions found.
 	Found   []FoundSession `json:"found,omitempty"`
 	Reading bool           `json:"reading,omitempty"`
+	// Looking is that conversations are being read for the pull request whose
+	// link was asked for, and that another answer comes after this one.
+	Looking bool `json:"looking,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
@@ -1324,6 +1327,10 @@ type FoundSession struct {
 	Line      string `json:"line,omitempty"`
 	Claude    bool   `json:"claude,omitempty"`
 	At        int64  `json:"at,omitempty"`
+	// Pull is what it has to do with the pull request that was asked for, by its
+	// link or as #51: "opened example/shelf #51". At is then when it did, if
+	// that's known.
+	Pull string `json:"pull,omitempty"`
 }
 
 // RecordDetail is what InOut's own summary of a session says that the tabs

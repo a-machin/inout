@@ -74,6 +74,13 @@ type client struct {
 	findNext *protocol.Message
 	findBusy bool
 	findLast *protocol.Message
+	// findLooks is that the ask waiting is the window's own, and not its last
+	// one answered again, so that conversations may be read for a link.
+	// findStop stops that, nil when none are being read, and findLooked is what
+	// it last found, nil since the palette last opened.
+	findLooks  bool
+	findStop   context.CancelFunc
+	findLooked *lookedPull
 
 	mu      perflog.Mutex // guards the fields below; never held across a Term call
 	greeted bool
