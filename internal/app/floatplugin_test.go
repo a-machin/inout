@@ -314,3 +314,77 @@ func TestReloadAPluginsTab(t *testing.T) {
 		t.Errorf("it reloads %q, want d", m.Tab)
 	}
 }
+
+// pluginTabWindow is a window with the global or project float open on the
+// decisions plugin's tab d, and what the plugin and another can open from there.
+func pluginTabWindow(t *testing.T, scope string) *harness {
+	t.Helper()
+	h := waitWindow(t)
+	info, tab := panelsInfo(), decisionsTab()
+	tab.Spaces[0].ID, tab.Spaces[0].Scope = "decisions.tab", scope
+	tab.Commands[0].ID, tab.Commands[0].Space = "decisions.tab", "decisions.tab"
+	info.Spaces = append(info.Spaces, tab.Spaces...)
+	info.Commands = append(info.Commands, tab.Commands...)
+	info.Panels = append(info.Panels, protocol.PluginPanel{ID: "pane", Title: "Pane", Plugin: "decisions"})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	project := ""
+	if scope == "project" {
+		project = "pa"
+	}
+	bring(h, overlayOf("ov", "a1"), tallyPanelTab, pluginTabOf("d", "decisions/decisions.tab", project))
+	h.m.runPlugin("decisions.tab")
+	if f := h.m.openScope(); f == nil || f.Tab() != "d" {
+		t.Fatalf("the %s float isn't on the plugin's tab: %+v", scope, f)
+	}
+	h.srv.take()
+	return h
+}
+
+// A key in a plugin's tab of a float asks for what the plugin opens, so it
+// doesn't wait for A to stop typing, and has the next key.
+func TestAPluginsTabOpensItsOwnAtOnce(t *testing.T) {
+	for _, scope := range []string{"global", "project"} {
+		for name, c := range map[string]struct {
+			open       protocol.Message
+			float, tab string
+		}{
+			"panel": {protocol.Message{Type: protocol.TypePanel, Name: "pane", Open: true, Focus: true, Tab: "dp"}, "space:decisions/pane", "dp"},
+			"space": {pluginOpens["space"].open, pluginOpens["space"].float, "ov"},
+		} {
+			h := pluginTabWindow(t, scope)
+			h.clock()
+			typeText(h, "p")
+			h.srv.take()
+			h.server(c.open)
+			wantFloat(t, h, "after p in the "+scope+" float, "+name, c.float)
+			typeText(h, "j")
+			if to := typedFor(h.srv.take()); len(to) != 1 || to[c.tab] != "j" || h.m.notice != "" {
+				t.Errorf("%s, %s: j went to %v, and it says %q: want it in what opened", scope, name, to, h.m.notice)
+			}
+		}
+	}
+}
+
+// Another plugin's still waits there, and so does the plugin's own once the
+// float is on another of its tabs.
+func TestOnlyAPluginsOwnTabAsks(t *testing.T) {
+	for _, scope := range []string{"global", "project"} {
+		h := pluginTabWindow(t, scope)
+		step := h.clock()
+		typeText(h, "p")
+		up := h.m.OpenFloatNow().Name()
+		h.server(pluginOpens["panel"].open)
+		wantFloat(t, h, "another plugin's, "+scope, up)
+		step(typingFor)
+		h.update(typingOverMsg{})
+		wantFloat(t, h, "another plugin's once A has stopped, "+scope, pluginOpens["panel"].float)
+	}
+	h := pluginTabWindow(t, "global")
+	h.clock()
+	h.m.runPlugin("decisions.tab")
+	floatsTypedIn["the harness"].open(h)
+	up := h.m.OpenFloatNow().Name()
+	typeText(h, "p")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "pane", Open: true, Focus: true, Tab: "dp"})
+	wantFloat(t, h, "typing to the harness", up)
+}
