@@ -62,7 +62,7 @@ func sentHides(tab *Tab, text string) error {
 	case strings.HasPrefix(first, unusualBreak):
 		do = plainBreaks
 	case shell && strings.HasPrefix(first, "a terminal code"):
-		do = "to press Escape, send that by itself and then the rest, or else send it without the code"
+		do = "press Escape with keys and then send the rest, or else send it without the code"
 	}
 	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: %s", first, do)
 }

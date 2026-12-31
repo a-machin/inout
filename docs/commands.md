@@ -54,7 +54,7 @@ Which tabs a session may touch:
 - `send_to_tab` can also press keys, but only in a shell tab that same session opened, main agents included, and only to vi, vim, nvim, nano, less, man and the Python and Node prompts. Ctrl+C goes to other programs too. It presses none when an agent, InOut, tmux, ssh or Docker runs in the tab, or once you've pressed a key, pasted or clicked there yourself, until the session runs something else at the shell's prompt. At a prompt, a password or a question it only presses Ctrl+C.
 - Text `send_to_tab` types is refused at a password. It's refused at a yes or no too, unless the session's own last command there started the program that asks and you haven't touched the tab since.
 - `sessions_find`, `session_open` and `notifications_list` go by the same sessions `read_tab` can read. They give short extracts with passwords and tokens taken out, never a whole record.
-- The harness and main agents aren't held to any of these: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs).
+- The harness and main agents can use any tab, but the rules on pressing keys and on passwords and questions hold for them too: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs).
 
 | Tool | Who | What it does |
 | --- | --- | --- |

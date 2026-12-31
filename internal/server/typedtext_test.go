@@ -376,7 +376,7 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 		}
 	}
 	shell := &Tab{Record: store.TabRecord{Kind: "shell"}}
-	for what, do := range map[string]string{"\x1b^ifoo": "send that by itself", "a\u2003b": "use plain spaces", "a\u2028b": "use plain line breaks", "a\u200bb": "without them"} {
+	for what, do := range map[string]string{"\x1b^ifoo": "press Escape with keys", "a\u2003b": "use plain spaces", "a\u2028b": "use plain line breaks", "a\u200bb": "without them"} {
 		if err := sentHides(shell, what); err == nil || !strings.Contains(err.Error(), do) {
 			t.Errorf("%+q to a shell gave %v, without %q", what, err, do)
 		}
