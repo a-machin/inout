@@ -595,8 +595,12 @@ func (m *Model) pluginOpening(msg protocol.Message) string {
 	return m.plugins.Spaces[i].Plugin
 }
 
-// pluginUp is the plugin whose float is open, "" for none.
+// pluginUp is the plugin whose float is open, or whose tab the global or the
+// project float is on, "" for none.
 func (m *Model) pluginUp() string {
+	if f := m.openScope(); f != nil {
+		return m.spacePlugin(f.Tab())
+	}
 	f := m.openSpaceFloat()
 	if f == nil {
 		return ""
