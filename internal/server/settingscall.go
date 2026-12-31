@@ -1003,15 +1003,15 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 		return nil, ""
 	}
 	if !aPluginsSetting(name) {
-		if setupfile.LooksSecret(name, raw) {
-			return nil, looksSecret
+		hidden := false
+		if name == "standingProjects" { // first, so one prompt doesn't hide the other projects
+			raw, hidden = setupfile.StandingSaid(raw)
 		}
-		if name == "standingProjects" {
-			safe, hidden := setupfile.StandingSaid(raw)
-			if hidden {
-				return safe, promptText
-			}
-			return safe, ""
+		switch {
+		case raw != nil && setupfile.LooksSecret(name, raw):
+			return nil, looksSecret
+		case hidden:
+			return raw, promptText
 		}
 		return raw, ""
 	}

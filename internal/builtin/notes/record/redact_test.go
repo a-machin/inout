@@ -29,7 +29,7 @@ func TestRedact(t *testing.T) {
 		{"github token in a longer word kept", "xghp_abc1", "xghp_abc1"},
 		{"github fine-grained token", "\ngithub_pat_11AB_cd", "\n[redacted]"},
 		{"slack token in a longer word kept", "xxoxb-123-abc", "xxoxb-123-abc"},
-		{"a secret after names that aren't", "key=key=password=hunter2 next", "key=key=password=[redacted] next"},
+		{"a secret after names that aren't", "id=id=password=hunter2 next", "id=id=password=[redacted] next"},
 		{"jwt", "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl ok", "jwt [redacted] ok"},
 		{"long random string", "id q8Zr3TnX1vLp6YwK2mHs9DcF4bGj7NeQ0aRu5WtVyBxZ end", "id [redacted] end"},
 		{"url secret parameter", "see https://x.test/a?token=s3cret&page=2 now", "see https://x.test/a?token=[redacted]&page=2 now"},
@@ -47,7 +47,7 @@ func TestRedact(t *testing.T) {
 // fine-grained and Slack tokens and JWTs were slow, as the rest of the text was
 // read again at each. The others are here so they don't become slow.
 func TestRedactKeepsUpWithALongCommand(t *testing.T) {
-	const size = 128 << 10
+	const size = longSize
 	for name, piece := range map[string]string{
 		"names":              "key=",
 		"quoted names":       `key="`,
@@ -79,6 +79,32 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"stripe's":           "xsk_a1",
 		"hex":                "key 0a1b",
 		"one long word":      "a",
+		"short names":        "pass: a1 ",
+		"arrows":             "token->",
+		"lists":              "password: [",
+		"objects":            "password: {'a",
+		"open quotes":        "password: 'a ",
+		"open in lines":      "password: \"a\n",
+		"blocks":             "password: |\n a\n",
+		"named":              `"name": "DB_PASSWORD", `,
+		"named and spaced":   "name: DB_PASSWORD                              ",
+		"lines under":        "Passwords:\n- a1 b2\n",
+		"in quotes":          "'password=",
+		"used as":            "a1b2c3 as the ",
+		"signs":              "password=a&",
+		"not closed":         "pass=[",
+		"not closed, lines":  "password: [\n",
+		"words in a list":    "password:\n- " + strings.Repeat("abc1def9 ", size/9),
+		"not secrets":        "DB_PASS=\"/a ",
+		"empty in quotes":    "'--auth \"a ",
+		"programs in quotes": "'mysql -p\"-",
+		"curl in quotes":     "'curl -u \"",
+		"arrows and commas":  "pass->,,,,",
+		"arrows, names":      "pass->,a,b",
+		"curls":              "curl -u a ",
+		"joined":             "--password 'a'\\''",
+		"empty, open":        "password=\"\"\"\n",
+		"in fences":          "password:\n```\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Repeat(piece, size/len(piece)) + ".a.a"
@@ -94,7 +120,7 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 // Every one of these is made up, and zebra7 is the part that mustn't be left.
 // The first 21 are finish-up-and-stop's.
 func TestRedactLeavesNoSecret(t *testing.T) {
-	long := strings.Repeat("zebra7Q", 6)
+	long, lines := strings.Repeat("zebra7Q", 6), strings.Repeat("a line zebra7 of it\n", 90)
 	for _, text := range []string{
 		"password=zebra7", "**Password:** zebra7", "`DB_PASSWORD`: `zebra7`", "| DB password | zebra7 |", "the password is zebra7",
 		"password: correct horse zebra7", "DB_PASS=zebra7", "passphrase: zebra7", "api key: zebra7", "bot token = zebra7", "STRIPE_KEY=zebra7",
@@ -116,12 +142,33 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"the password is now zebra7", "the password is now set to zebra7", `{"text":"password: correct horse zebra7"}`, `password: correct horse zebra7\nnext`,
 		"DB_PASS= --token zebra7 run", "https://example.com/?sk_" + "test_1_token=zebra7", "API key (prod): zebra7", `{"password: abc token": "zebra7"}`, `password: abc secret\": \"zebra7\"`, "| token | it is zebra7 |", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
 		"CREATE USER sam IDENTIFIED BY 'zebra7'", "https://sam:zebra7@dev.example.com/a",
+		// Cut off with a quote open, in brackets, and joined on after a quote.
+		`level=info msg="body {"password":"zebra7`, `and so on", "password": "zebra7 cut`, `the 27" monitor, password="zebra7 next`,
+		"login failed: user=[sam], password=[zebra7]", "password=[abc]zebra7", "password={aB}zebra7", "password=[a1]zebra7", "password=<zebra7>",
+		`password=\"\"abc1(zebra7`, "password: `(abc1`zebra7`", "--password 'abc1'zebra7", "password=[redacted]zebra7", "IDENTIFIED BY zebra7",
+		"DB_PASS: `/Azebra7`", "DB_PASS: `$(Azebra7`", `--password "a1""zebra7"`, "--token (prod): [abc1}}zebra7", "token = {abc1}}zebra7", "password={{zebra7\"a", `"apiKey":>zebra7`,
+		"password=ab" + strings.Repeat("c", 3000) + "zebra7", "Authorization: Token " + strings.Repeat("ab ", 900) + "zebra7",
+		"run --password Zq7,zebra7:x1 --now", "run --token ab12;zebra7=ef56= x",
+		"password = \"\"\"\n" + lines + "\"\"\"", "password: \"" + lines + "\"", "SIGNING_KEY='" + lines + "'", "--password \"" + lines + "\"", "password:\n```\n" + lines + "```",
+		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
+		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
+		"curl -d 'a;b' -u sam:zebra7 https://x.example", `curl -d "a&b" --user=sam:zebra7 https://x.example`, `["curl", "-u", "sam:zebra7"]`,
+		`--password 'ab'\''zebra7' x`, `--password "ab"'c zebra7' x`, `--password "ab"\""c zebra7" x`, "--password 'ab'-zebra7", "password=[abc]-zebra7", `--password 'ab'"'"'c zebra7' x`,
+		"--api-key 0a1b2c3d4e5f60718293a4b5c6d7e8f9-1234abcd-zebra7", "the key is 0a1b2c3d4e5f60718293a4b5c6d7e8f9-zebra7", "password=[redacted]-zebra7", "password=[redacted]/zebra7",
+		`Secret=;Password="correct horse zebra7";Server=db`, "password =\ntoken = zebra7", "DB_PASSWORD=\nDB_TOKEN=zebra7\n", "api_key:\npassword = zebra7",
+		`["mysql","--password","zebra7"]`, `"[\"mysql\",\"--password\",\"zebra7\"]"`, `{"arg": "--password=a zebra7"}`, "--password=Zq7,zebra7:x1 --now",
+		`Cookie: a="b"; session=zebra7`, `curl -H 'Cookie: a="b"; session=zebra7' x`, `{"Cookie": "a=b; session=zebra7"}`,
+		"Credentials: \"sam\" \"zebra7\"", "password: \"sam\" \"zebra7\"", "PGPASS:\n- zebra7", "PGPASS:\n  - abc1\n  - zebra7\nnext: 1",
+		"authorization: {\n  a: zebra7\n}", "authorization: [\n  abc1,\n  zebra7\n]", "Authorization:\n  - Basic zebra7", "PGPASS: {\n  a: zebra7\n}",
+		"mysql -p$zebra7 db", "curl -u sam:$zebra7 https://x.example", "postgres://sam:$zebra7@db", "https://sam:$zebra7@example.com",
 	} {
 		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
 			t.Errorf("%q leaves %q", text, got)
 		}
 	}
-	for _, text := range []string{"key " + strings.Repeat("0a1b", 10), "The password is swordfish.", "the token is *swordfish*"} {
+	for _, text := range []string{"key " + strings.Repeat("0a1b", 10), "The password is swordfish.", "the token is *swordfish*", "password=[swordfish]", "password: {swordfish}", "--password [swordfish] x", "token={abcdef}", "password=<swordfish>",
+		"passphrase: [swordfish horse battery key]", "WIFI_PASSWORD=<swordfish-key-maple>", "password={swordfish_key}", "mysql -p<swordfish-key> db", "--token [swordfish-secret-key]",
+		"Secret=;Password : swordfish-key-maple", "password=;token: swordfish-key-maple", "password: <lantern swordfish maple>", "Password:\nthe swordfish horse battery staple lantern maple velvet river stone"} {
 		if got := Redact(text); !strings.Contains(got, "[redacted]") {
 			t.Errorf("%q leaves %q", text, got)
 		}
@@ -152,6 +199,47 @@ func TestRedactKnowsKeysByTheirStart(t *testing.T) {
 	}
 }
 
+// A word that says nothing by itself goes when the rest of the value is before
+// it, and so does what the next name on the line is given.
+func TestRedactTakesTheWordAfter(t *testing.T) {
+	for text, word := range map[string]string{
+		`secrets (prod): \string} none\"`: "none",
+		"DB_PASS=;login: zebra7":          "zebra7",
+		"Secret:&pin : \"4821\"":          "4821",
+	} {
+		if got := Redact(text); strings.Contains(got, word) {
+			t.Errorf("%q leaves %q", text, got)
+		}
+	}
+}
+
+// What comes after a secret in a command or in JSON stays, and so does JSON's shape.
+func TestRedactKeepsWhatComesAfter(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"command":"curl -H 'Authorization: Bearer abcdefgh1' https://x.example && make test","timeout":5}`:   `{"command":"curl -H 'Authorization: [redacted]' https://x.example && make test","timeout":5}`,
+		`{"command":"curl -H \"Authorization: Bearer abcdefgh1\" https://x.example && make test","timeout":5}`: `{"command":"curl -H \"Authorization: [redacted]\" https://x.example && make test","timeout":5}`,
+		`{"command":"curl -H 'Cookie: sid=abc1' https://x.example","timeout":5}`:                               `{"command":"curl -H 'Cookie: [redacted]=[redacted]' https://x.example","timeout":5}`,
+		`{"command":"echo 'password: abc' && ls -la","timeout":5}`:                                             `{"command":"echo 'password: [redacted]' && ls -la","timeout":5}`,
+		`{"command":"echo password: 'abc","timeout":5,"z":"more"}`:                                             `{"command":"echo password: '[redacted]","timeout":5,"z":"more"}`,
+		`curl -d '{"note":"password: abc1","b":1}' https://x.example`:                                          `curl -d '{"note":"password: [redacted]","b":1}' https://x.example`,
+		"`[\"env\", \"API_KEY=abc1\", \"vim\"]`":                                                               "`[\"env\", \"API_KEY=[redacted]\", \"vim\"]`",
+		`curl -d '{"note":"password: abc1\"def2","b":1}' https://x.example`:                                    `curl -d '{"note":"password: [redacted]","b":1}' https://x.example`,
+		`{"command":"PGPASSWORD=abc1 psql -h db -c 'select 1' && make test"}`:                                  `{"command":"PGPASSWORD=[redacted] psql -h db -c 'select 1' && make test"}`,
+		`{"msg":"token=abc123 accepted for user sam","b":1}`:                                                   `{"msg":"token=[redacted] accepted for user sam","b":1}`,
+		`{"text":"DB_PASS:\nabc1\nNext","b":1}`:                                                                `{"text":"DB_PASS:\n[redacted]\nNext","b":1}`,
+		`bash -c "PGPASSWORD=abc1 psql -h db"`:                                                                 `bash -c "PGPASSWORD=[redacted] psql -h db"`,
+		`docker run -e "PASSWORD=abc 1x" soup`:                                                                 `docker run -e "PASSWORD=[redacted]" soup`,
+		"curl https://x.example -u \"sam:abc1\ndef2\"":                                                         "curl https://x.example -u \"sam:[redacted]\n[redacted]\"",
+		"curl https://x.example && docker run -u 1000:1000 soup":                                               "curl https://x.example && docker run -u 1000:1000 soup",
+		`{"password": {"type": "string", "default": "abc1"}}`:                                                  `{"password": {[redacted]}}`,
+		"password:\r\nswordfish\r\nx":                                                                          "password:\r\n[redacted]\r\nx",
+	} {
+		if got := Redact(text); got != want {
+			t.Errorf("%q becomes\n%q, not\n%q", text, got, want)
+		}
+	}
+}
+
 // What reads like a secret and isn't one stays, as records and the search of
 // old sessions are of little use without it.
 func TestRedactKeepsTheRest(t *testing.T) {
@@ -172,9 +260,41 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		`curl -H "X-Auth: Bearer <token>" https://example.com`, "inout pair <token> <name>", "const x: Promise<Token> = get()",
 		"| Secret | Used by |\n| --- | --- |\n| `DEPLOY_TOKEN` | the deploy job |", "The token is $DEPLOY_TOKEN.", "the token is `DEPLOY_TOKEN`",
 		"| Token | Value |\n| --- | --- |\n| --space-2 | 8px |\n| color_bg | white |", "| Token | expires in 24h |", "token (optional): string", "first_pass: true", "--first-pass x", "Keys start sk-" + "ant-api03-.", "pypi-publish-to-the-test-index",
+		"inout ack --plugin <name> [--token <token>] (--went | --back) <id>", `{"usage": {"input_tokens": 9}}`, "tokens: 128000", "for _, l := range rows[r.Y+1 : r.Y+r.H-1] {", "float64(d) / float64(time.Millisecond)",
+		`pin := pinOf("p1", "a1")`, `box{name: "over", pass: map[string]bool{"ctrl+shift+g": true}}`, "DB_PASS= && run", "login: fixed in build42", "auth: see internal/server/auth.go:42", "pass: 12 of 14", "credentials: <yours>",
+		"BYPASS=1", "All tests pass: 42 of 42.", "Set the password to the one from the vault.", "Use the vault for the password.", "## Password\n\nIt's kept in the vault.",
+		"token: number", "Password: required", "password: <yours>", "password: {{password}}", `{"token": null, "secret": true}`, "auth: none", "PASS=$(cat key)", "--token-file x.txt", "sort --key=2", "key=value",
+		`{"msg":"reset password now","id":"Ab12cd","b":1}`, `{"msg":"set the password to use","id":"Ab12cd","b":1}`, `{"msg":"the password is wrong","id":"Ab12cd","b":1}`,
+		"Users are identified by their email.", "Sign in with password or key", "with password reset turned on",
+		"--- PASS: ExampleFoo2 (0.00s)", "    --- PASS: FuzzFoo/seed#0 (0.00s)", "PASS: build42 done", `{"key": "ctrl+k1"}`, "SO_PEERCRED = 0x1022",
+		`[{"name":"API_TOKEN","value":""},{"name":"PORT","value":"80"}]`, `<input type="password" name="password" value="">`,
+		"use sha256 for the token", "use build42 as the token source", "PR1234 is the password reset change", "token bucket4j limits",
+		"if token == \"\":\n    stop()\nx = \"\"", `<input name="password" value=""/>`,
+
+		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
+		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
+		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
 		if got := Redact(text); got != text {
 			t.Errorf("%q becomes %q", text, got)
+		}
+	}
+}
+
+// Wherever a long one is cut to look at its start, all of it goes.
+func TestRedactTakesALongOneWhole(t *testing.T) {
+	for _, size := range []int{900, 3900, 5000, 9000} {
+		for off := 0; off < 24; off += cutStep {
+			pad := strings.Repeat("p", off)
+			for name, text := range map[string]string{
+				"yaml":     "password: |\n  " + pad + "\n" + strings.Repeat("  a zebra7\n\n", size/12) + "next: 1",
+				"fence":    "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
+				"one line": "password=" + pad + strings.Repeat("zebra7.", size/7),
+			} {
+				if got := Redact(text); strings.Contains(got, "zebra7") {
+					t.Fatalf("%s of %d, %d further on: %d left", name, size, off, strings.Count(got, "zebra7"))
+				}
+			}
 		}
 	}
 }
