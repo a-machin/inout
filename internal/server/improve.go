@@ -268,7 +268,7 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 		s.renameWeekly(p)
 	}
 	if !ok {
-		p, err = s.work.Create(weekly.ProjectName, "", s.clock())
+		p, err = s.newProject(weekly.ProjectName, "", s.clock())
 	} else if p.Archived {
 		err = s.bringBackProject(p.ID)
 	}

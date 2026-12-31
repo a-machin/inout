@@ -208,3 +208,24 @@ func TestFocusReportsOnlyWhenAskedFor(t *testing.T) {
 		t.Fatalf("after turning focus events off the program got %q, want no more focus reports", got)
 	}
 }
+
+// Text can't end its own paste: what came after would be keys, and one could
+// be Enter or an answer.
+func TestPasteCantEndItself(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"a\x1b[201~\rb", "a\rb"},
+		{"a\x1b[200~b", "ab"},
+		{"a\u009b201~b", "ab"},
+		{"a\x9b201~b", "ab"},
+		{"a\x1b[20\x1b[201~1~b", "ab"}, // what's left when one is taken out makes another
+		{"a\x1b[2\u009b201~01~b", "ab"},
+		{"a\x1b[0201~b\x1b[201;1~c", "abc"},
+		{"\u66db201~ costs ~200~", "\u66db201~ costs ~200~"}, // a character with that byte in it
+		{"a\x1b[31mb\tc", "a\x1b[31mb\tc"},                   // the user's own paste keeps the rest
+	} {
+		tm, r := detached(t, 80, 24, store.Modes{BracketedPaste: true})
+		tm.Paste(tc.text)
+		tm.Paste("end")
+		r.waitFor(t, "\x1b[200~"+tc.want+"\x1b[201~\x1b[200~end\x1b[201~")
+	}
+}

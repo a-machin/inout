@@ -45,6 +45,33 @@ func TestStanding(t *testing.T) {
 	}
 }
 
+// A file edited by hand can have an id twice. Nothing goes round for ever, and
+// the first with an id is the post.
+func TestAnIdTwice(t *testing.T) {
+	c := func(id, corrects, wrong string) Post { return Post{ID: id, Corrects: corrects, Wrong: wrong} }
+	for name, tc := range map[string]struct {
+		posts []Post
+		want  string
+	}{
+		"correcting itself":       {[]Post{{ID: "p1"}, c("p1", "p1", "")}, ""},
+		"correcting its own fix":  {[]Post{{ID: "p1"}, c("p2", "p1", ""), c("p1", "p2", "")}, "p2"},
+		"a correction twice":      {[]Post{{ID: "p1"}, c("p2", "p1", ""), c("p2", "p1", "")}, "p2"},
+		"a correction of its own": {[]Post{{ID: "p1"}, c("p2", "p1", ""), c("p2", "p2", "")}, "p2"},
+	} {
+		f := FixesOf(tc.posts)
+		if got := ids(f.Standing("p1")); got != tc.want {
+			t.Errorf("%s: %q stand, want %q", name, got, tc.want)
+		}
+		for _, p := range tc.posts {
+			f.Stands(p)
+			f.Replaces(p)
+		}
+		if p, _ := f.Post("p1"); p.Corrects != "" {
+			t.Errorf("%s: p1 is the second of them", name)
+		}
+	}
+}
+
 func TestCorrecting(t *testing.T) {
 	old := Post{ID: "p1", Summary: "The map is faster.", Text: "Drawing is **twice\nas fast** now.\n- and `small`"}
 	for wrong, ok := range map[string]bool{"": true, "twice as fast": true, "is **twice as fast**": true, "The map is faster": true, "three times": false, "Twice": false} {

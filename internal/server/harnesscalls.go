@@ -809,7 +809,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}
-	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
+	p, err := s.newProject(name, claude.OneLine(a.Ticket), time.Now())
 	if err != nil {
 		return projectCreated{}, err
 	}
