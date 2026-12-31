@@ -96,7 +96,7 @@ func (w *stopSaid) forget(tab string) {
 func (s *Server) stopHooksFor() time.Duration {
 	most := time.Duration(0)
 	for _, p := range s.host.Catalogue().Plugins {
-		if !p.Installed.Enabled || p.Builtin || !slices.Contains(p.Installed.Granted, "claude.hooks") {
+		if !p.Installed.Enabled || !slices.Contains(p.Installed.Granted, "claude.hooks") {
 			continue
 		}
 		for _, h := range p.Manifest.ClaudeHooks {

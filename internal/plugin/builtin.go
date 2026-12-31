@@ -3,6 +3,7 @@ package plugin
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,14 +15,17 @@ import (
 // Builtin is a plugin compiled into the inout binary. Manifest is its
 // inout-plugin.toml, without a [run] table: InOut runs it as "inout builtin
 // <id>". Main is what that runs. Programs are its other programs, such as a
-// space's or a panel's, each run as "inout builtin <id> <name> [args]": in
-// the manifest, a space's or panel's command is the words after "inout
-// builtin <id>" (["record"]).
+// space's, a panel's or a Claude hook's, each run as "inout builtin <id> <name>
+// [args]": in the manifest, such a command is the words after "inout builtin
+// <id>" (["record"]).
 type Builtin struct {
 	ID       string
 	Manifest []byte
 	Main     func(stdin io.Reader, stdout, stderr io.Writer) int
 	Programs map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
+	// Files has what the manifest names: its tools' input schemas and its
+	// instructions. One that names none leaves it out.
+	Files fs.FS
 }
 
 var (
@@ -79,8 +83,8 @@ func IsBuiltin(id string) bool {
 }
 
 // BuiltinManifest is b's manifest as InOut runs it: its run command is the
-// inout binary's "builtin <id>", each space's and panel's command has that
-// put before it, and Dir is the empty folder <state>/plugins/builtin-<id>,
+// inout binary's "builtin <id>", each space's, panel's and Claude hook's
+// command has that put before it, and Dir is the empty folder <state>/plugins/builtin-<id>,
 // made if it isn't there.
 func BuiltinManifest(b Builtin) (*Manifest, error) {
 	dir := filepath.Join(paths.Plugins(), "builtin-"+b.ID)
@@ -95,7 +99,11 @@ func BuiltinManifest(b Builtin) (*Manifest, error) {
 		}
 	}
 	run := []string{bin, "builtin", b.ID}
-	m, err := parseFS(b.Manifest, dir, os.DirFS(dir), run)
+	files := b.Files
+	if files == nil {
+		files = os.DirFS(dir)
+	}
+	m, err := parseFS(b.Manifest, dir, files, run)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +115,9 @@ func BuiltinManifest(b Builtin) (*Manifest, error) {
 	}
 	for i := range m.Panels {
 		m.Panels[i].Command = append(slices.Clone(run), m.Panels[i].Command...)
+	}
+	for i := range m.ClaudeHooks {
+		m.ClaudeHooks[i].Command = append(slices.Clone(run), m.ClaudeHooks[i].Command...)
 	}
 	return m, nil
 }

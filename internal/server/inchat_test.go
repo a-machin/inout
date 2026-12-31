@@ -566,3 +566,24 @@ func knownAsInOuts(t *testing.T, ts *Tabs, id, text string) {
 		t.Errorf("a prompt of %q would be taken for an answer", text)
 	}
 }
+
+// A built-in's Stop hook is waited for as any plugin's is.
+func TestABuiltInsStopHookIsWaitedFor(t *testing.T) {
+	setup(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "pane", Manifest: []byte(`schema = 1
+id = "pane"
+name = "Pane"
+version = "0.1.0"
+api = 1
+permissions = ["claude.hooks"]
+[[claudeHooks]]
+event = "Stop"
+command = ["hook"]
+timeout = 1
+`)})
+	t.Cleanup(func() { plugin.ForgetBuiltin("pane") })
+	c := chatServer(t)
+	if got, want := c.srv.stopHooksFor(), time.Second+stopHooksWait; got != want {
+		t.Errorf("waits %v for it, want %v", got, want)
+	}
+}
