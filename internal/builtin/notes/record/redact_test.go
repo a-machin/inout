@@ -386,6 +386,8 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 		"Authorization: x\u2028y\npa\u200bssword: horse\ntoken=zebra7\x1b]0;z \u2028w\n": "horse",
 		"pa\u200bssword: horse\ntoken=\x1b]0;zebra7 horse\n":                             "horse",
 		"password: https://example.com/maple\n\x011\x02":                                 "maple",
+		// Only one of the two finds the private key, so their lines aren't the same ones.
+		"-----BEG\u200bIN PRIVATE KEY-----\nzebra\nmaple\n-----END PRIVATE KEY-----\nx\u200bpwd: horse\n": "horse",
 	} {
 		if got := Redact(text); strings.Contains(unseen.Out(got), gone) {
 			t.Errorf("%+q left %+q", text, got)
@@ -396,7 +398,7 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	if got := Redact("\u200bnotes\n" + pem + "\nthe end\n"); strings.Contains(got, "zebra") || !strings.HasSuffix(got, "\nthe end\n") {
 		t.Errorf("a private key left %+q", got)
 	}
-	for _, s := range []string{"\x011\x02 https://example.com/a", "https://example.com/\x011\x02 \x012\x02"} {
+	for _, s := range []string{"\x011\x02 https://example.com/a", "https://example.com/\x011\x02 \x012\x02", "https://example.com/\x019\x02"} {
 		if got := Redact(s); got != s {
 			t.Errorf("%+q, which has a link's place in it, became %+q", s, got)
 		}
