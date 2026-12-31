@@ -39,7 +39,7 @@ Research runs while you brainstorm, through subagents rather than in your own co
 
 Before you show the map, walk the source material item by item (the designs, the tickets, the document the work comes from) and name the workstream that covers each. Anything with none is either scope you're dropping, which `plan.md` says, or a workstream you haven't written yet. Then go the other way: anything in a workstream that traces back to nothing is scope someone invented.
 
-Draw the system before the grid: the pieces as they'll be once the work is done, what calls what, and which workstream owns each, as a diagram in `plan.md`. A table of workstreams can't show you've understood the thing backwards, and a picture can. And a split by layer you'd defend in prose is obvious once drawn, because one workstream owns a band straight across the middle.
+Draw the system before the grid: the pieces as they'll be once the work is done, what calls what, and which workstream owns each, as a diagram (for `plan.md`, once approved). A table of workstreams can't show you've understood the thing backwards, and a picture can. And a split by layer you'd defend in prose is obvious once drawn, because one workstream owns a band straight across the middle.
 
 Then the dependency grid: workstreams down the side, the same list across the top, a mark where the row needs something from the column: `D:` where it needs a shape or decision agreed before it can specify its own work, `B:` where it needs merged code before it can build, then a word saying which shape, decision or code. A row with no marks can start now. A pair marked both ways isn't two workstreams, it's one cut down the middle.
 
@@ -130,9 +130,9 @@ You reconcile, and `plan.md` says so. When a phase finishes, read its forum post
 
 ## What goes in each brief
 
-A fresh session reads only its brief and `common.md`, so each brief stands on its own. Seven parts every time:
+A fresh session starts from its brief and `common.md`, so each brief stands on its own. Seven parts every time:
 
-1. **Opening line.** Which workstream this is, what the project is, the repo path, "start by reading `<absolute path>/common.md` and follow it throughout", its key and title (`1B1 Expired sign-in`), the short name for its branch and files, and the ticket it works to or the instruction to create its own once its spec is approved.
+1. **Opening line.** Which workstream this is, what the project is, the repo path, "start by reading `<absolute path>/common.md` and follow it throughout", its key and title (`1B1 Expired sign-in`), the short name for its branch and files, and its ticket, if the work has them, or to create one once its spec is approved.
 2. **What's decided**, in a few bullets, each with the reason and a `file:line` or document reference.
 3. **The points to settle with the user**, as questions rather than answers. Where you think you know the answer, say what you currently think and that it's one option to test against the others, not the answer. Mark anything you haven't checked UNCONFIRMED and tell the session to check it.
 4. **The research the session must do** with its own subagents before proposing anything, as specific questions.

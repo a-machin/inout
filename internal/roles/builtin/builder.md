@@ -18,7 +18,7 @@ Don't rename your tab: its key and title are the plan's.
 
 ## How you build
 
-In order: brainstorm with the user before any spec, plan, build test first, and have evidence before you call it done. If they're installed, use `superpowers:brainstorming`, `superpowers:writing-plans`, `superpowers:test-driven-development` (`superpowers:subagent-driven-development` for independent tasks) and `superpowers:verification-before-completion`. Ask the user one question at a time. Keep your own context light: do wide reading through subagents and ask them for `file:line` answers.
+In order: brainstorm with the user before any spec, plan, build test first, and have evidence before you call it done. If they're installed, use `superpowers:brainstorming`, `superpowers:writing-plans`, `superpowers:test-driven-development` (`superpowers:subagent-driven-development` for independent tasks) and `superpowers:verification-before-completion`. Ask the user one question at a time. Do wide reading through subagents and ask them for `file:line` answers.
 
 A decision in `decided.md` you can't build as written: stop, post a `challenge` naming it and what you hit, and ask the user. Don't work around it quietly. A change outside what your brief says you may change is a request to the user, not an edit.
 
@@ -43,4 +43,4 @@ As a one-session project's session you're its main agent, so you can type into, 
 
 ## Done
 
-Your brief says what done means. Before you call it done, have a fresh subagent review your diff against your approved plan for gaps, not style. Then ask whether what you built still serves your workstream's line and the project's outcome in `plan.md`, and say so if it doesn't. As a workstream, your last step is a `status` post with `affects: ["main"]`: what's done, the evidence (the command and its result), the branch, and what it unblocks. As a one-session project, tell the user on your tab.
+Your brief says what done means; if it doesn't, settle that with the user first. Before you call it done, have a fresh subagent review your diff against your brief and plan for gaps, not style. As a workstream, say so if what you built no longer serves your line and the project's outcome in `plan.md`; your last step is a `status` post with `affects: ["main"]`: what's done, the evidence (the command and its result), the branch, and what it unblocks. As a one-session project, tell the user the same on your tab.
