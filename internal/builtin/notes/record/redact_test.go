@@ -163,6 +163,7 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		// Long ones, and one in a text that starts inside another.
 		"credentials:\n```\nsk" + "-ant-abcdefghijklmnop\nzebra7 maple\n" + strings.Repeat("and so on\n", 600) + "```\n", "auth:\n```\n\nuser sam zebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
+		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\nRun:\n```sh\nmake test\n```\n",
 		"password:\n```\n\n| user | login |\n|---|---|\n| sam | zebra7 |\n",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
@@ -246,6 +247,7 @@ func TestRedactKeepsWhatComesAfter(t *testing.T) {
 		"curl https://x.example -u \"sam:abc1\ndef2\"":                                                         "curl https://x.example -u \"sam:[redacted]\n[redacted]\"",
 		"curl https://x.example && docker run -u 1000:1000 soup":                                               "curl https://x.example && docker run -u 1000:1000 soup",
 		`{"password": {"type": "string", "default": "abc1"}}`:                                                  `{"password": {[redacted]}}`,
+		"login:\n```\nbuild42 --token abcdef\n```\n":                                                           "login:\n```\nbuild42 --token [redacted]\n```\n",
 		"password:\r\nswordfish\r\nx":                                                                          "password:\r\n[redacted]\r\nx",
 	} {
 		if got := Redact(text); got != want {

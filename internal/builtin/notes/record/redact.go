@@ -299,12 +299,12 @@ func redactBlocks(text string) (cuts []span) {
 			}
 			next = end
 		}
-		left := strings.ReplaceAll(text[start:end], redacted, "") // the others may have had some of it
-		if only := strings.TrimSpace(left); only == "" || isPlaceholder(only) ||
-			sure && !hasSecret(name, left, false) || !sure && !weakGives(name, left, !isKey, false) {
+		it := text[start:end]
+		left := strings.TrimSpace(strings.ReplaceAll(it, redacted, "")) // by the passes before
+		if left == "" || isPlaceholder(left) || sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, !isKey, false) {
 			continue
 		}
-		cuts = append(cuts, span{start, end, gone(text[start:end])})
+		cuts = append(cuts, span{start, end, gone(it)})
 		from = next
 	}
 	return cuts
@@ -318,9 +318,10 @@ type fence struct {
 }
 
 // fencesIn is text's fences, and whether each block in it closes. One with a word
-// after it, as in ```go, never closes one.
+// after it, as in ```go, never closes one. In a block, it says that text started
+// inside another, and those before it were read the wrong way round.
 func fencesIn(text string) (fences []fence, balanced bool) {
-	open := false
+	open, wrong := false, false
 	for at := 0; at < len(text); at = lineAfter(text, at) {
 		if !strings.HasPrefix(text[at:], "```") {
 			n := strings.Index(text[at:], "\n```")
@@ -334,9 +335,10 @@ func fencesIn(text string) (fences []fence, balanced bool) {
 			continue // ```x``` on one line
 		}
 		closes := open && after == ""
+		wrong = wrong || open && after != ""
 		fences, open = append(fences, fence{at, closes}), !closes
 	}
-	return fences, !open
+	return fences, !open && !wrong
 }
 
 // lineAfter is where the line after at's starts, or the end of text.

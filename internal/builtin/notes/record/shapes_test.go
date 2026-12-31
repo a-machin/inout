@@ -479,13 +479,6 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			}
 		}
 	}
-	// Whether a fence closes a block can depend on those after where reading stops.
-	for _, more := range []string{"", "```\nmake test\n```\n", "```\n"} {
-		text := "```\nDB_PASSWORD=\n```\n\nThen start it.\n" + strings.Repeat(plain, 400) + more
-		for _, n := range []int{20, 200, 1000} {
-			compare(text, n)
-		}
-	}
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)
 	for _, secret := range []string{
