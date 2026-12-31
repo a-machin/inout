@@ -249,7 +249,7 @@ func (s *Server) pressHeld(caller, id string, k uv.Key, agents []string) (*term.
 		return nil, errUserIn
 	case unread:
 		return nil, errToRead
-	case r.Draft && !r.DraftLeft:
+	case usersDraft(tab):
 		return nil, errHeldDraft
 	}
 	top := tm.ProgramPID()

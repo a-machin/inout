@@ -449,6 +449,7 @@ func (c *client) handle(m protocol.Message) bool {
 			c.srv.tabs.keyed(id)
 			c.srv.tabs.userIn(id, true)
 			c.srv.keyTyped(id, k)
+			c.srv.draftTaken(id)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
 			tm.SendKey(k)
@@ -465,6 +466,7 @@ func (c *client) handle(m protocol.Message) bool {
 			if m.Text != "" {
 				c.srv.drafting(id, true)
 				c.srv.tabs.userIn(id, true)
+				c.srv.draftTaken(id)
 			}
 			tm.Paste(m.Text)
 		})

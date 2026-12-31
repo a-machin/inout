@@ -80,8 +80,7 @@ func TestTheUsersHalfTypedAnswerIsntSent(t *testing.T) {
 	}
 }
 
-// A shell's own question after a command of the user's is theirs, and what's sent at it
-// doesn't make what follows the session's.
+// A shell's own question after a command of the user's is theirs.
 func TestAShellsOwnQuestionIsTheUsers(t *testing.T) {
 	srv, ts, caller, id, _ := keysShell(t)
 	if fail := sendText(t, srv, caller, id, "PS1='delete all 3 files [yn]? '; PROMPT=$PS1"); fail != "" {
@@ -92,8 +91,33 @@ func TestAShellsOwnQuestionIsTheUsers(t *testing.T) {
 	if fail := sendText(t, srv, caller, id, "yarn build"); !strings.Contains(fail, "theirs to answer") {
 		t.Errorf("it gave %q", fail)
 	}
-	if !ts.Get(id).Record.UserIn {
-		t.Error("the tab counts as the session's again")
+}
+
+// A key a program took isn't left unsent once it has ended, so what the session runs
+// next is its own to answer.
+func TestAKeyAProgramTookLeavesNoDraft(t *testing.T) {
+	srv, ts, caller, id, dir := keysShell(t)
+	runIn(t, srv, caller, id, dir, "pager", "stty raw -echo; echo ready; exec head -c 1", "ready")
+	pressed(readingWindow(t, srv, caller), id, protocol.Key{Code: 'q', Text: "q"})
+	eventually(t, busy, "the user's key", func() bool { return ts.Get(id).Record.UserIn })
+	waitPrompt(t, ts, id)
+	if !ts.Get(id).Record.Draft || usersDraft(ts.Get(id)) {
+		t.Error("the q counts as left unsent")
+	}
+	runIn(t, srv, caller, id, dir, "installer", "stty sane; printf 'again\\nIs this OK? (yes) '; read a; echo \"got $a\"", "(yes)")
+	if fail := sendText(t, srv, caller, id, "yes"); fail != "" {
+		t.Errorf("its own installer: %s", fail)
+	}
+}
+
+// Words in a file aren't a question, though the user has been in the editor.
+func TestWhatIsInAFileDoesntHoldText(t *testing.T) {
+	srv, ts, caller, id, dir := keysShell(t)
+	keyPrograms = append(keyPrograms, keyProgram{name: "tail", files: []string{"tail"}, ownText: true})
+	runIn(t, srv, caller, id, dir, "editor", "stty raw -echo; printf 'Are you sure?\\r\\npassword:\\r\\n~\\r\\nready'; exec tail -f /dev/null", "ready")
+	ts.userIn(id, true)
+	if fail := sendText(t, srv, caller, id, "x"); fail != "" {
+		t.Errorf("it gave %q", fail)
 	}
 }
 

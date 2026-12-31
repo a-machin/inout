@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +22,10 @@ const takesKeys = "export LC_ALL=C; stty raw -echo; printf 'ready\\r\\n'; exec c
 // keysShell is a shell tab, id, that the session in tab caller opened, at its prompt.
 func keysShell(t *testing.T) (srv *Server, ts *Tabs, caller, id, dir string) {
 	t.Helper()
+	// Debian's sh leaves the terminal as a program that was killed had it.
+	if bash, err := exec.LookPath("bash"); err == nil {
+		t.Setenv("SHELL", bash)
+	}
 	named := keyPrograms
 	keyPrograms = append(slices.Clone(named), keyProgram{name: "cat", files: []string{"cat"}}, keyProgram{name: "script", files: []string{"script"}})
 	t.Cleanup(func() { keyPrograms = named })
@@ -36,7 +41,7 @@ func waitPrompt(t *testing.T, ts *Tabs, id string) {
 	t.Helper()
 	eventually(t, busy, "the shell to be at its prompt", func() bool {
 		tab := ts.Get(id)
-		return tab != nil && shellAtPrompt(tab.Record, tab.Term)
+		return tab != nil && shellAtPrompt(tab.Record, tab.Term) && !shellQuestion(tab.Term)
 	})
 }
 
@@ -152,7 +157,6 @@ func TestNoKeyGoesWhereTheUserHasPressedOne(t *testing.T) {
 	// Stopped and brought back by the session, it's still the user's.
 	must(t, syscall.Kill(proc.Front(ts.Get(id).Term.ProgramPID()), syscall.SIGTSTP))
 	waitPrompt(t, ts, id)
-	srv.drafting(id, false)
 	if _, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": "fg", "enter": true}); fail != "" {
 		t.Fatal(fail)
 	}
@@ -162,7 +166,6 @@ func TestNoKeyGoesWhereTheUserHasPressedOne(t *testing.T) {
 	}
 	// The program ends, and the session runs another.
 	must(t, syscall.Kill(proc.Front(ts.Get(id).Term.ProgramPID()), syscall.SIGKILL))
-	srv.drafting(id, false)
 	waitPrompt(t, ts, id)
 	runIn(t, srv, caller, id, dir, "another", strings.Replace(takesKeys, "ready", "again", 1), "again")
 	if fail := press(t, srv, caller, id, "z"); fail != "" {
