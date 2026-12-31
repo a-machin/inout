@@ -39,5 +39,6 @@ InOut's main agent agreed to both on 31 December 2026.
 - The marks that set the direction of Hebrew and Arabic are taken out, with the note, though some people do write with them.
 - Some text that's only for the screen, such as a plugin's badge or a program's title, loses its terminal codes on the server before anything counts them, so there's no note.
 - InOut knows what the user typed in a plugin's box from `input/show`. It can't know what they typed on a page the plugin draws itself, so that's cleaned like the plugin's other words.
+- The form for a set of goes takes characters that don't show out of the name, the job and the ways without a word, the user's own too. It did before this.
 - An agent that writes in the forum's or the board's file by hand could give the user's name as the author.
 - A card the user added and someone has edited since counts as anyone's, as the board doesn't keep who edited it.
