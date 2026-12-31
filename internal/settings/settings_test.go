@@ -47,7 +47,7 @@ func TestLoadNotifyOff(t *testing.T) {
 	}
 }
 
-// Quotes from Ash's transcripts reach a Claude session only once Ash has
+// Quotes from the user's transcripts reach a Claude session only once the user has
 // turned them on.
 func TestLoadImprovementsExcerpts(t *testing.T) {
 	s, err := Load(write(t, `{"improvements": {"excerpts": true}}`))

@@ -807,7 +807,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return out
 	}
-	// His points: what they come to, then as many rows of them as fit.
+	// The user's points: what they come to, then as many rows of them as fit.
 	pointsHead, points := pointLines(th, t, w)
 	if h < sameRoom {
 		if pointsHead, points = firstCounts(pointsHead), nil; asks {
@@ -882,7 +882,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then the closing answers go down to one row; then his
+	// first, from the ends; then the closing answers go down to one row; then their
 	// points, down to what they come to; then each note is cut to noteTextRows.
 	stepCount = max(a.PlanTotal, len(steps))
 	if len(build(summaryRows, len(doing), len(notes), false, -1)) > h {

@@ -18,7 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// actAsked does the action msg asks for and answers. While Ash is in the
+// actAsked does the action msg asks for and answers. While the user is in the
 // middle of something it would lose or send elsewhere, it does nothing and
 // says so, and the server asks again.
 func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
@@ -69,7 +69,7 @@ func (m *Model) actOpen(a protocol.Act) bool {
 }
 
 // busyFor reports whether a has to wait. One that goes somewhere takes the
-// keys, so it waits for anything Ash is doing, and while a plugin's strip
+// keys, so it waits for anything the user is doing, and while a plugin's strip
 // or float has them, as an answer may be half written there. One that stays waits only for
 // what it would change under them. from is the tab that asks: in a plugin's float
 // or strip it was asked there.

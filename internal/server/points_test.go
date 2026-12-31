@@ -110,7 +110,7 @@ func TestPointsWaitForNoMoreThanTheyNeed(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !noted() {
-		t.Error("his message wasn't noted until the reply had been read")
+		t.Error("the user's message wasn't noted until the reply had been read")
 	}
 	if n := len(lists()); n != 1 {
 		t.Errorf("%d lists before the reply had been read, want 1", n)
@@ -429,7 +429,7 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		meanwhile func(srv *Server, id string, lists []protocol.PointList)
-		want      string // "*" for the list of his last message
+		want      string // "*" for the list of the user's last message
 	}{
 		{"nothing", func(*Server, string, []protocol.PointList) {}, "A - done - | B* done - -"},
 		{"the older list dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[0].ID, 0) }, "B* done - -"},
@@ -438,8 +438,8 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 			srv.tabs.dismissPoint(id, l[1].ID, 0)
 		}, ""},
 		{"another point dismissed", func(srv *Server, id string, l []protocol.PointList) { srv.tabs.dismissPoint(id, l[1].ID, 3) }, "A - done - | B* done - x"},
-		{"his next message", event(hisPrompt("thanks")), "A - done - | B done - -"},
-		{"another list of his", event(hisPrompt("1. the menu\n2. the icon\n3. the name")), "A - done - | B done - - | C* - - -"},
+		{"the user's next message", event(hisPrompt("thanks")), "A - done - | B done - -"},
+		{"another list of theirs", event(hisPrompt("1. the menu\n2. the icon\n3. the name")), "A - done - | B done - - | C* - - -"},
 		{"/clear", event(claude.Event{Name: "SessionStart", Source: "clear"}), "A - done - | B* done - -"},
 		{"a later reply", event(itsReply("Point B1: not done\nPoint B2: done")), "A - done - | B* not-done done -"},
 	} {
@@ -465,7 +465,7 @@ func TestPointsThatChangeWhileAReplyIsRead(t *testing.T) {
 	}
 }
 
-// listsOf is each of lists by its letter, "*" for the one of his last message,
+// listsOf is each of lists by its letter, "*" for the one of the user's last message,
 // and its states.
 func listsOf(lists []protocol.PointList) string {
 	var out []string
@@ -532,7 +532,7 @@ func TestPointsTheLaterOfTwoRepliesWins(t *testing.T) {
 	t.Errorf("the points are %q, as the first reply said", statesOf(lists()[0]))
 }
 
-// A later reply can take back a "done". His next message, sent meanwhile,
+// A later reply can take back a "done". The user's next message, sent meanwhile,
 // clears away only what is settled once that has been read.
 func TestPointsTakenBackAsHeSendsMore(t *testing.T) {
 	srv, hook, lists := pointsTab(t, false)

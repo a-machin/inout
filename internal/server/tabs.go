@@ -788,7 +788,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 }
 
 // newFloatShell is NewFloatShell for one a session opens: by, nil when it's
-// Ash, may type in it and close it, and it's agent's doing.
+// the user, may type in it and close it, and it's agent's doing.
 func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener, agent string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
@@ -1959,7 +1959,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	e := ts.tabs[id]
 	changed := false
 	if e != nil && !e.typedIn && (e.tab.Record.LastRan == "" || e.tab.Record.RanBefore != "") {
-		ran = "" // what a shell runs as it starts isn't Ash's
+		ran = "" // what a shell runs as it starts isn't the user's
 	}
 	if e != nil && e.tab.Term == tm {
 		if args == nil {

@@ -379,7 +379,7 @@ func moveAside(path string) (string, error) {
 	aside := path + ".unreadable"
 	for n := 2; ; n++ {
 		// Only a file is a copy to keep; renaming onto anything else fails
-		// or replaces nothing of Ash's.
+		// or replaces nothing of the user's.
 		if fi, err := os.Lstat(aside); err != nil || !fi.Mode().IsRegular() {
 			return aside, os.Rename(path, aside)
 		}
@@ -1986,7 +1986,7 @@ func (s *Server) holdInput(id string) func() {
 	return release
 }
 
-// typedLost tells Ash, in every window's bottom bar, that something typed in tab
+// typedLost tells the user, in every window's bottom bar, that something typed in tab
 // id was dropped, by them or for a session (a post, say).
 func (s *Server) typedLost(id string) {
 	tab := s.tabs.Get(id)

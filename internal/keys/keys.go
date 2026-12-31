@@ -205,7 +205,7 @@ const (
 	// swapping, filling the panel with a pane and taking one out.
 	ArrangePanes Action = "arrange-panes"
 
-	// SplitLast puts the session Ash was last in beside this one, and SplitMain
+	// SplitLast puts the session the user was last in beside this one, and SplitMain
 	// the project's main agent, or takes that out again.
 	SplitLast Action = "split-with-last"
 	SplitMain Action = "split-with-main"
@@ -225,7 +225,7 @@ const (
 	FillPanel   Action = "fill-panel"
 	TakeOutPane Action = "take-out-pane"
 	EvenPanes   Action = "even-panes"
-	// LastPane goes to the pane Ash was in before this one.
+	// LastPane goes to the pane the user was in before this one.
 	LastPane Action = "last-pane"
 	// SwapPrevious and SwapNext swap the pane with the one before or after it.
 	SwapPrevious Action = "swap-pane-previous"
