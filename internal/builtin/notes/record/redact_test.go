@@ -160,6 +160,9 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		// A block that isn't seen to close must not take the next name with it before what that's given is found.
 		"password:\n```\n\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n", "DB_PASS:\n```\n$HOME\n" + strings.Repeat("and so on\n", 600) + "token:\n```\nzebra7\n```\n",
 		"password:\n```\n\npassphrase:\nswordfish horse battery zebra7\n", "  password:\n  ```\n\n  passphrase:\n  swordfish horse battery zebra7\n  ```\n",
+		// Long ones, and one in a text that starts inside another.
+		"credentials:\n```\nsk" + "-ant-abcdefghijklmnop\nzebra7 maple\n" + strings.Repeat("and so on\n", 600) + "```\n", "auth:\n```\n\nuser sam zebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
+		"and so on\n```\nThen:\npassword:\n```\n\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n",
 		"password:\n```\n\n| user | login |\n|---|---|\n| sam | zebra7 |\n",
 		`{"credentials": {"a": "x",` + "\n" + strings.Repeat("\"b\": \"zebra7\",\n", 90) + `"c": "d"}}`,
 		"docker login -p zebra7 -u sam registry.example.com", "curl --user-agent soup -u sam:zebra7 https://x.example", "curl -u sam --proxy-user p:zebra7 https://x.example",
@@ -284,6 +287,7 @@ func TestRedactKeepsTheRest(t *testing.T) {
 
 		`{"password": {"type": "string", "minLength": 8}, "b": 1}`, `bash -c "echo hello"`,
 		"auth: oauth2", "auth=oauth2", `{"auth": "oauth2"}`, "--auth oauth2", "sort key=value1", "run --token-file x1y2z3",
+		"Copy this:\n```\nDB_USER=sam\nDB_PASSWORD=\n```\n\nThen start it.\n", "Copy this:\n```\nDB_PASSWORD=\n```\n\n" + strings.Repeat("Then start it.\n", 400) + "```\nmake test\n```\n",
 		"Steps:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "Login:\n```\n\n" + strings.Repeat("make test\n", 600) + "```\n", "DB_PASS:\n```\n$HOME\n```\n",
 		"token => token.id", "password -> hash", "the password field, then the token field", "a password can have an & or a ; in it", "mkdir -p Soup/Photos", "docker run -u 1000 -p 8080:80 soup", "ssh -p 2222 sam@db",
 	} {
@@ -303,7 +307,7 @@ func TestRedactTakesALongOneWhole(t *testing.T) {
 				"fence": "password:\n```\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
 				// What it starts with says nothing of the rest.
 				"fence, an empty line first": "password:\n```\n\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
-				"fence, more empty lines":    "password:\r\n```\r\n \r\n\r\n" + pad + "x\r\n" + strings.Repeat("a zebra7\r\n", size/10) + "```\r\n",
+				"fence, more empty lines":    "password:\r\n```\r\n\r\n \r\n" + pad + "x\r\n" + strings.Repeat("a zebra7\r\n", size/10) + "```\r\n",
 				"fence, a variable first":    "DB_PASS:\n```\n$HOME\n" + pad + "x\n" + strings.Repeat("a zebra7\n", size/9) + "```\n",
 				"one line":                   "password=" + pad + strings.Repeat("zebra7.", size/7),
 			} {

@@ -246,17 +246,15 @@ func redactValues(text string) (cuts []span) {
 // last pass, so what the others find inside a block, or after one that never closes,
 // is gone by now. All this does is take more.
 func redactBlocks(text string) (cuts []span) {
-	const space = " \t\n\v\f\r"
-	for from := 0; ; {
-		n := strings.Index(text[from:], "\n```")
-		if n < 0 {
-			return cuts
+	fences, balanced := fencesIn(text)
+	from := 0
+	for _, f := range fences {
+		if f.at < from {
+			continue // it closes the one before
 		}
-		at := from + n + 1
-		from = at + len("```")
 		// The name is at the end of the last line before it that isn't empty.
-		until := len(strings.TrimRight(text[:at], space))
-		line := text[max(lineStart(text, until), until-weakLine):at]
+		until := len(strings.TrimRight(text[:f.at], " \t\n\v\f\r"))
+		line := text[max(lineStart(text, until), until-weakLine):f.at]
 		var m []int
 		if strings.ContainsAny(line, ":=>→") {
 			for _, one := range nameAndSeparator().FindAllStringSubmatchIndex(line, -1) {
@@ -269,34 +267,76 @@ func redactBlocks(text string) (cuts []span) {
 			continue
 		}
 		name, separator := strings.TrimLeft(line[m[2]:m[3]], "-"), line[m[3]:m[1]]
-		sure := hasSecret(name, "", false)
-		if !sure && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
+		sure, isKey := hasSecret(name, "", false), strings.EqualFold(name, "key")
+		given := separator[0] == '"' && !isKey && givenName().MatchString(name) // "auth":
+		if !sure && !given && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
 			strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
 			continue
 		}
-		start := lineAfter(text, at)
+		if f.closes {
+			// A sample that ends in DB_PASS= has what's written about it below. But
+			// in a text that starts inside a block it's the other way round.
+			ranOut.Add(1) // balanced is about the whole text
+			if balanced {
+				continue
+			}
+		}
+		start := lineAfter(text, f.at)
 		if strings.HasPrefix(text[start:], "```") {
 			continue // there's nothing in it
 		}
-		end, next := len(text), len(text)
+		end, next := 0, 0
 		if n := strings.Index(text[start:], "\n```"); n >= 0 {
 			end = start + n
 			next = end + len("\n```")
 		} else {
 			// It never closes, so only its first line that isn't empty is taken.
 			ranOut.Add(1)
-			for end = lineEnd(text, start); start < len(text) && strings.TrimSpace(text[start:end]) == ""; end = lineEnd(text, start) {
+			end = lineEnd(text, start)
+			for start < len(text) && strings.TrimSpace(text[start:end]) == "" {
 				start = lineAfter(text, start)
+				end = lineEnd(text, start)
 			}
+			next = end
 		}
-		it := text[start:end]
-		if strings.TrimSpace(it) == "" || already(text, start) || isPlaceholder(strings.TrimSpace(it)) ||
-			sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, false, false) {
+		left := strings.ReplaceAll(text[start:end], redacted, "") // the others may have had some of it
+		if only := strings.TrimSpace(left); only == "" || isPlaceholder(only) ||
+			sure && !hasSecret(name, left, false) || !sure && !weakGives(name, left, !isKey, false) {
 			continue
 		}
-		cuts = append(cuts, span{start, end, gone(it)})
+		cuts = append(cuts, span{start, end, gone(text[start:end])})
 		from = next
 	}
+	return cuts
+}
+
+// fence is a line that starts with ```, and whether it closes a block, going by
+// those before it.
+type fence struct {
+	at     int
+	closes bool
+}
+
+// fencesIn is text's fences, and whether each block in it closes. One with a word
+// after it, as in ```go, never closes one.
+func fencesIn(text string) (fences []fence, balanced bool) {
+	open := false
+	for at := 0; at < len(text); at = lineAfter(text, at) {
+		if !strings.HasPrefix(text[at:], "```") {
+			n := strings.Index(text[at:], "\n```")
+			if n < 0 {
+				break
+			}
+			at += n + 1
+		}
+		after := strings.TrimSpace(strings.TrimLeft(text[at:lineEnd(text, at)], "`"))
+		if strings.Contains(after, "`") {
+			continue // ```x``` on one line
+		}
+		closes := open && after == ""
+		fences, open = append(fences, fence{at, closes}), !closes
+	}
+	return fences, !open
 }
 
 // lineAfter is where the line after at's starts, or the end of text.
