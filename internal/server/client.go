@@ -91,6 +91,7 @@ type client struct {
 	takesChanges bool
 	takesAsks    bool      // its hello said it shows InOut's own questions
 	takesActs    bool      // and that it does what an agent asks of it (act.go)
+	marksRead    bool      // it marks the keys it lets through with Read (toread.go)
 	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
 	front        protocol.Front   // how a click on a notification brings it up (clicked.go)
@@ -390,6 +391,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
 		c.front = frontOf(m.Front)
+		c.marksRead = m.MarksRead
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
@@ -441,6 +443,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
+			if c.unread(id, m, tm) {
+				return
+			}
 			c.srv.tabs.keyed(id)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
@@ -453,6 +458,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypePaste:
 		c.inputIn(m, "a paste", func(id string, tm *term.Term) {
+			if c.unread(id, m, tm) {
+				return
+			}
 			if m.Text != "" {
 				c.srv.drafting(id, true)
 			}
@@ -1220,7 +1228,8 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		if !in.untilStarted(c.srv, typed) {
 			return
 		}
-		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
+		clears := m.Key != nil && m.Key.Interrupts() // it runs nothing, so it never waits
+		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) && !clears {
 			// Pressed before they can have read what was typed for them. The wait
 			// starts again, or a held enter, or a line still being typed, would
 			// outlast it.
@@ -2112,6 +2121,7 @@ func (c *client) runView(v *view) {
 	var lastWheel, lastMouse, lastMotion bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
+	c.tellToRead(v.tab)
 	for {
 		select {
 		case <-v.stop:

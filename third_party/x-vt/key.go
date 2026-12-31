@@ -27,6 +27,9 @@ func (e *Emulator) SendKey(k uv.KeyEvent) {
 	e.sendInput(e.keySequence(k))
 }
 
+// KeySequence is what SendKey would send the program for k.
+func (e *Emulator) KeySequence(k uv.KeyEvent) string { return e.keySequence(k) }
+
 // keySequence returns the bytes a key event sends to the program.
 func (e *Emulator) keySequence(k uv.KeyEvent) string {
 	var seq string

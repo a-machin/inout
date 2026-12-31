@@ -617,8 +617,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
-		m.behind = false // a terminal may not say the window is back
-		m.noJump()       // before it is handled, which may ask again
+		m.back()   // a terminal may not say the window is
+		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && isEnter(k.Code, k.Mod) {
@@ -771,7 +771,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.FocusMsg:
-		m.behind = false
+		m.back()
 	case tea.BlurMsg:
 		m.behind = true
 		m.hover.on = false

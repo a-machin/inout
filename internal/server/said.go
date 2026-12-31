@@ -140,7 +140,7 @@ func takesWake(tab *Tab) bool {
 // newRun gives r's agent, just started, an id of its own, and forgets what a
 // shell before it ran.
 func newRun(r *store.TabRecord) {
-	r.Run, r.Ran = "", nil
+	r.Run, r.Ran, r.ToRead = "", nil, false
 	if r.Kind == agentKind {
 		r.Run = newID()
 	}

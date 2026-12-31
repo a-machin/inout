@@ -573,3 +573,16 @@ func shellsLook(t *testing.T) *harness {
 	fillScreen(h, "s1", h.m.openScope().Inner(h.m).H, shellScreen)
 	return h
 }
+
+// A goto typed in the float leaves it up, and the bar says that the keys still
+// go to it, not to the session that now shows round it.
+func TestTheBarSaysTheKeysAreStillTheFloats(t *testing.T) {
+	h := listWindow(t, "a1")
+	toggled(t, h, ownShell("s1", "", "zsh", 20))
+	typeText(h, "goto")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a2", Focused: "a2"})
+	wantShell(t, h, "after the goto", GlobalFloat, "s1")
+	if !strings.Contains(h.m.notice, "your keys still go to the global float over it") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}

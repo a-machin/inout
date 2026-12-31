@@ -35,7 +35,7 @@ func commandEntered(t *testing.T) (h *harness, clock *time.Time) {
 		t.Fatalf("the terminal was asked %d times as the command was coming", len(h.m.readAsks))
 	}
 	answer(h)
-	h.server(protocol.Message{Type: protocol.TypeTyped, ID: ask, Tab: "o", Text: "rm -rf cache/old"})
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, ID: ask, Tab: "o", Text: "rm -rf cache/old"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
 	return h, clock
 }
@@ -81,6 +81,7 @@ func TestAHeldEnterNeverRunsACommand(t *testing.T) {
 	if !keySent(h, "enter") {
 		t.Fatal("a new enter did nothing")
 	}
+	h.server(protocol.Message{Type: protocol.TypeTypedOver, Tab: "o"})
 	if !keySent(h, "enter") {
 		t.Error("the shell isn't an ordinary one after it")
 	}
@@ -265,7 +266,7 @@ func TestALostAnswerDoesntStopEnterForGood(t *testing.T) {
 		t.Fatal("the first command")
 	}
 	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
-	h.server(protocol.Message{Type: protocol.TypeTyped, ID: "new-9", Tab: "o", Text: "make"})
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, ID: "new-9", Tab: "o", Text: "make"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> make"}})
 	waited(h, clock, repeatWithin, false)
 	late(h, clock)
@@ -319,13 +320,83 @@ func TestAnEnterElsewhereDoesntStopTheNext(t *testing.T) {
 	}
 }
 
-// ctrl+c clears the command, so what's entered after is the user's own.
-func TestClearingTheCommandEndsTheGuard(t *testing.T) {
+// ctrl+c can always clear the command, and what's typed after goes as usual.
+func TestClearingTheCommand(t *testing.T) {
 	h, clock := commandEntered(t)
+	if !keySent(h, "ctrl+c") {
+		t.Error("ctrl+c did nothing before the command was read")
+	}
 	waited(h, clock, repeatWithin, true)
-	h.m.enters++ // one elsewhere
 	if !keySent(h, "ctrl+c") || !keySent(h, "l") || !keySent(h, "enter") {
 		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// ctrl+c in a shell's history search puts the command back, so an enter that
+// may be held still does nothing.
+func TestCtrlCDoesntEndTheGuard(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	keySent(h, "ctrl+c")
+	h.m.enters, h.m.enterAt = h.m.enters+1, h.m.now() // one held from elsewhere
+	if keySent(h, "enter") {
+		t.Error("it went")
+	}
+}
+
+// An enter that only adds a line isn't the one that runs it.
+func TestALineAddedToTheCommand(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "alt+enter") {
+		t.Fatalf("it says %q", h.m.notice)
+	}
+	if keySent(h, "enter") {
+		t.Error("the one after it went at once")
+	}
+}
+
+// Told that there's none as it goes to the shell, a window still keeps back what
+// would come before one on its way.
+func TestACommandOnItsWayIsntOver(t *testing.T) {
+	h, _ := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
+	h.server(protocol.Message{Type: protocol.TypeTypedOver, Tab: "o"})
+	if keySent(h, "x") {
+		t.Error("a key went in before it")
+	}
+}
+
+// Entered in another window, there's nothing left to read.
+func TestACommandEnteredElsewhere(t *testing.T) {
+	h, _ := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTypedOver, Tab: "o"})
+	if !keySent(h, "l") || !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// The user was in another program, where enter was held as this window came
+// back.
+func TestAWindowBehindAnotherHasntReadIt(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	h.update(tea.BlurMsg{})
+	*clock = clock.Add(time.Minute)
+	h.update(tea.FocusMsg{})
+	if keySent(h, "enter") {
+		t.Error("one went as the window came back")
+	}
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+
+	h, clock = commandEntered(t)
+	h.update(tea.BlurMsg{})
+	waited(h, clock, time.Minute, true)
+	if h.m.toRead["o"].read {
+		t.Error("it's taken to be read behind another window")
 	}
 }
 
@@ -333,7 +404,7 @@ func TestClearingTheCommandEndsTheGuard(t *testing.T) {
 func TestAnEnterBeforeTheCommandShows(t *testing.T) {
 	h, clock := commandEntered(t)
 	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
-	h.server(protocol.Message{Type: protocol.TypeTyped, ID: "new-9", Tab: "o", Text: "make demo"})
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, ID: "new-9", Tab: "o", Text: "make demo"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> "}})
 	waited(h, clock, repeatWithin, true)
 	if keySent(h, "enter") {
@@ -390,5 +461,177 @@ func TestACommandNotDrawnIsntRead(t *testing.T) {
 	}
 	if h.m.inView("o") {
 		t.Error("one under a column that's slid out counts as in view")
+	}
+}
+
+// besideTheCommand is a window that asked for nothing, on another tab than "o",
+// where the server has a command for the user to read.
+func besideTheCommand(t *testing.T) (h *harness, clock *time.Time, show func(tab string)) {
+	t.Helper()
+	h = commandsWindow(t)
+	clock = clocked(h)
+	answer(h)
+	h.m.termAnswers = true
+	show = func(tab string) {
+		t.Helper()
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Project: "p", Projects: h.m.projects, Focused: tab})
+		if tab == "o" {
+			h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, Tab: tab, Text: "rm -rf cache/old"})
+		}
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: tab, Focused: tab, Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
+		if h.m.termID() != tab {
+			t.Fatalf("the window is on %q", h.m.termID())
+		}
+	}
+	for _, tab := range h.m.allTabs {
+		if tab.ID != "o" {
+			show(tab.ID)
+			break
+		}
+	}
+	return h, clock, show
+}
+
+// markedEnter presses enter, and reports whether it went, marked as read.
+func markedEnter(t *testing.T, h *harness) bool {
+	t.Helper()
+	h.srv.take()
+	h.update(key("enter"))
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey {
+			if !m.Read {
+				t.Error("it went without its mark")
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// Held in the palette, as it takes a second window to the shell.
+func TestAHeldEnterInAnotherWindowDoesntRunACommand(t *testing.T) {
+	h, clock, _ := besideTheCommand(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "open one")
+	h.update(key("enter"))
+	if h.m.termID() != "o" || h.m.shell.float != nil {
+		t.Fatalf("the palette took the window to %q", h.m.termID())
+	}
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, Tab: "o", Text: "rm -rf cache/old"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Focused: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
+	for i := range 40 {
+		if *clock = clock.Add(40 * time.Millisecond); markedEnter(t, h) {
+			t.Fatalf("repeat %d went to the shell", i)
+		}
+	}
+	if !strings.Contains(h.m.notice, "holding down") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("a new one did nothing: %q", h.m.notice)
+	}
+}
+
+// Nothing was held, so the first enter there runs it.
+func TestACalmEnterInAnotherWindowRunsACommand(t *testing.T) {
+	h, clock, show := besideTheCommand(t)
+	*clock = clock.Add(time.Minute)
+	show("o")
+	waited(h, clock, readFor, true)
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// The server dropped an enter and has restarted, so it can't say what the
+// command is. It's on the screen by then.
+func TestACommandTheServerCantSayAnyMore(t *testing.T) {
+	h, clock, show := besideTheCommand(t)
+	show("o")
+	delete(h.m.toRead, "o")
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, Tab: "o"})
+	if markedEnter(t, h) {
+		t.Fatal("one went at once")
+	}
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// Told again, a window doesn't start again.
+func TestTellingAWindowTwiceChangesNothing(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	h.server(protocol.Message{Type: protocol.TypeTyped, Read: true, Tab: "o", Text: "rm -rf cache/old"})
+	if !markedEnter(t, h) {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// The server says when the command has been entered: an enter may have done
+// something else in the shell. Until then what's typed is marked, and an enter
+// may be held.
+func TestAnEnterIsntTakenToHaveRunTheCommand(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Fatalf("it says %q", h.m.notice)
+	}
+	h.update(key("l"))
+	if sent := h.srv.last(t, protocol.TypeKey); !sent.Read {
+		t.Error("a letter after it went without its mark")
+	}
+	if markedEnter(t, h) {
+		t.Error("another enter went at once")
+	}
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("a new one did nothing: %q", h.m.notice)
+	}
+}
+
+// An older server never says, so there the enter that goes ends it.
+func TestAnOlderServersCommandEndsWithItsEnter(t *testing.T) {
+	h, clock := commandEntered(t)
+	h.m.toRead["o"].told = false
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") || !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// With another window's size, the command can be below what this one draws. A
+// key has the server give the shell this window's size, and does no more.
+func TestACommandOutOfThisWindowsSightIsntRead(t *testing.T) {
+	h, clock := commandEntered(t)
+	rows := h.m.sentShown[0].Rows
+	if h.m.sentShown[0].Tab != "o" {
+		t.Fatalf("it shows %+v", h.m.sentShown)
+	}
+	screen := func(rows int) {
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: rows, Full: true, Lines: map[int]string{rows - 1: "ready> rm -rf cache/old"}})
+	}
+	screen(rows + 5)
+	waited(h, clock, time.Minute, true)
+	h.srv.take()
+	h.update(key("enter"))
+	if sent := h.srv.last(t, protocol.TypeKey); sent.Read {
+		t.Error("an enter went marked as read")
+	}
+	screen(rows)
+	waited(h, clock, repeatWithin, true)
+	if !markedEnter(t, h) {
+		t.Errorf("at its own size it says %q", h.m.notice)
+	}
+}
+
+// ctrl+c on its way before the command keeps it from being typed.
+func TestCtrlCBeforeTheCommandComes(t *testing.T) {
+	h, _ := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
+	if !keySent(h, "ctrl+c") {
+		t.Errorf("it says %q", h.m.notice)
 	}
 }

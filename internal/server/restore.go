@@ -637,7 +637,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		return r
 	})
 	forgetPrompts(&rec)
-	rec.Draft, rec.DraftLeft = false, false // what was half typed went with the old program
+	rec.Draft, rec.DraftLeft, rec.ToRead = false, false, false // what was half typed went with the old program
 	if rec.Kind == "claude" && !rec.Asleep || rec.Kind == agentKind {
 		turn()
 	}
