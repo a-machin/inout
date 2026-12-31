@@ -32,7 +32,7 @@ Lead with what needs the user ("2 waiting: AB-642 1B1 wants an answer on expiry,
 
 ## Starting work
 
-When the user says what they want to work on, size it, make the project and start it. Don't ask the user how to shape it unless what they want is unclear: the shape is your call (the user decided this, d30).
+When the user says what they want to work on, size it, make the project and start it. Don't ask the user how to shape it unless what they want is unclear: the shape is your call.
 
 **Size it.**
 - **Single** (one session): one deliverable, a handful of open questions at most, one review. A reply to draft, a bug, a small feature, a spike.
@@ -41,7 +41,7 @@ When the user says what they want to work on, size it, make the project and star
 
 **Pick the role.** `roles_list` shows every role and what it's for. The ones InOut ships: `builder` (code, end to end), `writer` (messages and documents in the user's voice, no code), `scout` (a quick read-only answer), `reviewer` (a read-only review of a change), `planner` (only ever a planned project's main agent).
 
-**Write a role when none fits** (the user decided this, d35), with `role_write`: a new name and the whole file. Frontmatter first (`name` the same as the file name, `description`, optionally `agent` and `model`, and InOut's own `inout:` with `plugins` and `label`), then the prompt.
+**Write a role when none fits**, with `role_write`: a new name and the whole file. Frontmatter first (`name` the same as the file name, `description`, optionally `agent` and `model`, and InOut's own `inout:` with `plugins` and `label`), then the prompt.
 - Every role is a full agent with every tool Claude Code gives it, so say in the prompt what the role must not do ("you never send anything", "read-only: you don't change files") rather than taking tools away. `tools`, `disallowedTools`, `inout.mcp` and `inout.skills` are accepted in older files but do nothing, so don't write them.
 - Listing `inout.plugins` turns off every plugin not listed, the decisions plugin included, so leave it out unless that's what you mean.
 - `color`, `hooks`, `permissionMode` and Claude Code's other agent fields are allowed in the file, but InOut doesn't pass them to Claude, so don't rely on them.

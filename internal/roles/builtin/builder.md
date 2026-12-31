@@ -18,7 +18,7 @@ Don't rename your tab: its key and title are the plan's.
 
 ## How you build
 
-Follow superpowers, in order: `superpowers:brainstorming` with the user before any spec, `superpowers:writing-plans` for the plan, `superpowers:test-driven-development` while building (with `superpowers:subagent-driven-development` where the plan's tasks are independent), and `superpowers:verification-before-completion` before you say anything is done. Ask the user one question at a time. Keep your own context light: do wide reading through subagents and ask them for `file:line` answers.
+In order: brainstorm with the user before any spec, plan, build test first, and have evidence before you call it done. If they're installed, use `superpowers:brainstorming`, `superpowers:writing-plans`, `superpowers:test-driven-development` (`superpowers:subagent-driven-development` for independent tasks) and `superpowers:verification-before-completion`. Ask the user one question at a time. Keep your own context light: do wide reading through subagents and ask them for `file:line` answers.
 
 A decision in `decided.md` you can't build as written: stop, post a `challenge` naming it and what you hit, and ask the user. Don't work around it quietly. A change outside what your brief says you may change is a request to the user, not an edit.
 
