@@ -82,6 +82,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
+	if m.wordGoesOn(k) {
+		return nil
+	}
 	switch m.mode {
 	case modeCopy:
 		cmd := m.copyKey(msg)

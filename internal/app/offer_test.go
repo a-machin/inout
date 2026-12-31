@@ -61,7 +61,7 @@ func TestOfferKeysWaitFor400ms(t *testing.T) {
 	if !strings.Contains(h.plain(), "Don't open") {
 		t.Fatal("a key in the first 400 ms closed the pop-up")
 	}
-	*now = now.Add(time.Millisecond)
+	*now = now.Add(offerArm) // from the last of them
 	h.press("v")
 	if p := picked(t, h); p.Tab != "b" || p.ID != "o1" || p.Choice != "view" || p.Text != "" {
 		t.Fatalf("pick %+v", p)

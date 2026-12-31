@@ -549,6 +549,8 @@ func (m *Model) programHintsChanged(was []Hint) {
 // field only ends its insert mode: a click on "esc esc cancel" presses it
 // again, so it does what it says. Copy mode's yy and pp are two presses too.
 func (m *Model) pressHint(name string) tea.Cmd {
+	m.clicking = true
+	defer func() { m.clicking = false }()
 	if m.mode == modeCopy && (name == "yy" || name == "pp") {
 		cmd := m.key(keyPress(name[:1]))
 		if m.mode == modeCopy { // else the second would go to the program

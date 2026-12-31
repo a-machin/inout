@@ -28,6 +28,7 @@ type pluginPopup struct {
 	choices              []protocol.Choice
 	sel                  int       // the highlighted row
 	shown                time.Time // when it showed, for the dead time on its keys
+	typed                time.Time // when something was typed at it that wasn't for it, for the same on its answers
 	// typing marks InOut asking whether a plugin may type the body into
 	// the tab: the body is shown whole, and y does nothing while it can't be.
 	typing bool
@@ -128,7 +129,11 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 		m.closePluginPopup()
 		return m.startPrefix()
 	}
-	if m.now().Sub(p.shown) < offerArm {
+	moves := k == "up" || k == "down" || m.set.Vim && (k == "j" || k == "k")
+	if at := m.now(); at.Sub(p.shown) < offerArm || at.Sub(p.typed) < offerArm && !moves && k != "esc" {
+		if oneLetter(k) && !m.clicking {
+			m.notForBox()
+		}
 		return nil
 	}
 	// A choice's own key comes first, so a choice keyed j or k answers.
@@ -136,11 +141,15 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 		if m.typingHidden(p.choices[i].Key) {
 			return nil
 		}
-		m.answerPopup(p.choices[i].Key)
-		return nil
+		answer := func() tea.Cmd { m.answerPopup(p.choices[i].Key); return nil }
+		if !oneLetter(k) {
+			return answer()
+		}
+		return m.answerWith(k, answer)
 	}
-	if !m.set.Vim && (k == "j" || k == "k") {
-		return nil // vim's moves
+	if oneLetter(k) && !moves {
+		m.notForBox() // the start of a word
+		return nil
 	}
 	switch k {
 	case "esc":
@@ -238,7 +247,12 @@ func (m *Model) choiceBoxIn(colour color.Color, footer, title, body string, choi
 	for i, c := range choices {
 		key := cleanLine(c.Key)
 		labels[i] = ansi.Truncate(cleanLine(c.Label), max(limit-ansi.StringWidth(key)-2, 1), "…")
-		rows = append(rows, keyStyle.Render(key)+base.Render("  ")+text.Render(labels[i]))
+		look, words := keyStyle, text
+		if m.answerFaded(c.Key) {
+			look = base.Foreground(t.Muted)
+			words = look
+		}
+		rows = append(rows, look.Render(key)+base.Render("  ")+words.Render(labels[i]))
 	}
 	inner := ansi.StringWidth(" " + title + " ")
 	for _, r := range rows {
@@ -247,7 +261,7 @@ func (m *Model) choiceBoxIn(colour color.Color, footer, title, body string, choi
 	inner = min(inner, limit)
 	hi := lipgloss.NewStyle().Background(t.Selected)
 	for i, c := range choices {
-		if i != sel {
+		if i != sel || m.answerFaded(c.Key) {
 			continue
 		}
 		row := hi.Foreground(t.Focus).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(labels[i])
@@ -403,7 +417,11 @@ func (m *Model) confirmBox() string {
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
-			parts = append(parts, keyLook.Render(a.shown)+words.Render(" "+a.label))
+			key, label := keyLook, words
+			if m.answerFaded(a.press) {
+				key, label = muted.Background(t.KeyCap), muted.Background(t.Button)
+			}
+			parts = append(parts, key.Render(a.shown)+label.Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
 	}
