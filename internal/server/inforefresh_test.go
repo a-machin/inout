@@ -31,9 +31,9 @@ func TestQuietTabsAreLookedAtLessOften(t *testing.T) {
 func TestAQuietTabIsOnlyReadFromFiles(t *testing.T) {
 	setup(t)
 	var facts atomic.Int64
-	was := factsBranch
-	factsBranch = func(string) string { facts.Add(1); return "" }
-	t.Cleanup(func() { factsBranch = was })
+	was := factsPlace
+	factsPlace = func(string) gitPlace { facts.Add(1); return gitPlace{} }
+	t.Cleanup(func() { factsPlace = was })
 	ts := newTabs(t)
 	ts.quietAfter = time.Nanosecond
 	tab, err := ts.New("command", resolved(t), "", []string{"cat"})
