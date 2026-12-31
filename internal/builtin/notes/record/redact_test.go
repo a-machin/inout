@@ -329,9 +329,11 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	// A code that lost its start with a password shows words that weren't seen, and what
 	// was put in place of one key makes a word that's further on too.
 	for text, gone := range map[string]string{
-		"x\u200bpwd: horse\ntoken=zebra7\x1b]0;z horse\n":                        "horse",
-		"ghp_zebra1-x\u200bghp_maple2\npa\u200bssword: ghp_zebra1-xghp_maple2\n": "maple2",
-		"ghp_zebra1-x\u200bghp_maple2 pa\u200bssword: ghp_zebra1-xghp_maple2\n":  "maple2",
+		"x\u200bpwd: horse\ntoken=zebra7\x1b]0;z horse\n":                                "horse",
+		"ghp_zebra1-x\u200bghp_maple2\npa\u200bssword: ghp_zebra1-xghp_maple2\n":         "maple2",
+		"ghp_zebra1-x\u200bghp_maple2 pa\u200bssword: ghp_zebra1-xghp_maple2\n":          "maple2",
+		"Authorization: x\u2028y\npa\u200bssword: horse\ntoken=zebra7\x1b]0;z \u2028w\n": "horse",
+		"password: https://example.com/maple\n\x011\x02":                                 "maple",
 	} {
 		if got := Redact(text); strings.Contains(unseen.Out(got), gone) {
 			t.Errorf("%+q left %+q", text, got)
@@ -341,6 +343,11 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	pem := "-----BEGIN PRIVATE KEY-----\nzebra\nmaple\n-----END PRIVATE KEY-----"
 	if got := Redact("\u200bnotes\n" + pem + "\nthe end\n"); strings.Contains(got, "zebra") || !strings.HasSuffix(got, "\nthe end\n") {
 		t.Errorf("a private key left %+q", got)
+	}
+	for _, s := range []string{"\x011\x02 https://example.com/a", "https://example.com/\x011\x02 \x012\x02"} {
+		if got := Redact(s); got != s {
+			t.Errorf("%+q, which has a link's place in it, became %+q", s, got)
+		}
 	}
 	if s := "a\u200bb"; Redact(s) != s {
 		t.Error("a text with no secret in it changed")

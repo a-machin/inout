@@ -72,15 +72,18 @@ func Through(s, gone string, take func(string) string) string {
 	case asIs == s:
 		return out
 	}
-	// Both found some, and not always the same. take keeps the lines as they are but for
-	// what goes, so each is settled alone. With fewer lines left there's no telling which
-	// is which, and those that differ go.
-	lines, left, had := strings.Split(out, "\n"), strings.Split(Seen(asIs), "\n"), strings.Split(seen, "\n")
+	was := Seen(asIs)
+	if was == out {
+		return out
+	}
+	// Both found some, and not the same. take only ever joins lines, so with as many as
+	// there were each is where it was, and is settled alone. With fewer there's no
+	// telling which is which, and all go.
+	lines, left, had := strings.Split(out, "\n"), strings.Split(was, "\n"), strings.Split(seen, "\n")
+	known := len(lines) == len(had) && len(left) == len(had)
 	for i, l := range lines {
-		same := len(left) == len(lines) && left[i] == l
-		known := len(left) == len(lines) && len(had) == len(lines)
 		switch {
-		case same, known && left[i] == had[i]: // only what's in l went
+		case known && (left[i] == l || left[i] == had[i]): // only what's in l went
 		case known && l == had[i]:
 			lines[i] = left[i]
 		case strings.TrimSpace(l) != "":
@@ -91,7 +94,8 @@ func Through(s, gone string, take func(string) string) string {
 }
 
 // Seen is Out a line at a time, so a terminal code with no end takes only the rest of
-// its line with it, and a line's end stays as it's written.
+// its line with it, and a line's end stays as it's written. It has as many lines as s:
+// an unusual line break is a space in it.
 func Seen(s string) string {
 	if allSeen(s) {
 		return s
@@ -102,7 +106,7 @@ func Seen(s string) string {
 		if allSeen(l) {
 			continue
 		}
-		if l = Out(l); back {
+		if l = strings.ReplaceAll(Out(l), "\n", " "); back {
 			l += "\r"
 		}
 		lines[i] = l

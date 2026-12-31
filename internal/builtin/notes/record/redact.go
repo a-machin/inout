@@ -621,10 +621,13 @@ func redactAsIs(text string) string {
 
 func setLinksAside(text string) (string, []string) {
 	var urls []string
-	text = link().ReplaceAllStringFunc(text, func(url string) string {
-		urls = append(urls, redactURL(url))
+	aside := func(what string) string {
+		urls = append(urls, what)
 		return "\x01" + strconv.Itoa(len(urls)) + "\x02"
-	})
+	}
+	// What looks like a link's place already goes aside too, or a link would be put there.
+	text = linkHeld().ReplaceAllStringFunc(text, aside)
+	text = link().ReplaceAllStringFunc(text, func(url string) string { return aside(redactURL(putLinksBack(url, urls))) })
 	return text, urls
 }
 

@@ -324,6 +324,7 @@ func TestThroughTakesWhatIsHidden(t *testing.T) {
 		// Each hides another copy of one.
 		"x\u200bzebra\nma\u200cple7 xzebra\n":      "x[gone]\n[gone] xzebra\n",
 		"  zebra\u200bs ma\u200cple7 b\r\nthe end": "  [gone]\r\nthe end",
+		"a\u2028b ma\u200cple7\nc":                 "a b [gone]\nc",
 		"maple77\n\x1b]0;build\nand on":            "[gone]\n\nand on",
 		"ma\u200cple77\r\nand on":                  "[gone]\r\nand on",
 		"zebra\u200bs and ma\u200cple77 b":         "[gone]",
