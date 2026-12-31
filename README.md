@@ -1355,6 +1355,12 @@ This guards against a mistake, or an agent that has been misled. It isn't a wall
 
 Updating a tab or all of them, having every working session [finish up and stop](#finish-up-and-stop) or letting them carry on, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on after a sign-in or a limit leaves out sessions in a project that you or its budget asked to stop. Letting everyone carry on, which you're asked about too, starts those that had been told to finish up.
 
+### Words that don't show
+
+Some characters don't show on a screen, and an agent reads them all the same. So InOut takes them out of what others wrote before it gives it to a session or shows it to you: posts, cards, notes, a wait's answer, what one session sends another, and what its tools and plugins say. Where it did, the text says so, such as "(3 hidden characters taken out)". What's stored isn't changed. In the notes tab, which is for editing them, each one has a � in its place.
+
+Joined emoji, flags, and the joiners that Persian, Hindi and other scripts are written with stay. So does what you type or paste into a session, and a command an agent sends to a shell. A role with hidden characters in it can't be saved by an agent until they're out.
+
 ### How main agents do it
 
 - **Your answers stay yours.** No session types into a tab with a permission prompt or a question up. In a tab it didn't open, a main agent doesn't type while you have something half typed either, or while the shell is running a program, which may be asking something. The tool says which it was. The forum, board, notes, plugins' panels and plugins' own tabs, such as Weekly suggestions, are never typed into.

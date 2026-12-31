@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -441,6 +442,15 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 		Body: fmt.Sprintf("It's a Claude session for the whole of %s. It answers questions about the repo and keeps notes on it that the repo's other sessions can read. It opens in %s.", claude.OneLine(repo), where)}, nil
 }
 
+// noneHidden refuses a role that has characters in it that don't show: it's kept
+// as it's written, and the user is asked about what they see.
+func noneHidden(content string) error {
+	if _, n := unseen.Count(content); n > 0 {
+		return fmt.Errorf("the role has %d characters in it that don't show, which the user couldn't see: take them out", n)
+	}
+	return nil
+}
+
 func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
 	var a struct {
 		Name    string `json:"name"`
@@ -451,6 +461,9 @@ func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	}
 	if a.Name == roles.Harness {
 		return q, errors.New("the harness role is InOut's own and can't be written")
+	}
+	if err := noneHidden(a.Content); err != nil {
+		return q, err
 	}
 	r, err := roles.Parse(a.Name, a.Content)
 	if err != nil {

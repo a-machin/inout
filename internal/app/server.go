@@ -14,10 +14,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // listen waits for the server's next message. The window is drawn once after
@@ -352,7 +355,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeTyped:
 		m.commandTyped(msg.ID, msg.Tab, msg.Text)
 	case protocol.TypeInfo:
-		m.notice = msg.Text
+		m.notice = unseen.Said(ansi.Strip(msg.Text))
 		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {
 			delete(m.toRead, msg.Tab) // it wasn't typed
 		}
@@ -390,7 +393,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.shell.list.projectRefused(msg.ID)
 		if msg.ID != "" || m.stoppedAt.IsZero() {
-			m.notice = msg.Text // else it's about a key for what has gone, and the bar says what did
+			m.notice = unseen.Said(ansi.Strip(msg.Text)) // else it's about a key for what has gone, and the bar says what did
 		}
 		m.newAsks = slices.DeleteFunc(m.newAsks, func(a tabAsk) bool { return a.id == msg.ID })
 		if msg.ID != "" && msg.ID == m.reopenAsked {

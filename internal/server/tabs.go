@@ -35,6 +35,7 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // defaultCols and defaultRows size a tab until a client shows it.
@@ -473,6 +474,7 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 type Opening struct {
 	Kind, Cwd, Name string
 	Prompt          string   // a Claude tab's first prompt
+	Own             bool     // Prompt is the user's own words, which go as they are (Open only)
 	Resume          string   // a Claude tab resumes this session rather than starting one
 	Argv            []string // a command tab's program
 	Group           string
@@ -527,6 +529,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	cwd := o.Cwd
 	if cwd == "" && from != nil {
 		cwd = from.Record.Cwd
+	}
+	if !o.Own {
+		o.Prompt = unseen.Said(o.Prompt)
 	}
 	rec, first, err := ts.openingRecord(o, cwd)
 	if err != nil {
@@ -599,6 +604,7 @@ func (ts *Tabs) openingRecord(o Opening, cwd string) (rec store.TabRecord, first
 // OpenedBy records the plugin, so it may close the tab. No window's focus
 // moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
+	o.Prompt = unseen.Said(o.Prompt)
 	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, "", o.Argv)
 	if err != nil {
 		return nil, err

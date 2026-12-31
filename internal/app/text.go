@@ -2,10 +2,12 @@ package app
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -22,7 +24,8 @@ func cleanLine(s string) string {
 		}
 		return claude.Shorten(s, claude.OneLineLength)
 	}
-	return claude.OneLine(ansi.Strip(s))
+	s, hidden := noneHidden(s)
+	return claude.OneLine(s) + unseen.Note(hidden)
 }
 
 // cleanWhole is text from a plugin, Claude or a program's command line as
@@ -31,7 +34,20 @@ func cleanWhole(s string) string {
 	if isPlain(s) {
 		return strings.TrimSpace(s)
 	}
-	return claude.OneLineWhole(ansi.Strip(s))
+	s, hidden := noneHidden(s)
+	return claude.OneLineWhole(s) + unseen.Note(hidden)
+}
+
+// noneHidden is s without escape codes, control characters and what else doesn't show,
+// and how many of the last there were. A program's bell in its title, say, is
+// nothing to tell anyone of.
+func noneHidden(s string) (string, int) {
+	return unseen.Count(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(ansi.Strip(s), "")))
 }
 
 // isPlain reports whether s has nothing to clean but spaces at its ends, as
@@ -42,6 +58,9 @@ func isPlain(s string) bool {
 		if claude.Unsafe(r) || r == utf8.RuneError || r == '\u2028' || r == '\u2029' {
 			return false
 		}
+	}
+	if out, hidden := unseen.Count(s); hidden > 0 || out != s {
+		return false
 	}
 	return true
 }

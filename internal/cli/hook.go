@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/shellcmd"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -319,6 +320,7 @@ func secondCopy(ctx context.Context, tab string, ev claude.Event) string {
 // writeRefusal prints Claude Code's hook output that stops a tool call, with
 // why for Claude to read.
 func writeRefusal(w io.Writer, event, why string) {
+	why = unseen.Said(why)
 	type specific struct {
 		HookEventName            string `json:"hookEventName"`
 		PermissionDecision       string `json:"permissionDecision"`
@@ -372,7 +374,8 @@ func forumText(tab string) (string, forumGiven) {
 	for _, p := range f.Posts {
 		given.IDs = append(given.IDs, p.ID)
 		from := p.From.Name()
-		lines := strings.Split(strings.TrimSpace(p.Text), "\n")
+		shown, hidden := unseen.Count(p.Text)
+		lines := strings.Split(strings.TrimSpace(shown), "\n")
 		cut := len(lines) > postLines
 		if cut {
 			lines = lines[:postLines]
@@ -381,7 +384,7 @@ func forumText(tab string) (string, forumGiven) {
 		if p.Corrects != "" {
 			id += ", corrects " + p.Corrects
 		}
-		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + strings.Join(lines, "\n"))
+		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + unseen.With(strings.Join(lines, "\n"), hidden))
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
@@ -408,6 +411,7 @@ func forumText(tab string) (string, forumGiven) {
 // PostToolUseFailure or UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
+	a.Context, a.Block = unseen.Said(a.Context), unseen.Said(a.Block)
 	var out any
 	switch {
 	case event == "SessionStart":

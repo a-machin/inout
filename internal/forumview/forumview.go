@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -665,7 +666,7 @@ func (m *Model) colour(name string) color.Color {
 // clean is s with escape sequences and control characters taken out, as
 // a post is anyone's text: tabs become spaces, and line breaks stay.
 func clean(s string) string {
-	s = strings.ReplaceAll(ansi.Strip(s), "\t", "    ")
+	s = strings.ReplaceAll(unseen.Said(ansi.Strip(s)), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1

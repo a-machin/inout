@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -799,6 +800,7 @@ func wakeText(p work.Post) string {
 	}
 	from, kind := typedLine(from), typedLine(p.Kind)
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
+	first, hidden := unseen.Count(first)
 	first = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
 			return ' '
@@ -808,19 +810,27 @@ func wakeText(p work.Post) string {
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."
 	if r := []rune(first); len(r) > wakeLine {
-		first, end = strings.TrimSpace(string(r[:wakeLine-3])), "..."
+		first = strings.TrimSpace(string(r[:wakeLine-3])) + "..."
+		end = ""
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, kind, first, end, work.ReadFrom(p.ID))
+	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, kind, first+unseen.Note(hidden), end, work.ReadFrom(p.ID))
 }
 
 // typedLine is others' words on one line, for InOut to type into a session: no
-// character of theirs can press a key there.
-func typedLine(text string) string { return claude.OneLineWhole(ansi.Strip(text)) }
+// character of theirs can press a key there, and what doesn't show is taken out
+// and said to be.
+func typedLine(text string) string {
+	text, hidden := unseen.Count(ansi.Strip(text))
+	return claude.OneLineWhole(text) + unseen.Note(hidden)
+}
 
 // typedWhole is typedLine with all of it and its line breaks.
-func typedWhole(text string) string { return claude.Lines(ansi.Strip(text), math.MaxInt) }
+func typedWhole(text string) string {
+	text, hidden := unseen.Count(ansi.Strip(text))
+	return unseen.With(claude.Lines(text, math.MaxInt), hidden)
+}
 
 // projectRecords is the records of the tabs in project.
 func projectRecords(tabs []*Tab, project string) []store.TabRecord {

@@ -18,7 +18,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/barorder"
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/textbox"
@@ -65,7 +64,7 @@ func findPosts(posts []protocol.ProjectPost) []findPost {
 		text := strings.TrimSpace(noCodes(p.Post.Text))
 		line, _, _ := strings.Cut(text, "\n")
 		key, _, _ := strings.Cut(p.Post.From, " ")
-		out[i] = findPost{project: p.Project, id: p.Post.ID, line: claude.OneLineWhole(line),
+		out[i] = findPost{project: p.Project, id: p.Post.ID, line: cleanWhole(line),
 			text: strings.ToLower(text), key: strings.ToLower(key)}
 	}
 	return out
@@ -472,7 +471,7 @@ func recordLines(r *protocol.SessionRecord) []string {
 	}
 	var out []string
 	for _, l := range strings.Split(strings.Join(texts, "\n"), "\n") {
-		if l = claude.OneLineWhole(ansi.Strip(l)); l != "" && !slices.Contains(out, l) {
+		if l = cleanWhole(l); l != "" && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
 	}

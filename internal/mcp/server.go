@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -321,8 +322,8 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	rules, err := s.pluginInstructions(ctx, false)
 	s.rulesMissing = err != nil
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
-		&sdk.ServerOptions{Instructions: Instructions + rules})
-	m.AddReceivingMiddleware(shortSchemas)
+		&sdk.ServerOptions{Instructions: Instructions + unseen.Said(rules)})
+	m.AddReceivingMiddleware(shortSchemas, noneUnseen)
 	add(m, s, "whoami", "This tab's id, name, project, role, key, parent and state, its project's main agent (main), and its repo's home project (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "This project's tabs and any this session opened, or with all every project's: each one's number, project, role, key, title, parent, group, state and idle seconds. state is working, needs_you, done, error (why is in stopped), paused by the user, or asleep to save memory. background counts what it left running.",
@@ -525,7 +526,9 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
 			continue
 		}
-		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
+		in, hidden := cleanJSON(t.InputSchema)
+		about, more := unseen.Count(t.Description)
+		m.AddTool(&sdk.Tool{Name: t.Name, Description: unseen.With(about, hidden+more), InputSchema: in}, s.pluginToolHandler(t.Name))
 	}
 	return nil
 }

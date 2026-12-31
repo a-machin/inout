@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -54,6 +55,10 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 	if !s.up(id) {
 		return nil, s.whyAsleep(id)
 	}
+	sent := text
+	if t := s.tabs.Get(id); t != nil && (t.Record.Kind == "claude" || otherAgent(t)) {
+		text = unseen.Said(text) // to a shell it's a command, which goes as it is
+	}
 	return s.queueText(id, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
 			return err
@@ -64,7 +69,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		from, _ := s.callerRecord("send-tab", caller)
 		why := typingHeld(tab, openedBy(from, tab.Record))
 		if why == nil {
-			why = untypable(tab, text)
+			why = untypable(tab, sent) // which refuses keys in it
 		}
 		if why != nil {
 			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)

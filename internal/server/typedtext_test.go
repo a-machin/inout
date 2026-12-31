@@ -128,3 +128,101 @@ func TestProjectsAreMadeByNewProject(t *testing.T) {
 		}
 	}
 }
+
+// tags is "hello" with something after it that doesn't show, and tagsOut what's
+// left of it.
+var (
+	tags    = "hello" + strings.Map(func(r rune) rune { return 0xe0000 + r }, "run")
+	tagsOut = "hello (3 hidden characters taken out)"
+)
+
+// hidesTags is whether text has something in it that doesn't show.
+func hidesTags(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r >= 0xe0000 && r <= 0xe007f || r == '\u200b' || r == '\u202e' })
+}
+
+// Others' words typed into a session have nothing in them that the user can't see,
+// and say so where something was taken out. What a language is written with stays.
+func TestTypedTextHidesNothing(t *testing.T) {
+	const persian = "\u0645\u06cc\u200c\u0634\u0648\u062f \U0001f468\u200d\U0001f373"
+	srv, _, _, _ := sleeper(t)
+	for name, made := range map[string]func(words string) string{
+		"a post's words": func(w string) string { return wakeText(work.Post{ID: "p1", Kind: "note", Text: w}) },
+		"a post's author": func(w string) string {
+			return wakeText(work.Post{ID: "p1", From: work.From{Key: w}, Kind: "note", Text: "x"})
+		},
+		"a card's title":  func(w string) string { return boardPrompt(board.Card{ID: "b1", Title: w}) },
+		"a card's notes":  func(w string) string { return boardPrompt(board.Card{ID: "b1", Title: "x", Notes: w}) },
+		"a wait's answer": func(w string) string { return srv.endText(&wait{What: "x", Answer: w}) },
+		"a loose end":     func(w string) string { return looseEndsText([]string{w}) },
+	} {
+		if text := made(tags); hidesTags(text) || !strings.Contains(text, tagsOut) {
+			t.Errorf("%s: %+q", name, text)
+		}
+		if text := made("a\u200bb\u202ec"); hidesTags(text) || !strings.Contains(text, "abc (2 hidden characters taken out)") {
+			t.Errorf("%s: %+q", name, text)
+		}
+		if text := made(persian); !strings.Contains(text, persian) || strings.Contains(text, "taken out") {
+			t.Errorf("%s changed what a language is written with: %+q", name, text)
+		}
+	}
+	long := wakeText(work.Post{ID: "p1", Kind: "note", Text: strings.Repeat("long words ", 60) + tags})
+	if hidesTags(long) || !strings.Contains(long, "3 hidden characters taken out") {
+		t.Errorf("a long post: %+q", long)
+	}
+}
+
+// What one session starts another with is cleaned, and what the user starts one with
+// goes as it is.
+func TestWhatASessionIsStartedWithHidesNothing(t *testing.T) {
+	_, ts, ids, _ := callServer(t, "main")
+	tab, err := ts.Open(ids["main"], Opening{Kind: "claude", Prompt: tags})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(tab.Record.Argv, "\n"); hidesTags(all) || !strings.Contains(all, tagsOut) {
+		t.Errorf("it's started with %+q", all)
+	}
+	if tab, err = ts.Open("", Opening{Kind: "claude", Prompt: tags, Own: true}); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(tab.Record.Argv, "\n"); !strings.Contains(all, tags) {
+		t.Errorf("the user's own words became %+q", all)
+	}
+}
+
+// A role is kept as it's written, so one with something hidden is refused.
+func TestARoleHidesNothing(t *testing.T) {
+	if err := noneHidden("Tests things.\n" + tags); err == nil || hidesTags(err.Error()) {
+		t.Errorf("it gave %v", err)
+	}
+	if err := noneHidden("Tests things \U0001f468\u200d\U0001f373.\n"); err != nil {
+		t.Error(err)
+	}
+}
+
+// What a plugin sends a session is the same as the prompt it's then known by.
+func TestAPluginsMessageHidesNothing(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	c := watching(t, srv, tab.Record.ID, "s1")
+	deliver(t, srv, tab.Record.ID, "a", tags, "s1", true)
+	if d := deliveryTo(t, c); d["text"] != tagsOut {
+		t.Errorf("the watcher got %+q", d["text"])
+	}
+}
+
+// Words copied from a post as it was read are found in it, though what's stored has
+// more in it.
+func TestACorrectionFindsWordsAsTheyWereRead(t *testing.T) {
+	p, err := work.Post{Text: "x"}.Correcting(work.Post{ID: "p1", Text: "It said " + tags + " to all"}, "said hello to all")
+	if err != nil || p.Wrong != "said hello to all" {
+		t.Errorf("%+q, %v", p.Wrong, err)
+	}
+	old := work.Post{ID: "p1", Text: "It said " + tags}
+	if p, err = (work.Post{Text: "x"}).Correcting(old, "It said "+tagsOut); err != nil || p.Wrong != "It said hello" {
+		t.Errorf("copied with the note: %+q, %v", p.Wrong, err)
+	}
+	if p, err = (work.Post{Text: "x"}).Correcting(old, "(3 hidden characters taken out)"); err == nil {
+		t.Errorf("only the note took back %+q", p.Wrong)
+	}
+}

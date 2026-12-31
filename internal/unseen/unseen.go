@@ -9,6 +9,8 @@ package unseen
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,6 +27,7 @@ const (
 	mostInWord  = 3 // joiners and the like in one word
 	leastInWord = 2 // letters between two breaks
 	mostInEmoji = 3 // joiners in one emoji: a family of four has three
+	mostMarks   = 4 // accents and strokes on one letter, which could be drawn over each other
 )
 
 // Out is s without what doesn't show.
@@ -41,10 +44,22 @@ func Count(s string) (string, int) {
 
 // Said is Out, saying at its end when something was taken out. What's shown to the
 // user or given to an agent goes through this, so neither takes it for the whole.
-func Said(s string) string {
-	s, n := Count(s)
+func Said(s string) string { return With(Count(s)) }
+
+// With is s with the note that n characters were taken out of it. After a block of
+// code it's a paragraph of its own, or the block wouldn't end.
+func With(s string, n int) string {
+	if end := strings.TrimRight(s, " \n"); n > 0 && (strings.HasSuffix(end, "```") || strings.HasSuffix(end, "~~~")) {
+		return end + "\n\n" + Note(n)[1:]
+	}
 	return s + Note(n)
 }
+
+// Unnoted is s without the notes Said puts in: words copied from a text that had
+// one, to find in the text itself.
+func Unnoted(s string) string { return note.ReplaceAllString(s, "") }
+
+var note = regexp.MustCompile(`\s*\(\d+ hidden characters? taken out\)`)
 
 // Note is what Said puts after a text that had n characters taken out, "" for none.
 func Note(n int) string {
@@ -65,7 +80,28 @@ func Note(n int) string {
 //
 // A selector that gives an emoji the look it has anyway goes without instead being
 // asked: keyboards add them, and nothing is lost.
-func Replace(s string, instead func(r rune) string) string {
+func Replace(s string, instead func(r rune) string) string { return replace(s, instead, false) }
+
+// Marked is s with mark in place of each character that doesn't show, and every
+// other one as it is, so each stays in its place: for drawing words being edited.
+func Marked(s []rune, mark rune) []rune {
+	if !slices.ContainsFunc(s, func(r rune) bool { return r >= 0x7f }) {
+		return s // as most lines are, and controls are left too
+	}
+	out := []rune(replace(string(s), func(rune) string { return string(mark) }, true))
+	if len(out) != len(s) {
+		return s // it isn't text
+	}
+	for i, r := range out {
+		if r != mark || unicode.IsControl(s[i]) {
+			out[i] = s[i]
+		}
+	}
+	return out
+}
+
+// replace is Replace, or with all set keeps the selectors that aren't needed.
+func replace(s string, instead func(r rune) string, all bool) string {
 	if plain(s) {
 		return s
 	}
@@ -77,10 +113,12 @@ func Replace(s string, instead func(r rune) string) string {
 	inWord, inEmoji := 0, 0
 	sinceBreak := 0   // letters since the last break kept, or a space
 	needless := false // whether base had a selector it didn't need
+	var under rune    // the last character that accents go on, 0 for none
+	marks := 0        // accents and strokes on it
 	for i := 0; i < len(s); {
 		if n := flag(s[i:]); n > 0 {
 			b.WriteString(s[i : i+n])
-			i, before, base, spaced, inWord, inEmoji, sinceBreak = i+n, 0, 0, false, 0, 0, 0
+			i, before, base, spaced, inWord, inEmoji, sinceBreak, under, marks = i+n, 0, 0, false, 0, 0, 0, 0, 0
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -88,6 +126,8 @@ func Replace(s string, instead func(r rune) string) string {
 		next, n := utf8.DecodeRuneInString(s[i:])
 		if n == 0 {
 			next = 0
+		} else if !fits(r, under, next, marks) {
+			next = gone // it will be
 		}
 		switch {
 		case r == utf8.RuneError: // the byte itself could be a control
@@ -96,9 +136,14 @@ func Replace(s string, instead func(r rune) string) string {
 			b.WriteRune(r)
 		case unicode.IsSpace(r):
 			b.WriteRune(space(r, spaced))
-			inWord, sinceBreak, before, base, spaced = 0, 0, r, 0, true
+			inWord, sinceBreak, under, marks, before, base, spaced = 0, 0, 0, 0, r, 0, true
 			continue
-		case shows(r):
+		case shows(r) && fits(before, under, r, marks):
+			if anyones(r) {
+				marks++
+			} else {
+				under, marks = r, 0
+			}
 			b.WriteRune(r)
 			if unicode.IsPunct(r) {
 				inWord = 0
@@ -112,8 +157,13 @@ func Replace(s string, instead func(r rune) string) string {
 			}
 		case selects(before, r, next):
 			b.WriteRune(r)
+		case inWord < mostInWord && shapes(before, r):
+			b.WriteRune(r)
+			inWord++
 		case !needless && drawnSo(before, r): // people's keyboards add it, so it isn't one to tell anyone of
-			needless = true
+			if needless = true; all {
+				b.WriteRune(r)
+			}
 			continue
 		case r == joiner && inEmoji < mostInEmoji && joins(base, next):
 			b.WriteRune(r)
@@ -134,10 +184,14 @@ func Replace(s string, instead func(r rune) string) string {
 	return b.String()
 }
 
-// plain is whether s is ASCII with nothing to take out, as most text is.
+// plain is whether every character of s shows whatever is beside it, or is an ordinary space, as most
+// text is.
 func plain(s string) bool {
-	for i := range len(s) {
-		if c := s[i]; c >= 0x7f || c < 0x20 && c != '\n' && c != '\t' {
+	for _, r := range s {
+		if r < 0x7f && (r >= ' ' || r == '\n' || r == '\t') {
+			continue
+		}
+		if r == utf8.RuneError || !shows(r) || unicode.IsSpace(r) || !fits(0, 0, r, mostMarks) {
 			return false
 		}
 	}
@@ -145,9 +199,10 @@ func plain(s string) bool {
 }
 
 // blank are characters drawn as nothing that Unicode has as letters or symbols:
-// the braille one with no dots, a note with no head, and fillers.
+// the braille one with no dots, a joiner in Tifinagh, a note with no head, and
+// fillers.
 var blank = &unicode.RangeTable{
-	R16: []unicode.Range16{{0x2800, 0x2800, 1}},
+	R16: []unicode.Range16{{0x2800, 0x2800, 1}, {0x2d7f, 0x2d7f, 1}, {0xfffc, 0xfffc, 1}},
 	R32: []unicode.Range32{{0x13441, 0x13442, 1}, {0x16fe4, 0x16fe4, 1}, {0x1d159, 0x1d159, 1}},
 }
 
@@ -161,10 +216,54 @@ func shows(r rune) bool {
 		return false
 	case unicode.IsPrint(r), unicode.Is(unicode.Prepended_Concatenation_Mark, r): // the second go round a number in Arabic
 		return true
-	case r >= 0xe000 && r <= 0xf8ff, r >= 0xf0000 && r <= 0xf1fff: // icons
+	case r >= 0xe000 && r <= 0xf8ff, r >= 0xf0000 && r <= 0xf1fff, r >= 0x1cc00 && r <= 0x1ceb3: // icons, and pieces of pictures terminals draw
 		return true
 	}
-	return newEmoji(r) || r >= 0x20000 && r <= 0x3fffd && r&0xfffe != 0xfffe // Chinese letters
+	return newEmoji(r) || unicode.Is(newer, r) || r >= 0x20000 && r <= 0x3fffd && r&0xfffe != 0xfffe // Chinese letters
+}
+
+// newer are letters and signs that Unicode has had since Go's own list.
+var newer = &unicode.RangeTable{
+	R16: []unicode.Range16{{0x897, 0x897, 1}, {0x1c89, 0x1c8a, 1}, {0x20c1, 0x20c1, 1}, {0x2427, 0x2429, 1}, {0x2ffc, 0x2fff, 1},
+		{0x31e4, 0x31e5, 1}, {0x31ef, 0x31ef, 1}, {0xa7cb, 0xa7cd, 1}, {0xa7da, 0xa7dc, 1}},
+	R32: []unicode.Range32{{0x10d40, 0x10d65, 1}, {0x1f8b2, 0x1f8bb, 1}, {0x1fbcb, 0x1fbef, 1}},
+}
+
+// anyones is whether r is an accent or a stroke that goes on any script's letters.
+func anyones(r rune) bool {
+	return r >= 0x300 && unicode.Is(unicode.Inherited, r) && unicode.Is(unicode.M, r)
+}
+
+// changers are marks drawn only as a change to a character of their own script: the
+// first is where they are, the last what has to be before them.
+var changers = []struct {
+	from, to rune
+	script   *unicode.RangeTable
+}{
+	{0x1039, 0x1039, unicode.Myanmar}, {0x17d2, 0x17d2, unicode.Khmer}, {0x1a60, 0x1a60, unicode.Tai_Tham}, {0x1bab, 0x1bab, unicode.Sundanese},
+	{0xaaf6, 0xaaf6, unicode.Meetei_Mayek}, {0x10a3f, 0x10a3f, unicode.Kharoshthi}, {0x1107f, 0x1107f, unicode.Brahmi},
+	{0x11133, 0x11133, unicode.Chakma}, {0x1193e, 0x1193e, unicode.Dives_Akuru}, {0x11a47, 0x11a47, unicode.Zanabazar_Square},
+	{0x11a99, 0x11a99, unicode.Soyombo}, {0x11d45, 0x11d45, unicode.Masaram_Gondi}, {0x11d97, 0x11d97, unicode.Gunjala_Gondi},
+	{0x11f42, 0x11f42, unicode.Kawi}, {0x13440, 0x13440, unicode.Egyptian_Hieroglyphs}, {0x13447, 0x13455, unicode.Egyptian_Hieroglyphs},
+	{0x1bc9d, 0x1bc9d, unicode.Duployan}, {0x1da9b, 0x1da9f, unicode.SignWriting}, {0x1daa1, 0x1daaf, unicode.SignWriting},
+}
+
+// fits is whether r shows after before, on under with its marks: one drawn
+// only with its own script's letters can be spelled with on any other's, and so can
+// a pile of accents, or one on a block that covers it.
+func fits(before, under, r rune, marks int) bool {
+	if r < 0x300 {
+		return true
+	}
+	if anyones(r) {
+		return marks < mostMarks && (under < 0x2580 || under > 0x259f)
+	}
+	for _, c := range changers {
+		if r >= c.from && r <= c.to {
+			return before > 0 && unicode.Is(c.script, before) && (before < c.from || before > c.to)
+		}
+	}
+	return true
 }
 
 // space is what the space r is written as: a line's end as one, and one that keeps
@@ -210,7 +309,7 @@ func tagged(s string) string {
 }
 
 // selects is whether r picks how the character before it is drawn: as an emoji or
-// as text, or in Mongolian in another shape.
+// as text.
 func selects(before, r, next rune) bool {
 	switch {
 	case r == '\ufe0f' && (before >= '0' && before <= '9' || before == '#' || before == '*'):
@@ -218,11 +317,14 @@ func selects(before, r, next rune) bool {
 	case r == '\ufe0f':
 		return unicode.Is(emoji, before) && !unicode.Is(coloured, before)
 	case r == '\ufe0e':
-		return unicode.Is(coloured, before)
-	case r >= '\u180b' && r <= '\u180d' || r == '\u180f':
-		return unicode.Is(unicode.Mongolian, before) && unicode.IsLetter(before)
+		return unicode.Is(coloured, before) && before < 0x1f900 // the later ones have no other look
 	}
 	return false
+}
+
+// shapes is whether r picks another shape for the Mongolian letter before it.
+func shapes(before, r rune) bool {
+	return (r >= '\u180b' && r <= '\u180d' || r == '\u180f') && unicode.Is(unicode.Mongolian, before) && unicode.IsLetter(before)
 }
 
 // drawnSo is whether r picks for before what it's drawn as anyway.
@@ -251,11 +353,16 @@ var (
 	stacked = []*unicode.RangeTable{unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya, unicode.Tamil,
 		unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala, unicode.Khmer, unicode.Myanmar}
 	unspaced = []*unicode.RangeTable{unicode.Khmer, unicode.Thai, unicode.Lao, unicode.Myanmar, unicode.Tibetan}
-	joined   = append(append([]*unicode.RangeTable{}, cursive...), stacked...)
 )
 
 // viramas are the signs that take a letter's vowel off, where letters stack.
 const viramas = "\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca\u1039\u17d2"
+
+// shifters are the Khmer signs that change shape beside a vowel.
+const shifters = "\u17c9\u17ca"
+
+// lastOnly are the Arabic letters that never join to the next.
+const lastOnly = "\u0621\u0622\u0623\u0624\u0625\u0627\u0629\u062f\u0630\u0631\u0632\u0648\u0671\u0688\u0691\u0698\u06c0\u06c3\u06d5"
 
 // ofWord is whether r is how the word it's in is written, between before and next.
 func ofWord(before, r, next rune) bool {
@@ -265,13 +372,19 @@ func ofWord(before, r, next rune) bool {
 	}
 	switch r {
 	case nonJoiner:
+		if of(before, stacked) { // it stops two letters stacking, and shows the sign at a word's end
+			return strings.ContainsRune(viramas, before) || strings.ContainsRune(shifters, next)
+		}
 		// One of the two can be of another script: a Persian ending on an English
 		// word, or on a quote.
-		return letter(before) && letter(next) && (of(before, joined) || of(next, joined)) ||
-			unicode.In(before, unicode.Pe, unicode.Pf) && of(next, cursive)
+		return letter(before) && letter(next) && (of(before, cursive) || of(next, cursive)) ||
+			(before == '"' || unicode.In(before, unicode.Pe, unicode.Pf)) && of(next, cursive)
 	case joiner:
 		if of(before, cursive) { // a letter as it is inside a word, though it's alone
-			return next != 0 && shows(next) && next != ' '
+			if before == '\u0647' && (next == 0 || unicode.IsSpace(next)) {
+				return true // "Hijri", after a year
+			}
+			return !strings.ContainsRune(lastOnly, before) && next != 0 && shows(next) && next != ' ' && !of(next, cursive)
 		}
 		return of(before, stacked) && (strings.ContainsRune(viramas, before) || next != 0 && strings.ContainsRune(viramas, next))
 	case '\u180e': // before the last vowel of a word

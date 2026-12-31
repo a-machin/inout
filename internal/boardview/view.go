@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // headings are the column headings and the colour each is drawn in.
@@ -294,7 +295,7 @@ func (m *Model) block(col, sel, rows int) []string {
 // clean is s with escape sequences and control characters taken out, as a
 // card is anyone's text.
 func clean(s string) string {
-	s = strings.ReplaceAll(ansi.Strip(s), "\t", " ")
+	s = strings.ReplaceAll(unseen.Said(ansi.Strip(s)), "\t", " ")
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1

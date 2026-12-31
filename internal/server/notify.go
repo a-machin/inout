@@ -14,11 +14,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // claudeNews is something a tab's Claude did that A hears about.
@@ -205,6 +208,7 @@ func (s *Server) mayTell(project string, set settings.Settings) bool {
 // none, with the sound A chose, if notifications are on and it isn't quiet
 // time. Clicking it goes to the tab, if A turned that on and this computer can.
 func (s *Server) tellDesktop(id, project, text string) {
+	text = unseen.Said(ansi.Strip(text))
 	set := s.tabs.cfg()
 	if !s.mayTell(project, set) {
 		return

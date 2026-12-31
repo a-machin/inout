@@ -122,7 +122,7 @@ func TestImproveRefusesToLoseAnImageOrFile(t *testing.T) {
 
 func TestImproveDropsWhatCannotBeSeen(t *testing.T) {
 	j, _ := fake(t, "do it", "Do\x1b[201~ it\r\n\tnow\x07\u200d.")
-	if got, err := Improve(j); err != nil || got.Text != "Do it\n\tnow\u200d." {
+	if got, err := Improve(j); err != nil || got.Text != "Do it\n\tnow." {
 		t.Fatalf("%q, %v", got.Text, err)
 	}
 }

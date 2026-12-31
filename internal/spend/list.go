@@ -34,6 +34,7 @@ const (
 
 	FinishLooseEnds Use = "finish-loose-ends"
 	Corrected       Use = "corrected"
+	TakenOut        Use = "taken-out"
 )
 
 // OnLow is what low does to a Use.
@@ -103,6 +104,8 @@ var list = []Entry{
 		"It's only ever asked for, so it always goes ahead."},
 	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,
 		"It's told in at most 60, without the old words. Going on with what was withdrawn would cost more."},
+	{TakenOut, "A session given others' words with characters in them that don't show is told how many were taken out, in at most 30 tokens each time", Kept,
+		"It's rare, and what's taken out nearly always costs more. Without it the session would take what's left for the whole."},
 }
 
 // List is everything that spends tokens.

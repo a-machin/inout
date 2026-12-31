@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What a watcher is sent: watching once it is registered, then a delivery
@@ -285,7 +286,7 @@ func (s *Server) feed(tab string) []delivery {
 func (w *watcher) give(list []delivery) {
 	for i, x := range list {
 		list[i].PutBack, list[i].SentTo, list[i].MayHave = false, w.session, x.MayHave || !w.claims
-		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": x.Text})
+		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": unseen.Said(x.Text)})
 		w.c.send(protocol.Message{Type: typeDelivery, Data: data})
 	}
 }
@@ -364,10 +365,11 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	if s.watchers.claims == nil {
 		s.watchers.claims = map[string]claim{}
 	}
-	s.tabs.typedFor(tab, x.Text)
-	s.watchers.claims[a.Token] = claim{tab: tab, text: x.Text, changed: changed}
+	text := unseen.Said(x.Text)
+	s.tabs.typedFor(tab, text)
+	s.watchers.claims[a.Token] = claim{tab: tab, text: text, changed: changed}
 	time.AfterFunc(claimWait, func() { s.settleClaim(tab, a.Token, true) })
-	return reply{true, x.Text, changed}, nil
+	return reply{true, text, changed}, nil
 }
 
 // settleClaim ends the claim made under token, if it hasn't ended, and tells the

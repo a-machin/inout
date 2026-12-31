@@ -49,6 +49,16 @@ func TestLanguagesAndEmojiAreLeftAlone(t *testing.T) {
 		"Thai":                  "\u0e44\u0e17\u0e22\u200b\u0e14\u0e35",
 		"a file's name":         "Shot at 10.30\u202fAM.png, 5\u00a0kg, \u6771\u3000\u4eac",
 		"a Windows line":        "one\r\ntwo",
+		"Telugu at an end":      "\u0c2b\u0c4b\u0c28\u0c4d\u200c \u0c2b\u0c4b\u0c28\u0c4d\u200c.",
+		"a Khmer sign":          "\u1794\u200c\u17ca\u17b8",
+		"a terminal's pictures": "\U0001cc21\U0001cd00",
+		"a date in Arabic":      "\u0661\u0664\u0664\u0666 \u0647\u200d \u0661\u0664\u0664\u0666 \u0647\u200d",
+		"Persian on a quote":    "\"\u06a9\u062a\u0627\u0628\"\u200c\u0647\u0627",
+		"a newer sign":          "\u20c1 \ua7cb",
+		"Vietnamese, in pieces": "a\u0323\u0302",
+		"Arabic with vowels":    "\u0627\u0644\u0644\u0651\u064e\u0670\u0647",
+		"SignWriting":           "\U0001d800\U0001da9b\U0001daa1",
+		"Khmer, stacked":        "\u1781\u17d2\u1789",
 		"signs":                 "= | + \u2264 \u221e \u2713 \u279c \u2502 e\u0301",
 		"lines":                 "one\n\ttwo",
 	} {
@@ -87,6 +97,20 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"a\u2003\u2009\u00a0b\u2028c", "a   b\nc"},
 		{"a\x9bb\x1b[c", "a\ufffdb[c (1 hidden character taken out)"},
 		{"\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u200c\u0645", "\u0645\u200c\u0645\u200c\u0645\u200c\u0645\u0645 (1 hidden character taken out)"},
+		{"\u0915\u200c\u0915\u200c\u0915", "\u0915\u0915\u0915 (2 hidden characters taken out)"},
+		{"\u0645\u200d\u062d", "\u0645\u062d (1 hidden character taken out)"},
+		{strings.Repeat("\u1820\u180b", 5), strings.Repeat("\u1820\u180b", 3) + "\u1820\u1820 (2 hidden characters taken out)"},
+		{"a\u2d7fb", "ab (1 hidden character taken out)"},
+		{"```\nx\u200b\n```", "```\nx\n```\n\n(1 hidden character taken out)"},
+		{"a\ufffcb", "ab (1 hidden character taken out)"},
+		{"a\U0001da9b\U0001daa1", "a (2 hidden characters taken out)"},
+		{"\U0001d800\U0001da9b\U0001da9b\U0001da9b", "\U0001d800\U0001da9b (2 hidden characters taken out)"},
+		{"a\U0001bc9d\u17d2\U00013447", "a (3 hidden characters taken out)"},
+		{"\u1781\u17d2\u17d2", "\u1781\u17d2 (1 hidden character taken out)"},
+		{"a" + strings.Repeat("\u0336\u0338", 4), "a\u0336\u0338\u0336\u0338 (4 hidden characters taken out)"},
+		{"\u2588\u200b\u0301", "\u2588 (2 hidden characters taken out)"},
+		{"\u0627\u200d.", "\u0627. (1 hidden character taken out)"},
+		{"\U0001f916\ufe0e", "\U0001f916"},
 		{"a\x00b", "ab (1 hidden character taken out)"},
 		{"", ""},
 	} {
@@ -147,7 +171,7 @@ func TestNoCharacterCarriesMore(t *testing.T) {
 		}
 		if stay > 0 {
 			carriers++
-			if !unicode.Is(emoji, c) && !newEmoji(c) && !unicode.In(c, unspaced...) && !unicode.In(c, joined...) {
+			if !unicode.Is(emoji, c) && !newEmoji(c) && !unicode.In(c, unspaced...) && !unicode.In(c, cursive...) && !unicode.In(c, stacked...) {
 				t.Errorf("%U keeps %d after it", c, stay)
 			}
 		}
@@ -200,7 +224,7 @@ func TestLongOddTextIsQuick(t *testing.T) {
 
 // The same, over many mixes of what matters.
 func TestASecondPassChangesNothing(t *testing.T) {
-	from := append(invisible(), []rune("a1=| .\n\u00a0\u2003\u00bb\u20e3\u0645\u06cc\u0915\u094d\u09b0\u09cd\u1781\u17d2\u0e44\u182e\u6599\u2764\u26a1\u2640\u27a1\U0001f468\U0001f469\U0001f3fd\U0001f3f4\U0001f525\U0001f600\U0001fae9\u200c\u200c\u200d\u200d\u200d\u200b\ufe0f\ufe0f")...)
+	from := append(invisible(), []rune("a1=| .\n\u00a0\u2003\u00bb\u20e3\u0645\u06cc\u0915\u094d\u09b0\u09cd\u1781\u17d2\u0e44\u182e\u6599\u2764\u26a1\u2640\u27a1\U0001f468\U0001f469\U0001f3fd\U0001f3f4\U0001f525\U0001f600\U0001fae9\u200c\u200c\u200d\u200d\u200d\u200b\ufe0f\ufe0f\u0336\u0301\u0301\u2588\u0647\"\U0001da9b\U0001d800")...)
 	rnd := rand.New(rand.NewPCG(1, 2))
 	for range 200000 {
 		s := make([]rune, 1+rnd.IntN(10))

@@ -290,6 +290,9 @@ func (s *Server) registerHarnessCalls() {
 		if _, err := s.harnessCaller("role-write", caller, "write a role"); err != nil {
 			return nil, err
 		}
+		if err := noneHidden(a.Content); err != nil {
+			return nil, err
+		}
 		r, err := roles.Write(paths.Roles(), a.Name, a.Content)
 		if err != nil {
 			return nil, err
