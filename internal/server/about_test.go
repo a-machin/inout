@@ -149,6 +149,9 @@ func TestProjectCreateTakesAnAbout(t *testing.T) {
 	if got := create(map[string]any{"name": "Odd", "shape": "planned", "about": "Bell\x1b[2J"}); got == "" || len(srv.work.List()) != before {
 		t.Errorf("odd characters gave %q", got)
 	}
+	if got := create(map[string]any{"name": "Hidden", "shape": "planned", "prompt": "/review\u200b"}); !strings.Contains(got, "don't show") || len(srv.work.List()) != before {
+		t.Errorf("a refused prompt left a project, or gave %q", got)
+	}
 	const about = "Rings when the eggs are done."
 	if got := create(map[string]any{"name": "Kitchen timer", "shape": "planned", "about": about}); got != "" {
 		t.Fatal(got)

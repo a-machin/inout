@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +37,7 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // defaultCols and defaultRows size a tab until a client shows it.
@@ -479,6 +481,8 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 type Opening struct {
 	Kind, Cwd, Name string
 	Prompt          string   // a Claude tab's first prompt
+	Own             bool     // Prompt is the user's own words, which go as they are (Open only)
+	Typed           []string // what the user typed for the plugin, which goes as it is in Prompt (OpenFor only)
 	Resume          string   // a Claude tab resumes this session rather than starting one
 	Argv            []string // a command tab's program
 	Group           string
@@ -536,6 +540,12 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	cwd := o.Cwd
 	if cwd == "" && from != nil {
 		cwd = from.Record.Cwd
+	}
+	if !o.Own {
+		var err error
+		if o.Prompt, err = saidPrompt(o.Prompt); err != nil {
+			return nil, err
+		}
 	}
 	rec, first, err := ts.openingRecord(o, cwd)
 	if err != nil {
@@ -643,6 +653,16 @@ func (ts *Tabs) openingRecord(o Opening, cwd string) (rec store.TabRecord, first
 	return rec, first, err
 }
 
+// saidPrompt is a prompt of others' words with what doesn't show taken out and said
+// to be, but for the user's own in it. A command isn't changed: it's refused.
+func saidPrompt(prompt string, own ...string) (string, error) {
+	said := unseen.SaidBut(prompt, own...)
+	if start := strings.TrimSpace(said); said != prompt && (strings.HasPrefix(start, "/") || strings.HasPrefix(start, "!")) {
+		return "", fmt.Errorf("a prompt that's a command can't have characters in it that don't show, as the user couldn't see them. The first is %s: take them out", unseen.Where(prompt, said))
+	}
+	return said, nil
+}
+
 // OpenFor starts the tab o asks for from plugin (tab/open): right after tab
 // after when that is in the bar, else at the end. A Claude tab with Resume
 // runs `claude --resume <session>`, as the role a tab InOut knows of ran
@@ -650,6 +670,10 @@ func (ts *Tabs) openingRecord(o Opening, cwd string) (rec store.TabRecord, first
 // OpenedBy records the plugin, so it may close the tab. No window's focus
 // moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
+	var err error
+	if o.Prompt, err = saidPrompt(o.Prompt, o.Typed...); err != nil {
+		return nil, err
+	}
 	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, "", o.Argv)
 	if err != nil {
 		return nil, err

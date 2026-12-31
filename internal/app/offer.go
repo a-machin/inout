@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // offerArm is how long after an offer's pop-up shows before its keys work,
@@ -155,7 +156,8 @@ func (m *Model) offerBox() string {
 	o := m.offer
 	base := lipgloss.NewStyle().Background(t.Raised)
 	muted, text, keyStyle := base.Foreground(t.Muted), base.Foreground(t.Text), base.Foreground(t.Focus).Bold(true)
-	path := claude.OneLine(o.path)
+	path, hidden := unseen.Count(o.path)
+	path = claude.OneLine(path) + unseen.Note(hidden) // with any escape code's letters, as they're in its name
 	rows := []string{text.Bold(true).Render(path)}
 	if o.line > 0 {
 		rows = append(rows, muted.Render("line "+strconv.Itoa(o.line)))

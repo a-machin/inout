@@ -553,6 +553,7 @@ type Server struct {
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
 	lists       map[string]*listRows
+	typedInto   map[string][]string // by plugin id, what the user typed in its boxes (see lastTyped)
 	plugInputs  map[string]*pluginInput
 
 	// notices is each plugin's allowance of notifications, under noticeMu.
@@ -979,7 +980,14 @@ func (s *Server) registerTabCalls() {
 		if err != nil {
 			return nil, err
 		}
+		own := false // typed in the user's own shell
+		if hidden := argvHides(a.Argv); hidden != nil || hides(a.Prompt) {
+			if own = s.usersOwn(pid, caller, nil); !own && hidden != nil {
+				return nil, hidden
+			}
+		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Own:  own,
 			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, PlacedBy: s.whoseDoing(caller, pid)})
 		if err != nil {
 			return nil, err
