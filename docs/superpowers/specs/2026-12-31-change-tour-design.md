@@ -46,7 +46,7 @@ A pop-up over the session:
 ╰────────────────────────────────────────────────────╯
 ```
 
-`n` and `p` go to the next stop and back, `j` and `k` scroll, `enter` gives the code the whole pop-up to scroll, `r` closes it with "About stop 2 (overlay.go:88): " in the session's prompt, not sent, `w` asks for a new one, and `esc` closes it.
+`n` and `p` go to the next stop and back, `j` and `k` scroll, `enter` gives the code the whole pop-up to scroll (`esc` or `enter` goes back to the stop), `r` closes it with "About stop 2 (overlay.go:88): " in the session's prompt, not sent, `w` asks for a new one, and `esc` closes it.
 
 - While it's being written `prefix *` says so. When it's there the bottom bar says so, and nothing opens by itself.
 - The Session block's line "See: tour" opens it. A recording of the change is a word on the same line.

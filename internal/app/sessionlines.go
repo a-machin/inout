@@ -259,6 +259,8 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	}
 	if t.Look != "" {
 		l = append(styledLine{style("✦ ", purple)}, l...)
+	} else if decisionBlocked(t) && t.State == "done" {
+		l = append(styledLine{style("◆ ", purple)}, l...)
 	}
 	if f.Label.text != "" && len(l) > 0 && (t.State != "working" || t.NeedsYou != "") {
 		l = append(l, style(" · ", muted), f.Label)

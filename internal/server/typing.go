@@ -17,6 +17,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // typing is what a typing popup would type.
@@ -211,11 +212,10 @@ func (s *Server) typingTitle(caller, as string) string {
 // typingBody is text as A should read it before saying yes: each line break
 // shown as ⏎ at the end of its line (pasted where a program doesn't take
 // pastes, a line break acts as Enter), every other control character as
-// its symbol (␛ for ESC, ⇥ for a tab), and characters that hide or turn
-// the text around them as �.
+// its symbol (␛ for ESC, ⇥ for a tab), and characters that don't show as �.
 func typingBody(text string) string {
 	var b strings.Builder
-	for _, r := range text {
+	for _, r := range unseen.Marked([]rune(text), '�') {
 		switch {
 		case r == '\n':
 			b.WriteString("⏎\n")
@@ -225,21 +225,13 @@ func typingBody(text string) string {
 			b.WriteRune(0x2400 + r)
 		case r == 0x7f:
 			b.WriteRune('␡')
-		case r >= 0x80 && r < 0xa0, hidden(r):
+		case r >= 0x80 && r < 0xa0, r == '\u2028', r == '\u2029':
 			b.WriteRune('�')
 		default:
 			b.WriteRune(r)
 		}
 	}
 	return b.String()
-}
-
-// hidden says whether r changes how the text around it reads without
-// showing itself: formatting characters (the marks that turn text right to
-// left, zero-width ones, tags) bar the joiner emoji are built with, and the
-// Unicode line and paragraph separators.
-func hidden(r rune) bool {
-	return (unicode.Is(unicode.Cf, r) && r != 0x200d) || r == 0x2028 || r == 0x2029
 }
 
 // typingBy says whether plugin id has a typing popup waiting. plugMu is

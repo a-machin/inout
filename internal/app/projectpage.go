@@ -17,11 +17,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What the right of a row says of where its value comes from.
@@ -70,8 +72,9 @@ func problemAbout(problem, key string) bool { return strings.Contains(problem, "
 // has, its name and repo, among the settings a project can have.
 func (m *Model) projectPageRows(id string) []settingRow {
 	info := m.projectInfo(id)
-	name := settingRow{key: "name", label: "Name", kind: rowText, value: cleanLine(info.Name),
-		about: "What the project is called everywhere in InOut."}
+	called, hidden := noneHidden(info.Name) // the value is what's edited, so it can't say so itself
+	name := settingRow{key: "name", label: "Name", kind: rowText, value: claude.OneLine(called),
+		about: "What the project is called everywhere in InOut." + unseen.Note(hidden)}
 	if isHome(info) {
 		name.kind, name.value, name.about = rowFixed, m.projectName(id), "This is the repo's own project, so it's named after the repo's folder."
 	}

@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // tabStop is how many columns apart a tab character's stops are.
@@ -22,11 +24,12 @@ type glyph struct {
 
 // layout is where line's glyphs are drawn at width w. They're split and
 // measured as the terminal a tab runs in does it (see cells in the app's
-// copymoves.go). A glyph that doesn't fit on a row goes on the next.
+// copymoves.go). One that doesn't show has a mark, so that what something wrote in
+// the notes can be seen. A glyph that doesn't fit on a row goes on the next.
 func layout(line []rune, w int) []glyph {
 	out := make([]glyph, 0, len(line))
 	row, x, from := 0, 0, 0
-	for rest := string(line); rest != ""; {
+	for rest := string(unseen.Marked(line, utf8.RuneError)); rest != ""; {
 		text, gw := rest[:1], 1
 		// A printable ASCII character with another after it is on its own.
 		if !plainASCII(rest[0]) || len(rest) > 1 && !plainASCII(rest[1]) {

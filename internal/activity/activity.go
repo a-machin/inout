@@ -253,7 +253,7 @@ func clip(s string, n int) (string, bool) {
 	if s == "" {
 		return "", false
 	}
-	s = record.Redact(s)
+	s = record.RedactStart(s, n) // longer than n when there is more
 	if len(s) <= n {
 		return s, false
 	}

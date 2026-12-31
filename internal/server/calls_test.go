@@ -1146,6 +1146,9 @@ func TestStartSessionWorktree(t *testing.T) {
 	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "1b-expired"}); !strings.Contains(fail, "already exists") {
 		t.Fatalf("a second worktree on the branch failed with %q", fail)
 	}
+	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "1c-hidden", "prompt": "/review\u200b"}); !strings.Contains(fail, "don't show") || there(root+"-1c-hidden") {
+		t.Fatalf("a refused prompt left a worktree, or gave %q", fail)
+	}
 	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "../out"}); fail == "" {
 		t.Fatal("a branch that leaves the folder was taken")
 	}

@@ -240,6 +240,9 @@ func (s *Server) placeCaller(pid int, id, op string) error {
 		return fmt.Errorf("this call says it's from %s, but it came from a program running in %s, so nothing was done", s.calledTab(id), s.calledTab(in))
 	}
 	if in != "" {
+		if slices.Contains(pageCalls, op) && s.pageOver(in, id) {
+			return nil
+		}
 		return elsewhere(in)
 	}
 	top := apartTop(pid)
@@ -375,4 +378,35 @@ func hookRefused(raw json.RawMessage, why unplaced) hookAnswer {
 		return hookAnswer{}
 	}
 	return hookAnswer{Context: "From InOut: " + why.Error() + ". InOut's tools refuse this session, and the user's answers and forum posts don't reach it, unless InOut knows which tab it's in. Tell the user so if they're waiting on any of those."}
+}
+
+// pageCalls are the calls a plugin's page may make as the tab it's shown over:
+// to open a page there, and to learn what that tab is.
+var pageCalls = []string{"space-open", "whoami"}
+
+// pageOver is whether tab page is a plugin's page or panel that's shown over tab
+// id: the tab it belongs to, or the one a window with the page up is on.
+func (s *Server) pageOver(page, id string) bool {
+	r, ok := s.tabs.listedRecord(page)
+	switch {
+	case !ok || !r.PluginsOwn():
+		return false
+	case r.FloatOf != "":
+		return r.FloatOf == id
+	}
+	return slices.ContainsFunc(s.usersWindows(), func(c *client) bool {
+		return (c.focusedNow() == page || r.PanelOf != "" && s.docks(c, page)) && c.onNow() == id
+	})
+}
+
+// docks is whether window c has the panel that runs in tab page up.
+func (s *Server) docks(c *client, page string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.docked[c] {
+		if st.open && st.tab == page {
+			return true
+		}
+	}
+	return false
 }

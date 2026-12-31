@@ -369,7 +369,7 @@ func (f *decidesFloat) lines(m *Model, w int) []styledLine {
 	// kept step comes from fills the one it's about.
 	var row styledLine
 	if back := f.back(m); back != "" {
-		row = styledLine{{text: "  "}, {text: "u " + back, style: muted, act: actStopBack}}
+		row = styledLine{{text: "  "}, {text: "u " + back + " for " + []string{"what it decides", "when it's stuck"}[f.row], style: muted, act: actStopBack}}
 	}
 	out = append(out, row)
 	for i := range out {

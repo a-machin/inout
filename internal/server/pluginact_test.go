@@ -103,7 +103,7 @@ func TestAnAgentIsToldWhyAPluginsCommandIsntRun(t *testing.T) {
 	for _, tc := range []struct{ action, on, want string }{
 		{"fake.page", "", "theirs to open"},
 		{"fake.line", " ", "needs the line"},
-		{"fake.line", "\u200b", "needs the line"},
+		{"fake.line", "\u200b", "can't be seen"},
 		{"fake.line", "ring the bank\U000E0061\U000E0062", "can't be seen"},
 		{"fake.reset", "tab 2", "leave out"},
 		{"fake.pick", "gone", "no row"},

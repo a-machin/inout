@@ -541,9 +541,9 @@ func TestBoardPrompt(t *testing.T) {
 		{"blank notes", "Retry on socket close", " \n\t\n", "Retry on socket close"},
 		{"the end of a paste, then enter", "Retry", "one\x1b[201~\rtwo", "Retry\none two"},
 		{"that in the title", "Re\x1b[201~\rtry", "", "Re try"},
-		{"an eight-bit escape", "Retry", "one\u009b201~two", "Retry\none201~two"}, // plain text once the escape is gone
-		{"control characters", "Retry\x03", "one\x04\x15\x00\x7ftwo", "Retry\nonetwo"},
-		{"an escape inside an escape", "Retry", "one\x1b\x1b[201~[201~two", "Retry\none[201~two"},
+		{"an eight-bit escape", "Retry", "one\u009b201~two", "Retry\none201~two (1 hidden character taken out)"}, // plain text once the escape is gone
+		{"control characters", "Retry\x03", "one\x04\x15\x00\x7ftwo", "Retry (1 hidden character taken out)\nonetwo (4 hidden characters taken out)"},
+		{"an escape inside an escape", "Retry", "one\x1b\x1b[201~[201~two", "Retry\none[201~two (1 hidden character taken out)"},
 		{"Windows line ends", "Retry", "one\r\ntwo", "Retry\none\ntwo"},
 		{"notes that are only escapes", "Retry", "\x1b[201~\r", "Retry"},
 	} {

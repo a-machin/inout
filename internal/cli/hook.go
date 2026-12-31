@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/shellcmd"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -139,6 +140,7 @@ type hookAnswer struct {
 	Finish  bool     `json:"finish,omitempty"`  // Finish up and stop is in there
 	Rules   bool     `json:"rules,omitempty"`   // the plugins' instructions are in there
 	Stopped bool     `json:"stopped,omitempty"` // that the user stopped its command is in there
+	Own     []string `json:"own,omitempty"`     // the user's own words in Context or Block, which go as they are
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -198,7 +200,7 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 			if answer.Context != "" {
 				answer.Context += "\n\n"
 			}
-			answer.Context += text
+			answer.Context, answer.Own = answer.Context+text, append(answer.Own, given.Own...)
 		}
 	}
 	if moved != "" { // where it is now goes last, as it's what matters most
@@ -319,6 +321,7 @@ func secondCopy(ctx context.Context, tab string, ev claude.Event) string {
 // writeRefusal prints Claude Code's hook output that stops a tool call, with
 // why for Claude to read.
 func writeRefusal(w io.Writer, event, why string) {
+	why = unseen.Said(why)
 	type specific struct {
 		HookEventName            string `json:"hookEventName"`
 		PermissionDecision       string `json:"permissionDecision"`
@@ -352,6 +355,7 @@ type corrected struct {
 type forumGiven struct {
 	IDs       []string    `json:"ids"`
 	Corrected []corrected `json:"corrected,omitempty"`
+	Own       []string    `json:"-"` // the user's own posts, as they're in the text
 }
 
 // forumText is the forum posts waiting for tab, and what it read that has been
@@ -367,21 +371,30 @@ func forumText(tab string) (string, forumGiven) {
 	}
 	var b strings.Builder
 	if len(f.Posts) > 0 {
-		b.WriteString("New in the " + f.Project + " forum:")
+		b.WriteString("New in the " + unseen.Said(f.Project) + " forum:")
 	}
 	for _, p := range f.Posts {
 		given.IDs = append(given.IDs, p.ID)
-		from := p.From.Name()
-		lines := strings.Split(strings.TrimSpace(p.Text), "\n")
+		// Each piece by itself: a code with no end takes all after it.
+		from := unseen.Said(p.From.Name())
+		shown, hidden := p.Text, 0
+		if !p.From.Users() {
+			shown, hidden = unseen.Text(shown)
+		}
+		lines := strings.Split(strings.TrimSpace(shown), "\n")
 		cut := len(lines) > postLines
 		if cut {
 			lines = lines[:postLines]
+		}
+		shown = strings.Join(lines, "\n")
+		if p.From.Users() {
+			given.Own = append(given.Own, shown)
 		}
 		id := p.ID
 		if p.Corrects != "" {
 			id += ", corrects " + p.Corrects
 		}
-		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + strings.Join(lines, "\n"))
+		b.WriteString("\n- " + from + ", " + unseen.Said(p.Kind) + " (" + id + "): " + unseen.With(shown, hidden))
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
@@ -396,7 +409,7 @@ func forumText(tab string) (string, forumGiven) {
 			}
 			b.WriteString("Corrected since you read it:")
 		}
-		b.WriteString("\n- " + c.Text)
+		b.WriteString("\n- " + unseen.Said(c.Text))
 		c.Text = ""
 		given.Corrected = append(given.Corrected, c)
 	}
@@ -408,6 +421,7 @@ func forumText(tab string) (string, forumGiven) {
 // PostToolUseFailure or UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
+	a.Context, a.Block = unseen.SaidBut(a.Context, a.Own...), unseen.SaidBut(a.Block, a.Own...)
 	var out any
 	switch {
 	case event == "SessionStart":

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // MaxText is the most text a view holds, in bytes, counted before it is
@@ -47,7 +47,7 @@ var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "
 // and 8-bit forms), other control characters and the invisible ones that
 // move text about. Bytes that are not UTF-8 become U+FFFD.
 func New(title, text string, f Format, at time.Time) (View, error) {
-	title = claude.Shorten(claude.OneLineWhole(title), titleLength)
+	title = claude.Shorten(claude.OneLineWhole(unseen.Said(title)), titleLength)
 	switch {
 	case title == "":
 		return View{}, errors.New("give it a title")
@@ -66,7 +66,11 @@ func New(title, text string, f Format, at time.Time) (View, error) {
 // character that starts one is left to do it.
 func cleanText(text string) string {
 	text = strings.ToValidUTF8(text, "\ufffd")
-	text = lineBreaks.Replace(ansi.Strip(text))
+	text, codes := unseen.Codes(text)
+	text, hidden := unseen.Count(lineBreaks.Replace(text))
+	if hidden += codes; hidden > 0 {
+		text += "\n\n" + strings.TrimSpace(unseen.Note(hidden))
+	}
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n':

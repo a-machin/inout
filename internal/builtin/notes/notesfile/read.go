@@ -5,9 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Record is Claude's record of a note as read from its .claude.json: a
@@ -70,7 +69,7 @@ func str(raw json.RawMessage) string {
 // text from a record (written from a transcript, which can hold anything)
 // can be drawn on a terminal: tabs become spaces, and line breaks stay.
 func Clean(s string) string {
-	s = strings.ReplaceAll(ansi.Strip(s), "\t", " ")
+	s = strings.ReplaceAll(unseen.Said(s), "\t", " ")
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1

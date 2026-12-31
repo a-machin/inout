@@ -260,6 +260,23 @@ func TestGoesWhileInOutRestarts(t *testing.T) {
 	}
 }
 
+// The job the user gives a set goes to its sessions as they wrote it, and one a
+// session gives is cleaned.
+func TestGoesLeaveTheUsersJobAlone(t *testing.T) {
+	srv, ts, caller, repo := goesWorld(t)
+	for name, opener := range map[string]string{"Mine": "", "Theirs": caller} {
+		p, err := planGoes(goes.Ask{Name: name, Job: tags, Ways: []string{"A", "B"}}, opener, "recipes", repo)
+		must(t, err)
+		p.Job = tags // whatever the form does to it first
+		set, err := srv.startGoes(p)
+		must(t, err)
+		all := strings.Join(ts.Get(set.Goes[0].Tab).Record.Argv, "\n")
+		if hidesTags(all) != (opener == "") || opener != "" && !strings.Contains(all, "hidden characters taken out)") {
+			t.Errorf("%s: it's started with %+q", name, all)
+		}
+	}
+}
+
 // A yes in the form is only to what it showed: the same repo and branch, from
 // a session that's still there.
 func TestGoesYesIsToWhatWasShown(t *testing.T) {
@@ -582,7 +599,7 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 	}
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "\r"})
 	c.next("that it did nothing", func(m protocol.Message) bool {
-		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "did nothing")
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "only just been typed")
 	})
 	// Held, or at the end of a line they were still typing, it outlasts the wait.
 	for range 2 * readWait / (50 * time.Millisecond) {
