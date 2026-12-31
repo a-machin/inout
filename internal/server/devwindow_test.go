@@ -281,6 +281,8 @@ func TestPressedTwiceARowStartsItsServerOnce(t *testing.T) {
 	if w.shared().Tab != first || w.started() != 1 {
 		t.Errorf("it was started %d times", w.started())
 	}
+	// The last press may still be reading rowAgain, which the test puts back.
+	eventually(t, busy, "the row to be free", func() bool { _, on := w.srv.rowsBusy.Load(devKey(w.project, "web")); return !on })
 }
 
 // Its program can end while its tab is out of reach.

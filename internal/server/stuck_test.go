@@ -106,7 +106,7 @@ func TestACardWaitsWhileTheUserIsTalking(t *testing.T) {
 	srv, hook, _ := pointsTab(t, false)
 	id := srv.tabs.List()[0].Record.ID
 	now := time.Now()
-	srv.clock = func() time.Time { return now }
+	srv.setClock(func() time.Time { return now })
 	hook(hisPrompt("Build the timer page"))
 	lookCall(t, srv, id, "Which colour?")
 	if s := stuckOn(srv, id); s != nil {
@@ -115,7 +115,8 @@ func TestACardWaitsWhileTheUserIsTalking(t *testing.T) {
 	if due := srv.stuckAgain.due(); !due.Equal(now.Add(talkingFor)) {
 		t.Fatalf("it's looked at again at %v, want %v", due, now.Add(talkingFor))
 	}
-	now = now.Add(talkingFor)
+	later := now.Add(talkingFor)
+	srv.setClock(func() time.Time { return later })
 	if stuckOn(srv, id) == nil {
 		t.Fatal("no card after five minutes")
 	}

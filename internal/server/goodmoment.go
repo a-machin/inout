@@ -15,7 +15,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -222,7 +221,7 @@ func (s *Server) momentFrom(list protocol.Message) (f momentFacts) {
 }
 
 // openDecisions is the decisions plugin's count of open ones.
-var openDecisions = regexp.MustCompile(`◆ *[1-9]`)
+var openDecisions = onUse(`◆ *[1-9]`)
 
 // tabNeedsUser reports whether anything in t is waiting for the user, a
 // decision that holds nothing up included.
@@ -232,7 +231,7 @@ func tabNeedsUser(t protocol.TabInfo) bool {
 		slices.ContainsFunc(t.Decorations, openDecision)
 }
 
-func openDecision(d protocol.Decoration) bool { return openDecisions.MatchString(d.Text) }
+func openDecision(d protocol.Decoration) bool { return openDecisions().MatchString(d.Text) }
 
 // questionUp reports whether InOut itself or a plugin has a question on screen.
 func (s *Server) questionUp() bool {
