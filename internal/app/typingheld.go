@@ -397,4 +397,10 @@ type askedBy struct {
 	enter  bool
 }
 
-func (m *Model) asking() askedBy { return askedBy{m.keysOf(), m.enterAsks()} }
+func (m *Model) asking() askedBy {
+	by := askedBy{enter: m.enterAsks()}
+	if m.midTyping() { // else it's long after the last key there
+		by.plugin = m.keysOf()
+	}
+	return by
+}
