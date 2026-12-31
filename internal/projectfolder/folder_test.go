@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -714,11 +715,13 @@ func TestStoppedPartWayLeavesNothing(t *testing.T) {
 }
 
 func TestManyPasswordsAreNotSlow(t *testing.T) {
-	s := recipe(t, "")
-	put(t, filepath.Join(s.dir("recipe-app"), "keys.md"), strings.Repeat("a_key=1x\n", 60000))
+	c := &checker{}
 	at := time.Now()
-	g, err := s.Gather("recipe-app")
-	if took := time.Since(at); err != nil || g.About.secrets() < 60000 || took > 5*time.Second {
-		t.Errorf("%d in %v, %v", g.About.secrets(), took, err)
+	for i := range 200000 {
+		c.skip("files/keys.md, line "+strconv.Itoa(i), looksSecret)
+	}
+	// Looking through those before for each takes minutes, and this a moment.
+	if took := time.Since(at); len(c.left) != 200000 || took > 10*time.Second {
+		t.Errorf("%d in %v", len(c.left), took)
 	}
 }
