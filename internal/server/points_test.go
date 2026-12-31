@@ -490,19 +490,28 @@ func TestPointsTakenBackAsHeSendsMore(t *testing.T) {
 }
 
 // Only a damaged file has these. The answers are put in with every tab waiting,
-// so a mistake there would stop them all.
+// so a mistake there would stop them all. The server here is a bare one, as
+// closing a whole one would wait for ever for the lock such a mistake keeps.
 func TestPointsOfTwoListsWithOneID(t *testing.T) {
-	srv, hook, lists := pointsTab(t, false)
-	id := srv.tabs.List()[0].Record.ID
 	list := func(tag string, n int) protocol.PointList {
 		return protocol.PointList{ID: "same", Tag: tag, Points: make([]protocol.Point, n), Current: true}
 	}
-	srv.tabs.update(id, func(r *store.TabRecord) bool {
-		r.Points = []protocol.PointList{list("A", 2), list("B", 3), list("B", 3)}
-		return true
-	})
-	hook(itsReply("Point A1: done\nPoint B3: done"))
-	if got := listsOf(lists()); got != "A* done - | B* - - done | B* - - done" {
+	e := &entry{tab: Tab{Record: store.TabRecord{ID: "t", Points: []protocol.PointList{list("A", 2), list("B", 3), list("B", 3)}}}}
+	srv := &Server{tabs: &Tabs{tabs: map[string]*entry{"t": e}, events: idleEventQueue(), closed: true}} // closed saves nothing
+	ended := make(chan any, 1)
+	go func() {
+		defer func() { ended <- recover() }()
+		srv.points("t", itsReply("Point A1: done\nPoint B3: done"), false)
+	}()
+	select {
+	case bad := <-ended:
+		if bad != nil {
+			t.Fatalf("it would have stopped the server: %v", bad)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it never ended")
+	}
+	if got := listsOf(e.tab.Record.Points); got != "A* done - | B* - - done | B* - - done" {
 		t.Errorf("got %q", got)
 	}
 }
