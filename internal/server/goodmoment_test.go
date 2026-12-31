@@ -203,6 +203,7 @@ func TestWhatNeedsTheUserForAGoodMoment(t *testing.T) {
 		"asked in chat":           {protocol.TabInfo{State: "done", AskedAt: 1}, true},
 		"called by a plugin":      {protocol.TabInfo{Attention: []protocol.Attention{{Source: "decisions"}}}, true},
 		"an open decision":        {protocol.TabInfo{Decorations: []protocol.Decoration{{Plugin: "decisions", Text: "◆2"}}}, true},
+		"stuck, with its card up": {protocol.TabInfo{State: "working", Stuck: &protocol.Stuck{}}, true},
 		"no open decisions":       {protocol.TabInfo{Decorations: []protocol.Decoration{{Plugin: "decisions", Text: "◆0"}}}, false},
 		"held until they say":     {protocol.TabInfo{Waits: []protocol.Wait{{Ended: true, Held: true}}}, true},
 		"waiting for something":   {protocol.TabInfo{Waits: []protocol.Wait{{What: "main"}}}, false},

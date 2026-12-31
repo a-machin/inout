@@ -151,6 +151,10 @@ type Settings struct {
 	// Frames is what has a frame round it: "focused" for only the place the
 	// keys go to, the rest being panels, or "all" for every block.
 	Frames string `json:"frames"`
+	// WhenStuck is how the user hears that a session working by itself can't go
+	// on without them: StuckNotification, for only what else InOut tells them, or
+	// StuckCard, which stays.
+	WhenStuck string `json:"whenStuck"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
 	// TopBar is whether the row of buttons along the top shows, in a window
@@ -289,6 +293,7 @@ func plainDefaults() Settings {
 		Notify:       true,
 		MemoryNotice: true,
 		GoodMoments:  true,
+		WhenStuck:    StuckCard,
 		Motion:       "auto",
 		Theme:        NamedTheme("dark"),
 		Layout:       "full",

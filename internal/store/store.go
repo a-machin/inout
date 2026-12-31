@@ -57,35 +57,38 @@ type Worktree struct {
 // started as, and Key and Title (1B1, "Expired sign-in") name a workstream's
 // session; Group is a label inside a project.
 type TabRecord struct {
-	ID            string          `json:"id"`
-	Name          string          `json:"name"`
-	Renamed       bool            `json:"renamed"`
-	Kind          string          `json:"kind"`
-	Cwd           string          `json:"cwd"`
-	Repo          string          `json:"project"`
-	Argv          []string        `json:"argv"`
-	ClaudeSession string          `json:"claudeSession"`
-	Order         int             `json:"order"`
-	Modes         Modes           `json:"modes"`
-	FloatOf       string          `json:"floatOf,omitempty"`
-	PanelOf       string          `json:"panelOf,omitempty"`
-	Claude        *claude.Session `json:"claude,omitempty"`
-	Resume        string          `json:"resume,omitempty"`
-	Emoji         string          `json:"emoji,omitempty"`
-	Group         string          `json:"group,omitempty"`
-	ProjectID     string          `json:"projectId,omitempty"`
-	Role          string          `json:"role,omitempty"`
-	Key           string          `json:"key,omitempty"`
-	Title         string          `json:"title,omitempty"`
-	Parent        string          `json:"parent,omitempty"`
-	OpenedBy      *Opener         `json:"openedBy,omitempty"`
-	Found         []Found         `json:"found,omitempty"`
-	NoteID        string          `json:"noteId,omitempty"`
-	Env           []string        `json:"env,omitempty"`
-	Pins          []Pin           `json:"pins,omitempty"`
-	Pin           string          `json:"pin,omitempty"`
-	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
-	LooseEnds     *LooseEnds      `json:"looseEnds,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Renamed       bool     `json:"renamed"`
+	Kind          string   `json:"kind"`
+	Cwd           string   `json:"cwd"`
+	Repo          string   `json:"project"`
+	Argv          []string `json:"argv"`
+	ClaudeSession string   `json:"claudeSession"`
+	Order         int      `json:"order"`
+	// StuckDone is the ids of what a plugin said the tab was blocked on whose
+	// card the user dismissed, the last few.
+	StuckDone  []string        `json:"stuckDone,omitempty"`
+	Modes      Modes           `json:"modes"`
+	FloatOf    string          `json:"floatOf,omitempty"`
+	PanelOf    string          `json:"panelOf,omitempty"`
+	Claude     *claude.Session `json:"claude,omitempty"`
+	Resume     string          `json:"resume,omitempty"`
+	Emoji      string          `json:"emoji,omitempty"`
+	Group      string          `json:"group,omitempty"`
+	ProjectID  string          `json:"projectId,omitempty"`
+	Role       string          `json:"role,omitempty"`
+	Key        string          `json:"key,omitempty"`
+	Title      string          `json:"title,omitempty"`
+	Parent     string          `json:"parent,omitempty"`
+	OpenedBy   *Opener         `json:"openedBy,omitempty"`
+	Found      []Found         `json:"found,omitempty"`
+	NoteID     string          `json:"noteId,omitempty"`
+	Env        []string        `json:"env,omitempty"`
+	Pins       []Pin           `json:"pins,omitempty"`
+	Pin        string          `json:"pin,omitempty"`
+	AgentNotes *AgentNotes     `json:"agentNotes,omitempty"`
+	LooseEnds  *LooseEnds      `json:"looseEnds,omitempty"`
 	// ClosingAnswers isn't about Closing, the tab closing.
 	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they

@@ -43,6 +43,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 			return ""
 		}
 		now := s.clock()
+		s.userPrompted(tab, now)
 		list, ok := points.Split(e.Prompt)
 		if !ok {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })

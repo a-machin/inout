@@ -227,6 +227,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.dropHints("go there", len(m.opened.rows)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
+	case modeCard:
+		return m.cardHints(), true
 	case modeArrange:
 		return m.arrangeHints(), true
 	case modeGrab:

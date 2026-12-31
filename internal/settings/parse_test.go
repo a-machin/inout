@@ -50,7 +50,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 // do more, sends more to a model, or could leave the user without their keys.
 var (
 	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "stopServerCopies", "standingProjects", "plugins",
-		"tokenUse", "askClosingQuestions"}
+		"tokenUse", "askClosingQuestions", "whenStuck"}
 	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
 		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
 		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice", "goodMoments",

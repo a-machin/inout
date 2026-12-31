@@ -227,7 +227,7 @@ var openDecisions = regexp.MustCompile(`◆ *[1-9]`)
 // tabNeedsUser reports whether anything in t is waiting for the user, a
 // decision that holds nothing up included.
 func tabNeedsUser(t protocol.TabInfo) bool {
-	return t.NeedsAttention() || t.Look != "" || t.AskedAt != 0 ||
+	return t.NeedsAttention() || t.Look != "" || t.AskedAt != 0 || t.Stuck != nil ||
 		slices.ContainsFunc(t.Waits, func(w protocol.Wait) bool { return w.Held }) ||
 		slices.ContainsFunc(t.Decorations, openDecision)
 }
