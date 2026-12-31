@@ -540,8 +540,8 @@ func TestEnterTwiceOnAShortcutsUndoIsOneUndo(t *testing.T) {
 	wide(h)
 	slowClock(h)
 	toKeys(t, h, keys.Forum)
-	h.press("right", "j")
-	if got := fileValue(t, path, "keys"); !strings.Contains(got, "prefixj") {
+	h.press("right", "0")
+	if got := fileValue(t, path, "keys"); !strings.Contains(got, "prefix0") {
 		t.Fatalf("the change left keys %s", got)
 	}
 	h.press("down", "down", "down", "down")
