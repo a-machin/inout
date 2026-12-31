@@ -265,7 +265,7 @@ type (
 	projectCreateArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"an existing project's id, to carry on in it"`
 		New     bool   `json:"new,omitempty" jsonschema:"only if a refusal says it looks like another project's work and it isn't"`
-		Name    string `json:"name,omitempty" jsonschema:"such as AB-901 Reply to Acme"`
+		Name    string `json:"name,omitempty" jsonschema:"such as AB-927 Reply to Acme"`
 		Ticket  string `json:"ticket,omitempty"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent that plans"`
 		Role    string `json:"role,omitempty" jsonschema:"the session's role, for single"`
