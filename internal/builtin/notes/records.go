@@ -402,7 +402,7 @@ func (p *plugin) putLabelsBack(tabs []tab) {
 		if t.Project == "" || t.Note == "" {
 			continue
 		}
-		mark := notesfile.Mark(filepath.Join(notesDir(t.Project), t.Note+".md"))
+		mark := notesfile.Mark(filepath.Join(p.notesDir(t.Project), t.Note+".md"))
 		if l, ok := labels[mark]; ok && l[0] != "" {
 			p.decorate(t.ID, "tab.label", l[0], l[1])
 		}

@@ -3,6 +3,8 @@ package paths
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 )
@@ -130,6 +132,40 @@ func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.
 // a line, for undoing them.
 func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes.jsonl") }
 
+// Notes is the folder with the notes files of the tabs in repo, a git repo's
+// main checkout or a folder outside git. It's in InOut's own folder, so
+// nothing is written in anyone's repo. InOut used to write them in the repo
+// itself, and a repo that has that folder keeps using it.
+func Notes(repo string) string { return notesIn(StateDir(), repo) }
+
+// NotesFrom is Notes for a built-in plugin's program, which isn't told
+// INOUT_STATE_DIR, from the data folder it's given.
+func NotesFrom(pluginData, repo string) string {
+	return notesIn(stateFrom(pluginData), repo)
+}
+
+func notesIn(state, repo string) string {
+	inRepo := filepath.Join(repo, ".nvim", "fterm", "notes")
+	if info, err := os.Stat(inRepo); state == "" || err == nil && info.IsDir() {
+		return inRepo
+	}
+	if real, err := filepath.EvalSymlinks(repo); err == nil {
+		repo = real // a repo reached by a link is the same repo
+	}
+	sum := sha256.Sum256([]byte(repo)) // two repos can have one name
+	return filepath.Join(state, "notes", filepath.Base(repo)+"-"+hex.EncodeToString(sum[:6]))
+}
+
+// stateFrom is the state folder that has a plugin's data folder in it, or ""
+// for a folder that isn't a plugin's.
+func stateFrom(pluginData string) string {
+	all := filepath.Dir(pluginData)
+	if filepath.Base(all) != "plugin-data" {
+		return ""
+	}
+	return filepath.Dir(all)
+}
+
 // TokenUse is the count of what InOut's own model calls used: numbers alone.
 func TokenUse() string { return filepath.Join(StateDir(), "token-use.jsonl") }
 
@@ -137,11 +173,11 @@ func TokenUse() string { return filepath.Join(StateDir(), "token-use.jsonl") }
 // INOUT_STATE_DIR, from the data folder it's given. It's "" for a folder that
 // isn't a plugin's.
 func TokenUseFrom(pluginData string) string {
-	all := filepath.Dir(pluginData)
-	if filepath.Base(all) != "plugin-data" {
+	state := stateFrom(pluginData)
+	if state == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(all), "token-use.jsonl")
+	return filepath.Join(state, "token-use.jsonl")
 }
 
 // TabCopies is the folder with the dated copies of tabs.json.

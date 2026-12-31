@@ -2847,7 +2847,7 @@ func TestTabNotesMakesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := ts.Get(id).Record.NoteID
-	if want := filepath.Join(dir, ".nvim", "fterm", "notes", note+".md"); note == "" || got.Path != want {
+	if want := filepath.Join(paths.Notes(dir), note+".md"); note == "" || got.Path != want {
 		t.Fatalf("path %q, want %q", got.Path, want)
 	}
 	if b, err := os.ReadFile(got.Path); err != nil || string(b) != "# fixing the build\n" {

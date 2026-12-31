@@ -1,5 +1,5 @@
-// Package notesfile is a tab's notes on disk, in the floatterm's folder and
-// format: <git root>/.nvim/fterm/notes/<id>.md, with Claude's record of the
+// Package notesfile is a tab's notes on disk, in the folder paths.Notes gives
+// for its repo: <id>.md, with Claude's record of the
 // session beside it as <id>.claude.json and <id>.claude.md, and which of the
 // record's folds are open as <id>.claude.folds.json.
 //

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -34,9 +35,9 @@ func (s *Server) registerNotesCalls() {
 	}
 }
 
-// notesPath is the full path of tab id's notes file, the floatterm's:
-// <repo>/.nvim/fterm/notes/<note id>.md, the repo being the main
-// checkout for a worktree. A float's notes are its tab's. The tab is given
+// notesPath is the full path of tab id's notes file, <note id>.md in the
+// folder paths.Notes gives for its repo, which is the main checkout for a
+// worktree. A float's notes are its tab's. The tab is given
 // a note id if it has none, and the file is made, headed with the tab's
 // name, if it isn't there.
 func (s *Server) notesPath(id string) (string, error) {
@@ -48,8 +49,8 @@ func (s *Server) notesPath(id string) (string, error) {
 	if tab == nil {
 		return "", errors.New("no such tab")
 	}
-	dir := filepath.Join(s.tabs.repoForNotes(tab.Record), ".nvim", "fterm", "notes")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := paths.Notes(s.tabs.repoForNotes(tab.Record))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	noteID := tab.Record.NoteID

@@ -360,8 +360,12 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// notesDir is where Main looks for project's notes with a data folder that
+// isn't in a state folder: in the project.
+func notesDir(project string) string { return filepath.Join(project, ".nvim", "fterm", "notes") }
+
 func notePath(project, id string) string {
-	return filepath.Join(project, ".nvim", "fterm", "notes", id+".md")
+	return filepath.Join(notesDir(project), id+".md")
 }
 
 // writeNote writes a note in project, changed at when.

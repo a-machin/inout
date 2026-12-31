@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/charmbracelet/x/ansi"
@@ -172,13 +173,13 @@ func readAuto(path string) (rec *protocol.SessionRecord, session string, err err
 }
 
 // autoPath is where InOut writes the account for the tab r's note:
-// <repo>/.nvim/fterm/notes/<note id>.claude.json, "" when the tab has no note
+// <note id>.claude.json in its repo's notes folder, "" when the tab has no note
 // or no repo yet. It never asks git.
 func (ts *Tabs) autoPath(r store.TabRecord) string {
 	if r.NoteID == "" || r.Repo == "" {
 		return ""
 	}
-	return filepath.Join(r.Repo, ".nvim", "fterm", "notes", r.NoteID+".claude.json")
+	return filepath.Join(paths.Notes(r.Repo), r.NoteID+".claude.json")
 }
 
 // autoState is a tab's account as last read: the file it came from, that file's
