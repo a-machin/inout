@@ -495,6 +495,7 @@ func (s *Server) startSession(caller string, pid int, raw json.RawMessage) (any,
 	if err != nil {
 		return nil, err
 	}
+	by := s.whoseDoing(caller, pid) // before git, as the caller may go meanwhile
 	cwd := a.Cwd
 	if a.Worktree != "" {
 		repo := ""
@@ -507,7 +508,7 @@ func (s *Server) startSession(caller string, pid int, raw json.RawMessage) (any,
 		// Open refuses a caller (or a float's tab) that closed while git ran,
 		// so no session starts that nobody is waiting for.
 	}
-	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true, Choice: &choice, PlacedBy: s.whoseDoing(caller, pid)})
+	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true, Choice: &choice, PlacedBy: by})
 	if err != nil {
 		return nil, err
 	}
@@ -749,7 +750,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			s.setWakeFact(in.id, func(f *wakeFacts) { f.Entered = false })
 			s.tabs.leaveDraft(in.id)
 		}
-		if enter || strings.ContainsAny(text, "\r\n") {
+		if enter || runsALine(text) {
 			s.tabs.sent(in.id, true) // before a shell can start on it
 		}
 		if text != "" {

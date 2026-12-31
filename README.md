@@ -1027,6 +1027,10 @@ The first slider is the Decisions plugin's, so it's the same as what `t` on a pr
 
 What you type in a shell an agent opened counts as the agent's too, so a session you start there starts on no higher a step than its own. Open a shell yourself for one that doesn't.
 
+When a step goes up, for a project or one session, every open window says so in the bottom bar and it goes in your notifications, whoever raised it: "Login page now decides everything it can (it was: the easy ones)".
+
+The steps guard against mistakes and overreach, not against a program that sets out to deceive InOut: like any program on your computer, one could pass itself off as your own window.
+
 Only you change these. An agent can ask to, with the `settings` tool (`decides`, from 1 to 4, or `whenStuck`), and InOut asks you each time.
 
 ## A question in a reply

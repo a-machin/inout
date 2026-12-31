@@ -507,6 +507,9 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
+		if t := s.tabs.Get(tab); t != nil && t.Term != nil && t.Record.Claude != nil && t.Record.Claude.PID > 0 && !proc.Alive(t.Record.Claude.PID) {
+			s.tabs.endGone(tab, t.Record.Claude.PID, t.Record.Claude.PID == t.Term.ProgramPID()) // before this line, which is the user's
+		}
 		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && entersOwn(t) {
 			s.tabs.sent(tab, false)
 		}
@@ -553,6 +556,9 @@ func entersOwn(t *Tab) bool {
 	}
 	if !hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) {
 		return true
+	}
+	if t.Record.Claude == nil && t.Record.SentBy == t.Record.ID {
+		return true // a Claude's that has ended, so whatever is in front (tmux, say) isn't it
 	}
 	if t.Term == nil {
 		return false

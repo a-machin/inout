@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"golang.org/x/sys/unix"
 )
 
 // closedKept is how many closed tabs the list keeps; older ones are only in
@@ -930,7 +932,30 @@ func (s *Server) whoseDoing(caller string, pid int) string {
 	return s.agentTab(tab.Record, pid)
 }
 
+// noPID is the process of a call whose program nobody can name any more.
+const noPID = -1
+
+// callerPID is the program on the other end of conn, noPID when that can't be told.
+func callerPID(conn net.Conn) int {
+	if pid := peerPID(conn); pid > 0 {
+		return pid
+	}
+	return noPID
+}
+
+// hasGone is whether the program that made a call can't be looked at any more.
+// With pid 0 nobody asks which it was.
+func hasGone(pid int) bool {
+	if pid == 0 {
+		return false
+	}
+	_, err := unix.Getpgid(pid)
+	return pid < 0 || err != nil
+}
+
+// runsUnderAnAgent is whether a call by process pid from tab id is an agent's, as
+// one whose program has gone counts as.
 func (s *Server) runsUnderAnAgent(id string, pid int) bool {
 	tab := s.tabs.Get(id)
-	return tab != nil && pid > 0 && underAnAgent(pid, tab)
+	return tab != nil && (pid > 0 && underAnAgent(pid, tab) || hasGone(pid)) // looked at after, as it may go meanwhile
 }

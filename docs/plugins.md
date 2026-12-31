@@ -412,7 +412,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 ### Claude tools
 
-When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id, `project` (the git root's path), `projectId` (the InOut project's id, empty at the top level) and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
+When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id (from a floating terminal it's the tab that stands in for it, with the float's own session id, so text for that session is handed back; from an agent another session started where no plugin is told of it, it's that session's tab and id), `project` (the git root's path), `projectId` (the InOut project's id, empty at the top level) and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
 
 ### Instructions for Claude
 

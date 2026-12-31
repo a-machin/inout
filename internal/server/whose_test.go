@@ -91,8 +91,18 @@ func TestAPluginIsAskedByWhoeverStartedTheShell(t *testing.T) {
 	if _, fail := rawCall(t, srv, "plugin-tool", shell, map[string]any{"tool": "fake_get"}); fail != "" {
 		t.Fatal(fail)
 	}
-	if calls := heard(msgs, "mcp/call"); len(calls) != 1 || calls[0]["tab"] != one {
-		t.Fatalf("the plugin heard %v, want it from %q", calls, one)
+	if calls := heard(msgs, "mcp/call"); len(calls) != 1 || calls[0]["tab"] != one || calls[0]["session"] != "s-1B1" {
+		t.Fatalf("the plugin heard %v, want it from %q and its session", calls, one)
+	}
+	// The main agent only stands in for a Claude in the user's own shell there.
+	users, err := ts.NewFloatShell("ab-616", dir)
+	must(t, err)
+	claudeIn(ts, users.Record.ID)
+	if _, fail := rawCall(t, srv, "plugin-tool", users.Record.ID, map[string]any{"tool": "fake_get"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if calls := heard(msgs, "mcp/call"); len(calls) != 2 || calls[1]["tab"] != main || calls[1]["session"] != "in "+users.Record.ID {
+		t.Fatalf("the plugin heard %v, want the last from %q with the shell's session", calls, main)
 	}
 	ts.Close(one)
 	eventually(t, busy, "it to close", func() bool { return ts.Get(one) == nil })
@@ -124,7 +134,7 @@ func TestAPluginIsAskedByWhoeverTypedTheAgent(t *testing.T) {
 		if want == "" {
 			want = shell
 		}
-		if calls := heard(msgs, "mcp/call"); len(calls) != i+1 || calls[i]["tab"] != want {
+		if calls := heard(msgs, "mcp/call"); len(calls) != i+1 || calls[i]["tab"] != want || calls[i]["session"] != map[string]string{one: "s-1B1", shell: ""}[want] {
 			t.Fatalf("the plugin heard %v, want it from %q", calls, want)
 		}
 	}

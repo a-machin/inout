@@ -538,6 +538,8 @@ type Server struct {
 	decorations map[string]map[string]map[string]protocol.Decoration
 	attention   map[string]map[string]pluginCall // by tab, then plugin id
 	decides     *protocol.Decides                // what the Decisions plugin last said, nil while it hasn't
+	decidesWas  *protocol.Decides                // the same, kept while the plugin is off
+	stepsGone   map[string]int                   // the step of each tab that had its own and is no longer in it
 	stuckAgain  stuckAgain
 	callTimes   callTimes
 	popups      map[string]*popup

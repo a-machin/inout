@@ -307,6 +307,25 @@ func TestEnterAnswersAnotherAgent(t *testing.T) {
 	}
 }
 
+// Enter in something open over a session, such as a pinned text, is no answer to it.
+func TestEnterInAFloatAnswersNothing(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	ts.takeLook(id)
+	float, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	must(t, err)
+	ts.update(float.Record.ID, func(r *store.TabRecord) bool { r.FloatOf = id; return true })
+	srv.keyTyped(float.Record.ID, uv.Key{Code: uv.KeyEnter})
+	if !needing(srv, id) || stuckOn(srv, id) == nil {
+		t.Error("enter in a float over it settled what the session is stuck on")
+	}
+	ts.update(float.Record.ID, func(r *store.TabRecord) bool { r.Kind = agentKind; return true })
+	srv.keyTyped(float.Record.ID, uv.Key{Code: uv.KeyEnter})
+	if needing(srv, id) || stuckOn(srv, id) != nil {
+		t.Error("enter in its own agent's float left it stuck")
+	}
+}
+
 // Answered with nobody having been to its tab, as from a phone, it's settled too.
 func TestAnAnswerFromElsewhereSettlesIt(t *testing.T) {
 	srv, _, id, _, _ := lookServer(t)

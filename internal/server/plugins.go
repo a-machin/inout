@@ -471,10 +471,12 @@ func (s *Server) registerPluginCalls() {
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
+		stand := ""
 		if rec.InFloat() {
 			// Plugins know a float as its tab. With none, what the plugin
 			// answers or delivers later would have nowhere to go.
-			call.Tab = s.standIn(rec)
+			stand = s.standIn(rec)
+			call.Tab = stand
 		}
 		// An agent another one typed into a shell, which no plugin is told of, is the
 		// doing of that one, whose step it goes by.
@@ -494,6 +496,15 @@ func (s *Server) registerPluginCalls() {
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID
+		}
+		if from := s.tabs.Get(call.Tab); from != nil && call.Tab != rec.ID && call.Tab != stand {
+			// The call is all that session's: a step goes by the tab, and an answer by
+			// the session. A stand-in only lends its tab, so text for the float's own
+			// session is handed back.
+			call.Session = from.Record.ClaudeSession
+			if c := from.Record.Claude; c != nil && c.ID != "" {
+				call.Session = c.ID
+			}
 		}
 		res, err := s.host.CallTool(context.Background(), call)
 		if err != nil {

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -81,7 +82,7 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 			done <- answer{err: err}
 			return
 		}
-		if enter || strings.ContainsAny(text, "\r\n") {
+		if enter || runsALine(text) {
 			s.tabs.sentBy(id, by)
 		}
 		held, err := in.typeText(s, text, enter)
@@ -105,6 +106,12 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		a := <-done
 		return a.noEnter, a.err
 	}
+}
+
+// runsALine is whether text can have a shell run what's on its line by itself:
+// enter does, and so can any other control key but tab.
+func runsALine(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\t' && unicode.IsControl(r) })
 }
 
 // typingHeld is why nothing may be typed into tab now, nil when it may. A

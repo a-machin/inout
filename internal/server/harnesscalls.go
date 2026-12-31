@@ -1087,6 +1087,15 @@ func (s *Server) moveTab(id, project, by string) (any, error) {
 		}
 	}
 	moved := s.tabs.MoveToProject(id, project, by)
+	if by == "" {
+		from := map[string]string{}
+		for _, t := range list {
+			if slices.Contains(moved, t.Record.ID) {
+				from[t.Record.ID] = t.Record.ProjectID
+			}
+		}
+		s.sayMoved(from)
+	}
 	for _, m := range mains {
 		if m.ProjectID != "" && mainIn(s.tabs.Listed(), m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {

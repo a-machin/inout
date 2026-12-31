@@ -291,7 +291,7 @@ func (c *client) answer(m protocol.Message) {
 	} else if m.Op == improveRunOwn {
 		reply.Error = "only InOut says whose a call is"
 	} else {
-		m.PID = peerPID(c.conn)
+		m.PID = callerPID(c.conn)
 		if m.Op == improveRunOp && c.srv.usersOwn(m.PID, m.Caller, nil) {
 			m.Op = improveRunOwn
 		}

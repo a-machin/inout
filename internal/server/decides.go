@@ -7,10 +7,12 @@ package server
 // its own key shows and what InOut's slider shows are the same.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,15 +57,155 @@ func (s *Server) registerDecides() {
 		not := func(_ string, n int) bool { return !step(n) }
 		maps.DeleteFunc(p.Projects, not)
 		maps.DeleteFunc(p.Tabs, not)
+		back := map[string]string{} // the tabs reopened, and which each was
+		for id := range p.Tabs {
+			if r, ok := s.tabs.listedRecord(id); ok && r.Reopened != "" {
+				back[id] = r.Reopened
+			}
+		}
 		s.plugMu.Lock()
 		if !s.running(c.Plugin) {
 			s.plugMu.Unlock()
 			return nil, notRunning(c.Plugin)
 		}
-		s.decides = &p
+		was := s.decidesWas
+		s.decides, s.decidesWas = &p, &p
+		if was != nil {
+			was = s.withReopened(was, &p, back)
+		}
 		s.plugMu.Unlock()
 		s.sendDecides(s.windows())
+		s.sayRaised(was, &p)
 		return nil, nil
+	}
+}
+
+// stepIn is the step d has tab r on, or with no tab its project's sessions.
+func stepIn(d *protocol.Decides, tab, project string) int {
+	if n, own := d.Tabs[tab]; own {
+		return n
+	}
+	if n, own := d.Projects[project]; own {
+		return n
+	}
+	return d.Default
+}
+
+// withReopened is was with the steps of the tabs reopened since, which had them
+// under another id: one that comes back on its own hasn't gone up. Each counts
+// once. back is each of those with the id it had. s.plugMu is held.
+func (s *Server) withReopened(was, now *protocol.Decides, back map[string]string) *protocol.Decides {
+	if s.stepsGone == nil {
+		s.stepsGone = map[string]int{}
+	}
+	for id, n := range was.Tabs {
+		if _, still := now.Tabs[id]; !still {
+			s.stepsGone[id] = n
+		}
+	}
+	out := *was
+	out.Tabs = either(was.Tabs, nil)
+	for id, old := range back {
+		_, has := was.Tabs[id]
+		if _, had := s.stepsGone[id]; has || had {
+			continue // it has had its own since it came back
+		}
+		if n, gone := s.stepsGone[old]; gone {
+			out.Tabs[id] = n
+			delete(s.stepsGone, old)
+		} else if n, open := was.Tabs[old]; open {
+			out.Tabs[id] = n
+		}
+	}
+	return &out
+}
+
+// sayRaised tells the user of what decides more in now than in was, whoever
+// raised it: a step only the user may raise shouldn't go up unseen. One that only
+// follows its project isn't said apart from it.
+func (s *Server) sayRaised(was, now *protocol.Decides) {
+	if was == nil {
+		return // the first since InOut started, so there's nothing to compare it with
+	}
+	var lines []raisedLine
+	if was.Default < now.Default {
+		lines = append(lines, raisedLine{who: "A project with no step of its own", was: was.Default, now: now.Default})
+	}
+	ids := func(a, b map[string]int) []string {
+		return slices.Compact(slices.Sorted(maps.Keys(either(a, b))))
+	}
+	for _, p := range ids(was.Projects, now.Projects) {
+		if a, b := stepIn(was, "", p), stepIn(now, "", p); a < b {
+			lines = append(lines, raisedLine{project: p, who: s.projectWords(p), was: a, now: b})
+		}
+	}
+	for _, id := range ids(was.Tabs, now.Tabs) {
+		r, ok := s.tabs.listedRecord(id)
+		if a, b := stepIn(was, id, r.ProjectID), stepIn(now, id, r.ProjectID); ok && a < b {
+			lines = append(lines, raisedLine{tab: id, project: r.ProjectID, who: tabTitle(r), was: a, now: b})
+		}
+	}
+	s.sayLines(lines)
+}
+
+func either(a, b map[string]int) map[string]int {
+	out := maps.Clone(a)
+	if out == nil {
+		out = map[string]int{}
+	}
+	maps.Copy(out, b)
+	return out
+}
+
+// sayMoved is sayRaised for tabs the user has moved out of project from. One with
+// a step of its own keeps it, or the plugin says it has gone.
+func (s *Server) sayMoved(moved map[string]string) {
+	s.plugMu.Lock()
+	d := s.decidesWas // the plugin goes by the same steps when it's back
+	s.plugMu.Unlock()
+	if d == nil {
+		return
+	}
+	var lines []raisedLine
+	for _, id := range slices.Sorted(maps.Keys(moved)) {
+		r, ok := s.tabs.listedRecord(id)
+		if _, own := d.Tabs[id]; own || !ok || !holdsAgent(r) {
+			continue
+		}
+		if a, b := stepIn(d, "", moved[id]), stepIn(d, "", r.ProjectID); a < b {
+			lines = append(lines, raisedLine{tab: id, project: r.ProjectID, who: tabTitle(r), was: a, now: b})
+		}
+	}
+	s.sayLines(lines)
+}
+
+// raisedLine is one project or session that decides more than it did.
+type raisedLine struct {
+	tab, project, who string
+	was, now          int
+}
+
+// sayLines puts each in the notifications and says them in every window's bottom
+// bar, the first by name.
+func (s *Server) sayLines(lines []raisedLine) {
+	bar := ""
+	for _, l := range lines {
+		does := fmt.Sprintf("now decides %s (it was: %s)", decideWords[l.now][0], decideWords[l.was][0])
+		text := l.who + " " + does
+		bar = cmp.Or(bar, text)
+		if l.tab != "" {
+			text = does // the list has the session's name in front
+		}
+		s.recordIn(l.project, protocol.NotifyInOut, l.tab, text, "InOut")
+	}
+	switch n := len(lines) - 1; {
+	case n < 0:
+		return
+	case n > 0:
+		bar += fmt.Sprintf(" · %d more in the notifications", n)
+	}
+	for _, w := range s.windows() {
+		w.send(protocol.Message{Type: protocol.TypeInfo, Text: bar})
 	}
 }
 
