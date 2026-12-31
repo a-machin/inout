@@ -33,6 +33,7 @@ const (
 	Tour           Use = "tour"
 
 	FinishLooseEnds Use = "finish-loose-ends"
+	Corrected       Use = "corrected"
 )
 
 // OnLow is what low does to a Use.
@@ -100,6 +101,8 @@ var list = []Entry{
 		"It's only ever asked for, so it always goes ahead, and the question says what it costs."},
 	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
 		"It's only ever asked for, so it always goes ahead."},
+	{Corrected, "A session that read a forum post its author has corrected since is told once, with its next prompt or tool call, in at most 150 tokens", Shorter,
+		"It's told in at most 60, without the old words. Going on with what was withdrawn would cost more."},
 }
 
 // List is everything that spends tokens.

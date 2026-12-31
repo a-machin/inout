@@ -191,7 +191,7 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		answer = hookAnswer{}
 	}
 	// Posts are for the main conversation's Claude, not a subagent's.
-	var given []string
+	var given forumGiven
 	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") && !claude.IsClosingAsk(ev.Prompt) && !claude.IsTourAsk(ev.Prompt) {
 		var text string
 		if text, given = forumText(tab); text != "" {
@@ -233,14 +233,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 			IDs []string `json:"ids"`
 		}{answer.Waits}, nil)
 	}
-	if len(given) > 0 {
+	if len(given.IDs)+len(given.Corrected) > 0 {
 		// Only now are the posts the tab's: a failure here leaves them on
 		// offer for the next hook.
 		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
 		defer stop()
-		call(ackCtx, "forum-delivered", tab, struct {
-			IDs []string `json:"ids"`
-		}{given}, nil)
+		call(ackCtx, "forum-delivered", tab, given, nil)
 	}
 	return 0
 }
@@ -336,30 +334,54 @@ func writeRefusal(w io.Writer, event, why string) {
 type forumPending struct {
 	Project string      `json:"project"`
 	Posts   []work.Post `json:"posts"`
+	// Corrected is what the tab read that has been corrected since, each worded
+	// by the server and sent back once it's been printed.
+	Corrected []corrected `json:"corrected"`
 }
 
-// forumText is the forum posts waiting for tab, worded for Claude, or ""
-// when there are none, the tab has no project, or the server doesn't answer
-// within forumWait, and the ids of the posts in it.
-func forumText(tab string) (string, []string) {
+// corrected is a correction to tell the tab about: its forum, the posts it's
+// then been told of, and the words.
+type corrected struct {
+	Project string   `json:"project"`
+	IDs     []string `json:"ids"`
+	Text    string   `json:"text,omitempty"`
+}
+
+// forumGiven is what forum-delivered is sent: the posts, and the corrections,
+// the hook has printed.
+type forumGiven struct {
+	IDs       []string    `json:"ids"`
+	Corrected []corrected `json:"corrected,omitempty"`
+}
+
+// forumText is the forum posts waiting for tab, and what it read that has been
+// corrected since, worded for Claude, or "" when there are none or the server
+// doesn't answer within forumWait, and what's in it.
+func forumText(tab string) (string, forumGiven) {
 	ctx, cancel := context.WithTimeout(context.Background(), forumWait)
 	defer cancel()
 	var f forumPending
-	if err := call(ctx, "forum-pending", tab, nil, &f); err != nil || len(f.Posts) == 0 {
-		return "", nil
+	var given forumGiven
+	if err := call(ctx, "forum-pending", tab, nil, &f); err != nil {
+		return "", given
 	}
-	var ids []string
 	var b strings.Builder
-	b.WriteString("New in the " + f.Project + " forum:")
+	if len(f.Posts) > 0 {
+		b.WriteString("New in the " + f.Project + " forum:")
+	}
 	for _, p := range f.Posts {
-		ids = append(ids, p.ID)
+		given.IDs = append(given.IDs, p.ID)
 		from := p.From.Name()
 		lines := strings.Split(strings.TrimSpace(p.Text), "\n")
 		cut := len(lines) > postLines
 		if cut {
 			lines = lines[:postLines]
 		}
-		b.WriteString("\n- " + from + ", " + p.Kind + " (" + p.ID + "): " + strings.Join(lines, "\n"))
+		id := p.ID
+		if p.Corrects != "" {
+			id += ", corrects " + p.Corrects
+		}
+		b.WriteString("\n- " + from + ", " + p.Kind + " (" + id + "): " + strings.Join(lines, "\n"))
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
@@ -367,7 +389,18 @@ func forumText(tab string) (string, []string) {
 			b.WriteString("\n(an answer reaches them only with forum_post's project set to " + p.From.HomeID + ")")
 		}
 	}
-	return b.String(), ids
+	for i, c := range f.Corrected {
+		if i == 0 {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString("Corrected since you read it:")
+		}
+		b.WriteString("\n- " + c.Text)
+		c.Text = ""
+		given.Corrected = append(given.Corrected, c)
+	}
+	return b.String(), given
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note

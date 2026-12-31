@@ -112,6 +112,9 @@ type forumPostArgs struct {
 
 	Summary   string `json:"summary"`   // the post in a sentence for A ("" from an older session)
 	NeedsUser bool   `json:"needsUser"` // A has to do or decide something
+
+	Corrects string `json:"corrects"` // the poster's own post this puts right
+	Wrong    string `json:"wrong"`    // the words in it that were wrong, "" for all of it
 }
 
 // errNotInProject is why the forum ops refuse a tab at the top level.
@@ -122,6 +125,8 @@ var errNotInProject = errors.New("this tab isn't in a project")
 type forumPending struct {
 	Project string      `json:"project,omitempty"`
 	Posts   []work.Post `json:"posts,omitempty"`
+	// Corrected is what it read that has been corrected since, in any forum.
+	Corrected []correctedNote `json:"corrected,omitempty"`
 }
 
 // registerMCPCalls adds the ops `inout mcp` uses to see and tidy tabs
@@ -170,6 +175,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		tab := caller
 		a := forumPending{Posts: s.unseenPosts(tab)}
+		a.Corrected = s.correctedFor(tab, a.Posts)
 		if len(a.Posts) > 0 {
 			a.Project = s.tabs.Get(tab).Record.ProjectID
 			if s.work != nil {
@@ -185,7 +191,8 @@ func (s *Server) registerMCPCalls() {
 	// again.
 	s.calls["forum-delivered"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
-			IDs []string `json:"ids"`
+			IDs       []string        `json:"ids"`
+			Corrected []correctedNote `json:"corrected"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
@@ -196,6 +203,9 @@ func (s *Server) registerMCPCalls() {
 		}
 		if !from.InFloat() {
 			s.markDelivered(caller, a.IDs)
+			for _, c := range a.Corrected {
+				s.markTold(caller, c)
+			}
 		}
 		return "ok", nil
 	}
@@ -345,7 +355,9 @@ func (s *Server) registerMCPCalls() {
 					return nil, fmt.Errorf("a post to another project's forum is for its main agent only, so affects is main, not %q", n)
 				}
 			}
-			a.Affects = []string{"main"}
+			if a.Corrects == "" || len(a.Affects) > 0 {
+				a.Affects = []string{"main"}
+			} // a correction is for whoever read the post, and wakes nobody unless it says so
 		}
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
@@ -355,9 +367,15 @@ func (s *Server) registerMCPCalls() {
 			return nil, err
 		}
 		affects, tabs, none := addressed(records, a.Affects)
-		posted, err := s.postToForum(target.ID, work.Post{From: from,
+		post := work.Post{From: from,
 			Kind: a.Kind, Text: a.Text, Affects: affects, Tabs: tabs, ReplyTo: a.ReplyTo, Later: laterFor(records, a.Later),
-			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
+			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser}
+		if a.Corrects != "" || a.Wrong != "" {
+			if post, err = s.correcting(target, post, a.Corrects, a.Wrong); err != nil {
+				return nil, err
+			}
+		}
+		posted, err := s.postToForum(target.ID, post)
 		if err != nil {
 			return nil, err
 		}
@@ -380,6 +398,9 @@ func (s *Server) registerMCPCalls() {
 				who = whoThereIs(records, r.ID)
 			}
 			return posted.ID + ", but " + namedNobody(records, none, where) + who, nil
+		}
+		if posted.Corrects != "" {
+			return posted.ID + ", " + s.whoIsTold(target.ID, posted), nil
 		}
 		return posted.ID, nil
 	}

@@ -313,7 +313,7 @@ func TestHookOtherSessionHandsBack(t *testing.T) {
 	id := tab.Record.ID
 	queue(t, srv, id, "d3", "for s1", "s1")
 	a := hookReply(t, srv, id, tab.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "s2", Source: "clear"})
-	if a.Context != "" || a.Block != "" {
+	if a.Context != strings.TrimLeft(looseEndsNote, "\n") || a.Block != "" {
 		t.Fatalf("answer %+v", a)
 	}
 	eventually(t, 5*time.Second, "claude/undelivered", func() bool { return len(heard(msgs, "claude/undelivered")) == 1 })
@@ -362,7 +362,7 @@ func TestHookSessionStartStartsWithInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
-	const rules = "## Fake\n\nAsk before you add."
+	rules := strings.TrimLeft(looseEndsNote, "\n") + "\n\n## Fake\n\nAsk before you add."
 
 	if a := hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"}); a.Context != rules {
 		t.Errorf("with nothing delivered, context %q", a.Context)
@@ -392,7 +392,7 @@ func TestInstructionsAreOfferedUntilPrinted(t *testing.T) {
 	}
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", "running")
-	const rules = "## Fake\n\nAsk before you add."
+	rules := strings.TrimLeft(looseEndsNote, "\n") + "\n\n## Fake\n\nAsk before you add."
 
 	// Each step is a hook of a session, "mcp" for the MCP server asking, or
 	// "printed" for the hook saying so. A hook ending in + is given the text.

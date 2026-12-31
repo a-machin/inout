@@ -52,6 +52,10 @@ type projectForum struct {
 	// stopHeld is the tabs with a post that didn't wake them as they were asked
 	// to stop (see stopHolds).
 	stopHeld map[string]bool
+
+	// offered is when each tab was last offered each correction, by the tab's id
+	// and the correction's (see offerFor).
+	offered map[[2]string]time.Time
 }
 
 // holdForStop reports whether p waits as r was asked to stop, and notes it for
@@ -88,6 +92,9 @@ type tabMarks struct {
 	Delivered []string `json:"delivered,omitempty"`
 	Woken     []string `json:"woken,omitempty"`
 	Held      []string `json:"held,omitempty"`
+	// Read is the posts forum_read showed it, or that it was told corrected one,
+	// that it wasn't given. They count only for corrections (see corrected.go).
+	Read []string `json:"read,omitempty"`
 	// Was is the ids the tab had before it was closed and reopened, which posts
 	// made until then name it by when it has no key.
 	Was []string `json:"was,omitempty"`

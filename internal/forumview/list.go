@@ -42,9 +42,12 @@ type row struct {
 	post  int    // which post; for rowMore the first of its conversation
 	reply bool
 	text  string   // a heading, or what a rowMore says
-	lines []string // the headline
-	when  string
-	y     int // its first line, from the top of the list
+	lines []string // the headline, and then any corrections of it
+	// labels is what the lines of the corrections start with, "" for none.
+	labels []string
+	also   []int // the corrections that show in it
+	when   string
+	y      int // its first line, from the top of the list
 
 	drawn []string // as it was last drawn, looking as look says
 	look  look
@@ -128,10 +131,14 @@ func (m *Model) conversations(needs map[int]bool) []*conversation {
 
 // dealtWith is whether p, which needed the user, no longer does: they have
 // answered in its conversation, its author has said something since, or a main
-// agent has said it's settled. Anyone else's word on it isn't the user's.
+// agent has said it's settled. Anyone else's word on it isn't the user's, and
+// putting some of its words right answers nothing.
 func (m *Model) dealtWith(p *work.Post, later []int) bool {
 	return slices.ContainsFunc(later, func(i int) bool {
 		f := m.posts[i].From
+		if m.posts[i].Corrects != "" && m.posts[i].Wrong != "" {
+			return false
+		}
 		return own(f) || f == p.From || f.Key == "main" && m.posts[i].SaysSettled()
 	})
 }
@@ -196,7 +203,7 @@ func (m *Model) section(l *list, name string, cs []*conversation, counted bool) 
 	l.rows = append(l.rows, row{kind: rowHead, text: heading})
 	for _, c := range cs {
 		l.order = append(l.order, c.posts...)
-		first, replies := c.posts[0], c.posts[1:]
+		first, replies := c.posts[0], m.withoutCorrections(c.posts[1:])
 		l.rows = append(l.rows, m.postRow(first, false, name))
 		if len(replies) > foldOver {
 			id, hidden := m.posts[first].ID, len(replies)-foldTo
@@ -221,11 +228,19 @@ func (m *Model) postRow(i int, reply bool, day string) row {
 		said = clean(p.Kind) + ": " + said
 	}
 	lines := strings.Split(ansi.Wrap(said, m.saidWidth(), ""), "\n")
+	lines = m.struck(p.ID, lines)
 	if len(lines) > headRows {
 		lines = lines[:headRows]
 		lines[headRows-1] = ansi.Truncate(lines[headRows-1]+"…", m.saidWidth(), "…")
 	}
-	return row{kind: rowPost, id: p.ID, post: i, reply: reply, lines: lines, when: m.when(p.At, day)}
+	r := row{kind: rowPost, id: p.ID, post: i, reply: reply, lines: lines, when: m.when(p.At, day)}
+	m.fixed()
+	if r.also = m.also[p.ID]; len(r.also) > 0 {
+		more, labels := m.correctionRows(p.ID)
+		r.labels = append(make([]string, len(r.lines)), labels...)
+		r.lines = append(r.lines, more...)
+	}
+	return r
 }
 
 // headline is post i in a line, worked out once.
@@ -344,7 +359,7 @@ func (l *list) next(i, step int) int {
 // folded away since is stood for by the row that says so.
 func (m *Model) cursorRow() int {
 	l := m.laid()
-	if i := l.index(m.cursor); i >= 0 {
+	if i := l.index(m.shownAs(m.cursor)); i >= 0 {
 		return i
 	}
 	if at, ok := m.at[m.cursor]; ok {
@@ -501,9 +516,13 @@ func (m *Model) drawRow(l *list, r *row, k look) []string {
 		return r.drawn
 	}
 	p := &m.posts[r.post]
-	from, isNew := m.at[m.newFrom]
-	isNew = isNew && r.post >= from && !own(p.From)
+	from, newFromIs := m.at[m.newFrom]
+	isNew := newFromIs && r.post >= from && !own(p.From)
 	needs := l.needs[r.post]
+	for _, i := range r.also {
+		isNew = isNew || newFromIs && i >= from && !own(m.posts[i].From)
+		needs = needs || l.needs[i]
+	}
 	mark := "  "
 	if needs || isNew && !k.read {
 		mark = "● "
@@ -531,7 +550,14 @@ func (m *Model) drawRow(l *list, r *row, k look) []string {
 		if m.kindColumn() {
 			line += kindSt.Render(fit(kind, m.kindWidth()))
 		}
-		line += said.Render(fit(text, m.saidWidth())) + st.pad.Render("  ")
+		label := ""
+		if i < len(r.labels) {
+			label = r.labels[i]
+		}
+		if label != "" {
+			line += st.accent.Render(label)
+		}
+		line += said.Render(fit(text, m.saidWidth()-ansi.StringWidth(label))) + st.pad.Render("  ")
 		if i == 0 {
 			line += st.muted.Render(strings.Repeat(" ", max(timeCells-ansi.StringWidth(r.when), 0)) + r.when)
 		}

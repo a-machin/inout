@@ -27,6 +27,14 @@ type shortPost struct {
 	ReplyTo   string   `json:"replyTo,omitempty"`
 	NeedsUser bool     `json:"needsUser,omitempty"`
 	Whole     string   `json:"whole"` // the call that gives all of it
+	Corrects  string   `json:"corrects,omitempty"`
+	Corrected []string `json:"corrected,omitempty"`
+}
+
+// correctedPost is a post forum-read gives whole that has been corrected since.
+type correctedPost struct {
+	work.Post
+	Corrected []string `json:"corrected"` // each correction, by its id, and what it says
 }
 
 // leftOut stands in forum-read's answer for the posts it leaves out.
@@ -76,6 +84,10 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 	if r.Kind == "forum" {
 		return append([]work.Post{}, posts...), nil
 	}
+	fixes, err := pf.fixes()
+	if err != nil {
+		return nil, err
+	}
 	if a.Before != "" {
 		if posts, err = postsBefore(pf.forum, posts, a.Before); err != nil {
 			return nil, err
@@ -86,7 +98,11 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 		if posts = work.Conversation(posts, a.ID); len(posts) == 0 {
 			return nil, errors.New("no post is called " + a.ID)
 		}
-		return posts, nil
+		out := make([]any, len(posts))
+		for i, p := range posts {
+			out[i] = p
+		}
+		return s.readBy(caller, pf, fixes, out), nil
 	}
 	asked := ""
 	if a.Since != "" {
@@ -99,7 +115,7 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 	if a.Project != "" {
 		project = " project " + a.Project
 	}
-	return shortPosts(posts, asked, project), nil
+	return s.readBy(caller, pf, fixes, shortPosts(posts, asked, project)), nil
 }
 
 // postsBefore is those of posts that come before the post called id in forum.
@@ -137,7 +153,7 @@ func shortPosts(posts []work.Post, asked, project string) []any {
 			return append([]any{posts[0], note}, out[i+1:]...)
 		}
 		short := shortPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Summary: p.Headline(),
-			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
+			Affects: p.Affects, ReplyTo: p.ReplyTo, Corrects: p.Corrects, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
 		if left >= 0 || i == 0 || i == len(posts)-1 || len(p.Text) <= len(short.Summary) {
 			out[i] = p
 		} else {
@@ -170,7 +186,7 @@ func (s *Server) forumView(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return work.ForumView{Posts: posts, NewFrom: s.forumNewFrom(target), GoTo: s.takeForumAt(target.ID)}, nil
+	return work.ForumView{Posts: posts, NewFrom: s.forumNewFrom(target), GoTo: s.takeForumAt(target.ID), Told: s.toldOf(pf)}, nil
 }
 
 // summaryOf is a post's summary as it is kept: one line, no longer than

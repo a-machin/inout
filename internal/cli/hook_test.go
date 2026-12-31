@@ -365,6 +365,33 @@ func TestHookDeliversPendingPosts(t *testing.T) {
 	}
 }
 
+// What it read that was corrected goes after the new posts, in the server's
+// words, and is said to be given without them.
+func TestHookTellsOfCorrections(t *testing.T) {
+	note := `{"project":"ab-616","ids":["p3","p4"],"text":"p1 by 1A1 said \"twice\". Now (p4): a fifth."}`
+	for posts, want := range map[string][2]string{
+		"": {"Corrected since you read it:", `{"ids":null,"corrected":[{"project":"ab-616","ids":["p3","p4"]}]}`},
+		`"posts":[{"id":"p5","corrects":"p2","from":{"key":"A"},"kind":"note","text":"x"}],`: {
+			"New in the AB-616 forum:\n- A, note (p5, corrects p2): x\n\nCorrected since you read it:", `{"ids":["p5"],"corrected":[{"project":"ab-616","ids":["p3","p4"]}]}`},
+	} {
+		ops := forumServerSays(t, `{"project":"AB-616",`+posts+`"corrected":[`+note+`]}`, 0)
+		var got struct {
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(runHook("UserPromptSubmit")), &got); err != nil {
+			t.Fatal(err)
+		}
+		if c := got.HookSpecificOutput.AdditionalContext; c != want[0]+"\n- p1 by 1A1 said \"twice\". Now (p4): a fifth." {
+			t.Errorf("it says %q", c)
+		}
+		if sent := (*ops)[len(*ops)-1]; sent != want[1] {
+			t.Errorf("it's said to be given as %s", sent)
+		}
+	}
+}
+
 func TestHookCutsLongPost(t *testing.T) {
 	var lines []string
 	for i := 1; i <= 45; i++ {
