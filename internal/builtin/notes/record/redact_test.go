@@ -172,6 +172,8 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"password: >\n  ```\n  zebra7\n  ```\nnext: 1", "password:\n>\n  ```\n\n  a\n  zebra7\n", "--login ```zebra7\nx y z\n> password:\n> ```\n> abc1\n",
 		"1. ```sh\n   make\n   ```\n2. password:\n   ```\n   abc1\n   zebra7\n   ```\n3. ```sh\n   ls\n   ```\n", "password:\n- ```\n  abc1\n  zebra7\n  ```\n",
 		"````md\npassword:\n```\n\nuser sam\nzebra7\n" + strings.Repeat("and so on\n", 600) + "```\n````\n", "> password:\n> ```js\n> abc1\n> zebra7\n> ```\n", ">password:\n>\n>````SH title\n>abc1\n>zebra7\n>````\n",
+		"password:\n````\nabc1\n```\nzebra7\n````\n", "> login:\n> ```\n> zebra7 x\n> ```\n", "- DB_PASS:\n  ```\n\n  ~/notes\n  zebra7\n  ```\n",
+		"and so on\n```\n- ```\n  ls\n  ```\n- password:\n  ```\n  abc1\n  zebra7\n  ```\nand so on\n  ```\n",
 		// With part of it gone already, at its start, in its middle and at its end.
 		"- password:\n  ```\n  -----BEGIN PRIVATE KEY-----\n  abc1\n  -----END PRIVATE KEY-----\n  zebra7\n  ```\n", "- password:\n  ```\n  abc1\n  zebra7 --token abc2 zebra7\n  zebra7\n  ```\n", "- password:\n  ```\n  abc1\n  zebra7\n  --token zebra7\n  ```\n",
 		// In a list, in a quote and in both, with a password that isn't on the first line.

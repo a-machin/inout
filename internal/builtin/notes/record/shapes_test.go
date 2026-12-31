@@ -305,7 +305,7 @@ func TestRedactSkipsNothing(t *testing.T) {
 	}
 	key := strings.Repeat("aB3dE6gH", 6)
 	for _, text := range []string{
-		"the paſſword is zebra7", "the ſecret iſ: zebra7", "https://x.example/ghp_abc1?a=sk-ant-" + key, "ASIAIOSFODNN7EXAMPLE", "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
+		"the paſſword is zebra7", "the ſecret iſ: zebra7", "https://x.example/ghp_abc1?a=sk-ant-" + key, "ASIAIOSFODNN7EXAMPLE", key[:40], "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
 		"x_ghp_abc1", "AKIAIOSFODNN7EXAMPLE", key, "12345678:" + key, "SG." + key + "." + key, "glpat-" + key, "whsec_" + key, "npm_" + key, "hf_" + key, "PMAK-" + key, "shpat_" + key,
 		"dop_v1_" + key, "AGE-SECRET-KEY-1" + key, "gsk_" + key, "xai-" + key, "lin_api_" + key, "pypi-" + key, "tskey-auth-" + key, "pplx-" + key, "r8_" + key, "ATATT3" + key, "hvs." + key,
 		"figd_" + key, "dckr_pat_" + key, "nvapi-" + key, "AIza" + key, "GOCSPX-" + key, "ya29." + key, "sk-ant-" + key, "sk-proj-" + key, "rk_live_" + key, "sk_test_" + key, "pk_a1b2c3d4", "xapp-1-abc1",
@@ -482,6 +482,16 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			if !compare(text, n) {
 				t.Errorf("%q: it wasn't read in part, so it tests nothing", row)
 			}
+		}
+	}
+	// What's below where reading stops can say where a block ends, and which fences
+	// open one.
+	for _, text := range []string{
+		"> password:\n> ```\n> zebra7\n" + strings.Repeat(plain, 400) + "```\n",
+		"> ```\n> DB_PASSWORD=\n> ```\n> Then start it.\n" + strings.Repeat(plain, 400) + "```\n",
+	} {
+		for _, n := range []int{20, 200, 1000} {
+			compare(text, n)
 		}
 	}
 	// The same secrets with the cut at every place in them.

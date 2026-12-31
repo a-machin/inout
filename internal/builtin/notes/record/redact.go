@@ -266,9 +266,8 @@ func secretBlocks(text string) (blocks []span) {
 			continue
 		}
 		name, separator := strings.TrimLeft(above[m[2]:m[3]], "-"), above[m[3]:m[1]]
-		sure, isKey := hasSecret(name, "", false), strings.EqualFold(name, "key")
-		given := separator[0] == '"' && !isKey && givenName().MatchString(name) // "auth":
-		if !sure && !given && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
+		sure := hasSecret(name, "", false)
+		if !sure && !weakName().MatchString(name) && !pinName().MatchString(name) || name == "PASS" ||
 			strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
 			continue
 		}
@@ -310,7 +309,7 @@ func secretBlocks(text string) (blocks []span) {
 			it = "\n" + it // one under an empty line isn't just a path or a variable
 		}
 		left := strings.TrimSpace(strings.ReplaceAll(it, redacted, "")) // it may have been through here before
-		if left == "" || isPlaceholder(left) || sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, !isKey, false) {
+		if left == "" || isPlaceholder(left) || sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, true, false) {
 			continue
 		}
 		blocks = append(blocks, span{from: start, to: end})
