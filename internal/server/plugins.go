@@ -1404,9 +1404,6 @@ func (s *Server) registerPanelMethods() {
 			if err := pluginParams(raw, &p); err != nil {
 				return nil, err
 			}
-			if !leave {
-				p.Why = ""
-			}
 			for _, c := range s.clientsNow() {
 				if c.name == p.Window {
 					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Text: pluginText(p.Why), Focus: p.Focus, Keep: p.Keep, Focused: p.Tab})

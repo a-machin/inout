@@ -264,6 +264,10 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		m.dock.pending, m.jumpAsked = target, time.Time{}
 	}
 	m.dock.want, m.dock.of, m.dock.keep = msg.Rows, target, msg.Keep
+	if msg.Text != "" && m.stripIn() != "" && (m.mode != modeTab || m.shell.float != nil) {
+		// The strip waits for a pause itself, which can pass while this is over it.
+		m.dock.handed, m.dock.why = m.focused, msg.Text
+	}
 	if msg.Rows <= 0 {
 		m.dock.pending = ""
 		m.dockOut()
@@ -278,7 +282,9 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 // float or a box of InOut's, which has the keys, it waits for that.
 func (m *Model) stripHandsBack(why string) {
 	switch {
-	case why == "" || m.stripIn() == "":
+	case why == "":
+		m.dock.handed = ""
+	case m.stripIn() == "":
 	case m.mode != modeTab || m.shell.float != nil:
 		m.dock.handed, m.dock.why = m.focused, why
 	case m.dockKeys():
@@ -287,14 +293,14 @@ func (m *Model) stripHandsBack(why string) {
 }
 
 // stripHandedBack holds it once what was over the strip has gone, when that left
-// the user at the session. It runs once the next box or float has had its turn.
+// the user at the session, or in the strip with something new in it. It runs once the next box or float has had its turn.
 func (m *Model) stripHandedBack() {
 	if m.dock.handed == "" || m.mode != modeTab || m.shell.float != nil {
 		return
 	}
 	at, why := m.dock.handed, m.dock.why
 	m.dock.handed, m.dock.why = "", ""
-	if at == m.focused && !m.dock.in && m.shell.focus == BlockTerminal {
+	if at == m.focused && m.shell.focus == BlockTerminal {
 		m.holdForStrip(why)
 	}
 }
@@ -460,7 +466,7 @@ func (m *Model) dockEnter() bool {
 		m.stepToStrip(c)
 		return true
 	}
-	m.dock.in = true
+	m.dock.in, m.dock.handed = true, ""
 	m.syncShow()
 	return true
 }

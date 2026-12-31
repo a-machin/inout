@@ -871,6 +871,20 @@ func TestTheStripHandingBackUnderSomethingHoldsOnceThatGoes(t *testing.T) {
 	h.update(nil)
 	wantKeyTo(t, h, "once the question has gone", "")
 
+	// Another decision taking the place of the one they were on is the strip's to
+	// hold, but it can't tell that a float was over it.
+	next := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1", Keep: true, Text: "d1 was withdrawn"}
+	h, step = stripWindow(t)
+	h.server(next)
+	wantKeyTo(t, h, "with nothing over the strip", "dt")
+	h.press("ctrl+b", "?")
+	h.server(next)
+	step(time.Minute)
+	h.press("esc")
+	wantKeyTo(t, h, "with the next one under the help", "")
+	paused(h, step)
+	wantKeyTo(t, h, "and after a pause", "dt")
+
 	// Its program ending meanwhile changes nothing.
 	h, _ = under("help")
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
