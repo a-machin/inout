@@ -44,15 +44,30 @@ var (
 // be a command or have a path in it. A shell and what runs in it take keys too.
 func sentHides(tab *Tab, text string) error {
 	if tab != nil && !runsClaude(tab) && !otherAgent(tab) {
-		text = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return -1
-			}
-			return r
-		}, text)
+		text = noKeys(text)
 	}
 	if n := unseen.Hidden(text); n > 0 {
 		return fmt.Errorf("can't take that text, as it has characters in it that don't show (%d) and the user couldn't see them. So nothing was typed: send it without them", n)
+	}
+	return nil
+}
+
+// noKeys is text without its control characters, which a shell or a program can be
+// sent, so that what's hidden in the rest is looked for alone.
+func noKeys(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// argvHides is why a command can't be run for a session or a plugin: like what's sent
+// to a shell, it can't have something in it that the user can't see.
+func argvHides(argv []string) error {
+	if slices.ContainsFunc(argv, func(a string) bool { return hides(noKeys(a)) }) {
+		return errors.New("the command has characters in it that don't show, which the user couldn't see: take them out")
 	}
 	return nil
 }

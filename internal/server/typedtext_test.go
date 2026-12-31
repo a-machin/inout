@@ -238,7 +238,7 @@ func TestACommandIsNeverChanged(t *testing.T) {
 		if _, err := ts.OpenFor("fake", "", Opening{Kind: "claude", Prompt: command}); err == nil {
 			t.Errorf("a plugin started one with %+q", command)
 		}
-		if _, err := callMethod(t, srv, "claude/deliver", map[string]any{"tab": ids["main"], "id": "a", "text": command, "visible": true}); err == nil {
+		if _, err := callMethod(t, srv, "claude/deliver", map[string]any{"tab": ids["main"], "id": "a", "text": command, "visible": true}); err == nil || !strings.Contains(err.Error(), "don't show") {
 			t.Errorf("a plugin's message can be %+q", command)
 		}
 	}
@@ -305,7 +305,8 @@ func TestNothingHiddenIsSentToATab(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	srv, _, ids, _ := callServer(t, "b")
+	srv, ts, ids, _ := callServer(t, "b")
+	withSession(ts, ids["b"], "sess-1")
 	tabID, _ := startID(t, srv, "new-tab", ids["b"], map[string]any{"kind": "shell"})
 	if _, fail := opCall(t, srv, "send-tab", ids["b"], map[string]any{"id": tabID, "text": tags}); !strings.Contains(fail, "nothing was typed") {
 		t.Errorf("send_to_tab gave %q", fail)
@@ -314,12 +315,14 @@ func TestNothingHiddenIsSentToATab(t *testing.T) {
 
 // The user's own posts and cards go to a session as they wrote them.
 func TestTheUsersPostsAndCardsAreLeftAlone(t *testing.T) {
+	words := "a\u200b \u05d0\u200f  " + tags // a mark of each kind that other text loses
 	for name, text := range map[string]string{
-		"a post":         wakeText(work.Post{ID: "p1", From: work.From{Key: "A"}, Kind: "note", Text: tags}),
-		"a card's title": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: tags}),
-		"a card's notes": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: "x", Notes: tags}),
+		"a post":         wakeText(work.Post{ID: "p1", From: work.From{Key: "A"}, Kind: "note", Text: words}),
+		"a card's title": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: words}),
+		"a card's notes": boardPrompt(board.Card{ID: "b1", By: board.From{Key: "A"}, Title: "x", Notes: words}),
+		"a note's line":  usersLine(words),
 	} {
-		if !strings.Contains(text, tags) || strings.Contains(text, "taken out") {
+		if !strings.Contains(text, words) || strings.Contains(text, "taken out") {
 			t.Errorf("%s became %+q", name, text)
 		}
 	}
@@ -333,15 +336,36 @@ func TestWhatTheUserStartsInTheirShellIsLeftAlone(t *testing.T) {
 	srv, ts, ids, _, _ := askServer(t)
 	own, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
 	must(t, err)
+	theirs, err := ts.Open(ids["agent"], Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
 	for _, c := range []struct {
 		from string
 		want string
-	}{{own.Record.ID, tags}, {ids["agent"], tagsOut}} {
+	}{{own.Record.ID, tags}, {theirs.Record.ID, tagsOut}} {
 		id, _ := startID(t, srv, "new-tab", c.from, map[string]any{"kind": "claude", "prompt": tags})
 		if all := strings.Join(ts.Get(id).Record.Argv, "\n"); !strings.HasSuffix(all, "\n"+c.want) {
 			t.Errorf("it's started with %+q", all)
 		}
 	}
+	command := map[string]any{"kind": "command", "argv": []string{"echo", tags}}
+	if _, fail := opCall(t, srv, "new-tab", theirs.Record.ID, command); !strings.Contains(fail, "don't show") {
+		t.Errorf("a session's command with something hidden in it gave %q", fail)
+	}
+	startID(t, srv, "new-tab", own.Record.ID, command)
+	if _, err := callMethod(t, srv, "tab/open", command); err == nil || !strings.Contains(err.Error(), "don't show") {
+		t.Errorf("a plugin's gave %v", err)
+	}
+}
+
+// Text with a terminal code that has no end takes nothing of what comes after it with
+// it, and what the user typed for a plugin is still theirs in its message.
+func TestAMessagesCodeEndsWithIt(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	srv.keepTyped("fake", "mine\u200b")
+	deliver(t, srv, id, "a", "Log: \x1b]0;SECRET", "s1", false)
+	deliver(t, srv, id, "b", "The user said mine\u200b", "s1", false)
+	hookGets(t, srv, tab, "s1", "Log:  (10 hidden characters taken out)\n\nThe user said mine\u200b")
 }
 
 // Both calls that write a role refuse one with something hidden: the one that asks the
@@ -365,6 +389,11 @@ func TestAnAgentHidesNothingInAStandingProject(t *testing.T) {
 	raw, _ := json.Marshal(settingsAsked{Name: "standingProjects", Value: &value})
 	if _, err := srv.settingsCall(ids["agent"], raw, func(questionArgs) (string, error) { return askYes, nil }); err == nil || !strings.Contains(err.Error(), "don't show") {
 		t.Errorf("it gave %v", err)
+	}
+	// What's there already is the user's, and only that.
+	was := json.RawMessage(`[{"name": "Garden", "prompt": "a\u200b"}]`)
+	if got := hiddenIn(was); len(got) != 1 || got[0] != "a\u200b" {
+		t.Errorf("found %+q", got)
 	}
 }
 

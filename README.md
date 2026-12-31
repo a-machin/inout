@@ -1361,7 +1361,7 @@ Some characters don't show on a screen, nor do words inside a terminal code, and
 
 Joined emoji, flags, and the joiners that Persian, Hindi and other scripts are written with stay. Your own words are never changed: what you type or paste, your posts, your cards until someone edits them, and a question you type into a plugin's box.
 
-Where taking something out would change what it does, InOut refuses it or leaves it and says so. Text one session sends to another tab is refused, and so are a command an agent or plugin starts a session with, a role or a standing project's prompt an agent writes, and a plugin's tool with hidden characters in the names it takes. A folder's path in an answer is left as it is, with a warning beside it.
+Where taking something out would change what it does, InOut refuses it or leaves it and says so. Text one session sends to another tab is refused, and so are a command an agent or plugin runs, a role or a standing project's prompt an agent writes, and a plugin's tool with hidden characters in the names it takes. A folder's path in an answer is left as it is, with a warning beside it.
 
 ### How main agents do it
 

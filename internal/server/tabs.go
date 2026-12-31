@@ -476,7 +476,7 @@ type Opening struct {
 	Kind, Cwd, Name string
 	Prompt          string   // a Claude tab's first prompt
 	Own             bool     // Prompt is the user's own words, which go as they are (Open only)
-	Typed           string   // what the user last typed for the plugin, which goes as it is in Prompt (OpenFor only)
+	Typed           []string // what the user typed for the plugin, which goes as it is in Prompt (OpenFor only)
 	Resume          string   // a Claude tab resumes this session rather than starting one
 	Argv            []string // a command tab's program
 	Group           string
@@ -620,7 +620,7 @@ func saidPrompt(prompt string, own ...string) (string, error) {
 // moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	var err error
-	if o.Prompt, err = saidPrompt(o.Prompt, o.Typed); err != nil {
+	if o.Prompt, err = saidPrompt(o.Prompt, o.Typed...); err != nil {
 		return nil, err
 	}
 	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, "", o.Argv)

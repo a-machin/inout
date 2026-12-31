@@ -18,6 +18,7 @@ What's stored is never changed either. Text is cleaned on its way out.
 | Others' words on the screen, or given to a session: posts, cards, waits, prompts, hooks | Taken out, with a note of how many characters |
 | Text a session sends to another tab | Refused. To a plain shell, keys such as ctrl+c still go |
 | A prompt or a plugin's message that starts with `/` or `!` | Refused |
+| A command a session or a plugin opens a tab with | Refused |
 | A role, or a standing project's prompt, that an agent writes | Refused |
 | A path field in an answer from InOut's own tools | Left as it is, with a warning beside the answer |
 | The names or allowed values a plugin's tool takes | The tool is listed as turned off |
@@ -36,4 +37,7 @@ InOut's main agent agreed to both on 31 December 2026.
 
 - Characters that a language or an emoji needs are kept, so they leave a little room for a signal. The rule limits how many there can be, and doesn't bring it to none.
 - The marks that set the direction of Hebrew and Arabic are taken out, with the note, though some people do write with them.
+- Some text that's only for the screen, such as a plugin's badge or a program's title, loses its terminal codes on the server before anything counts them, so there's no note.
+- InOut knows what the user typed in a plugin's box from `input/show`. It can't know what they typed on a page the plugin draws itself, so that's cleaned like the plugin's other words.
+- An agent that writes in the forum's or the board's file by hand could give the user's name as the author.
 - A card the user added and someone has edited since counts as anyone's, as the board doesn't keep who edited it.

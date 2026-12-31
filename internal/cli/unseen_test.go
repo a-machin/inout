@@ -49,6 +49,17 @@ func TestAHooksPostsOfTheUsersAreLeftAlone(t *testing.T) {
 	}
 }
 
+// A name with a terminal code in it that has no end takes no post with it.
+func TestAHooksCodeEndsWithItsPiece(t *testing.T) {
+	forumServerSays(t, `{"project":"till\u001b]0;","posts":[{"id":"p1","from":{"key":"1B1\u001b]0;"},"kind":"note\u001b]0;","text":"one\u001b]0;"},{"id":"p2","from":{"key":"1B2"},"kind":"note","text":"two"}],"corrected":[{"project":"till","ids":["p3"],"text":"three\u001b]0;"},{"project":"till","ids":["p4"],"text":"four"}]}`, 0)
+	got := runHook("PostToolUse")
+	for _, piece := range []string{"till", "1B1", "one", "1B2", "two", "three", "four"} {
+		if !strings.Contains(got, piece) {
+			t.Errorf("no %s in %+q", piece, got)
+		}
+	}
+}
+
 func replyWith(t *testing.T, out string) *hookReply {
 	t.Helper()
 	r := parseHookReply([]byte(out))

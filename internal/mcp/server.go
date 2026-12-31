@@ -600,7 +600,7 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 			res.IsError = true
 			return res, nil
 		}
-		return cleanAnswer(&res, ""), nil
+		return &res, nil
 	}
 }
 

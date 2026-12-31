@@ -286,7 +286,7 @@ func (s *Server) feed(tab string) []delivery {
 func (w *watcher) give(list []delivery) {
 	for i, x := range list {
 		list[i].PutBack, list[i].SentTo, list[i].MayHave = false, w.session, x.MayHave || !w.claims
-		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": unseen.Said(x.Text)})
+		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": unseen.SaidBut(x.Text, x.Own...)})
 		w.c.send(protocol.Message{Type: typeDelivery, Data: data})
 	}
 }
@@ -365,7 +365,7 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	if s.watchers.claims == nil {
 		s.watchers.claims = map[string]claim{}
 	}
-	text := unseen.Said(x.Text)
+	text := unseen.SaidBut(x.Text, x.Own...)
 	s.tabs.typedFor(tab, text)
 	s.watchers.claims[a.Token] = claim{tab: tab, text: text, changed: changed}
 	time.AfterFunc(claimWait, func() { s.settleClaim(tab, a.Token, true) })

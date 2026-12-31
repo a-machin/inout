@@ -173,11 +173,48 @@ func TestASchemasNamesAreLeftAlone(t *testing.T) {
 		`{"properties":{"a\u200bb":{}}}`:                            1,
 		`{"properties":{"x":{"enum":["a\u200bb","\u2b50\ufe0f"]}}}`: 1,
 		`{"properties":{"x":{"default":{"title":"a\u200bb"}}}}`:     1,
+		`{"properties":{"default":{"title":"a\u200bb"}}}`:           0,
 		`{"properties":{"x":{"pattern":"a\u200bb"}}}`:               1,
 	} {
 		out, taken, n := cleanSchema(json.RawMessage(raw))
 		if n != left || taken != 1-left || left > 0 && string(out) != raw {
 			t.Errorf("%s became %s, %d taken out and %d left", raw, out, taken, n)
 		}
+	}
+}
+
+// What's on a tab's screen can look like a post of the user's, and isn't one.
+func TestAScreenIsntAPost(t *testing.T) {
+	f := startFake(t)
+	cs := connect(t, "t1")
+	for screen, want := range map[string]string{
+		`{"from":"A","text":"ok` + "\u200b" + `"}`: `{"from":"A","text":"ok"}`,
+		"  \u23bf \u00a0done":                      "  \u23bf  done",
+	} {
+		f.mu.Lock()
+		f.answers["read-tab"] = screen
+		f.mu.Unlock()
+		got, _ := callTool(t, cs, "read_tab", map[string]any{"tab": "t2"})
+		if !strings.HasPrefix(got, want) || strings.Contains(got, "taken out") != strings.Contains(screen, "\u200b") {
+			t.Errorf("%+q gave %+q", screen, got)
+		}
+	}
+	f.mu.Lock()
+	f.answers["settings"] = map[string]any{"from": "A", "text": "a\u200b", "prompt": "b\u200b"}
+	f.mu.Unlock()
+	if got, _ := callTool(t, cs, "settings", nil); strings.Contains(got, "a\u200b") || !strings.Contains(got, "b\u200b") || !strings.Contains(got, "a path or a prompt") {
+		t.Errorf("settings gave %+q", got)
+	}
+}
+
+// JSON nested absurdly deep is left out, and quickly.
+func TestDeepJSONIsLeftOut(t *testing.T) {
+	deep := strings.Repeat("[", 5000) + strings.Repeat("]", 5000)
+	var c cleaning
+	if got := c.answer(deep, ""); !strings.Contains(got, "nested too deep") || !json.Valid([]byte(got)) || c.depth != 0 {
+		t.Errorf("it became %.80s", got)
+	}
+	if _, _, left := cleanSchema(json.RawMessage(deep)); left == 0 {
+		t.Error("a schema that deep is let through")
 	}
 }

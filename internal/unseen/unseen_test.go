@@ -83,6 +83,8 @@ func TestWhatDoesntShowIsTakenOutAndSaid(t *testing.T) {
 		{"\U0001f3f4" + tagged("pu")[4:], "\U0001f3f4 (3 hidden characters taken out)"},
 		{"=\ufe0f=\ufe0f|\ufe0f", "==| (3 hidden characters taken out)"},
 		{"\u2800\ufe0f\u200d\u2800\ufe0f", " (5 hidden characters taken out)"},
+		{"\u26a1\ufe0f\ufe0e", "\u26a1\ufe0f (1 hidden character taken out)"},
+		{"\u2764\ufe0e\ufe0f", "\u2764\ufe0e (1 hidden character taken out)"},
 		{"\u2764\ufe0f\ufe0f", "\u2764\ufe0f (1 hidden character taken out)"},
 		{"a\ufe0f\u200d\U0001f525", "a\U0001f525 (2 hidden characters taken out)"},
 		{"\U0001f600\u200d\U0001f600", "\U0001f600\U0001f600 (1 hidden character taken out)"},
@@ -212,7 +214,9 @@ func FuzzOutTwiceIsTheSame(f *testing.F) {
 		if !utf8.ValidString(once) {
 			t.Errorf("%+q became %+q, which isn't UTF-8", s, once)
 		}
-		if swapped := Replace(s, func(rune) string { return "" }); swapped != once || strings.Count(Replace(s, func(rune) string { return "\x00" }), "\x00") != n {
+		odd := 0
+		replace(s, func(rune) string { return "" }, func() { odd++ })
+		if swapped := Replace(s, func(rune) string { return "" }); swapped != once || strings.Count(Replace(s, func(rune) string { return "\x00" }), "\x00")+odd != n {
 			t.Errorf("Replace leaves something else than Out of %+q", s)
 		}
 	})

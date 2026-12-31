@@ -714,7 +714,7 @@ func (s *Server) registerPluginMethods() {
 		}
 		typed := s.lastTyped(c.Plugin)
 		if p.Claude != nil {
-			p.Claude.AppendSystemPrompt = unseen.SaidBut(p.Claude.AppendSystemPrompt, typed)
+			p.Claude.AppendSystemPrompt = unseen.SaidBut(p.Claude.AppendSystemPrompt, typed...)
 		}
 		claudeArgs, err := p.Claude.args()
 		if err != nil {
@@ -727,6 +727,8 @@ func (s *Server) registerPluginMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("kind %q: want shell, claude or command", p.Kind)}
 		case p.Kind == "command" && len(p.Argv) == 0:
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a command tab needs argv"}
+		case argvHides(p.Argv) != nil:
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: argvHides(p.Argv).Error()}
 		case p.Resume != "" && p.Kind != "claude":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "only a claude tab can resume a session"}
 		case p.Resume != "" && !plainSessionID(p.Resume):

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -119,7 +120,7 @@ func (s *Server) inputAnswered(in *pluginInput, text string, cancelled bool) {
 // ("" for none), and reports whether the plugin was told.
 func (s *Server) inputAnsweredFor(in *pluginInput, text string, cancelled bool, ask string) bool {
 	if !cancelled {
-		s.typedInto.Store(in.plugin, strings.TrimSpace(text)) // before it can use it
+		s.keepTyped(in.plugin, strings.TrimSpace(text)) // before it can use it
 	}
 	params := map[string]any{"input": in.id, "text": text, "cancelled": cancelled, "tab": in.tab}
 	if ask != "" {
@@ -132,12 +133,30 @@ func (s *Server) inputAnsweredFor(in *pluginInput, text string, cancelled bool, 
 	return true
 }
 
-// lastTyped is what the user last typed into plugin's box, "" for nothing yet: their
-// own words, which nothing is taken out of when it starts a session with them.
-func (s *Server) lastTyped(plugin string) string {
-	words, _ := s.typedInto.Load(plugin)
-	text, _ := words.(string)
-	return text
+// typedKept is how many of a plugin's box's answers are remembered.
+const typedKept = 8
+
+// keepTyped remembers text, which the user typed in plugin's box, if there's
+// something in it that would be taken out of others' words.
+func (s *Server) keepTyped(plugin, text string) {
+	if !hides(text) {
+		return
+	}
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	if s.typedInto == nil {
+		s.typedInto = map[string][]string{}
+	}
+	list := append(slices.Clone(s.typedInto[plugin]), text)
+	s.typedInto[plugin] = list[max(len(list)-typedKept, 0):]
+}
+
+// lastTyped is the last few keepTyped has for plugin: the user's own words, which
+// nothing is taken out of when it gives them to a session.
+func (s *Server) lastTyped(plugin string) []string {
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	return slices.Clone(s.typedInto[plugin])
 }
 
 // inputAnswer is A's answer to a plugin's input in window c. The first

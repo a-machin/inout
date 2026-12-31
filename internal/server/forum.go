@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -17,7 +18,6 @@ import (
 	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -830,9 +830,34 @@ func typedLine(text string) string {
 }
 
 // usersLine and usersWhole are typedLine and typedWhole for the user's own words,
-// which lose only what could press a key.
-func usersLine(text string) string  { return claude.OneLineWhole(ansi.Strip(text)) }
-func usersWhole(text string) string { return claude.Lines(ansi.Strip(text), math.MaxInt) }
+// which lose only what could press a key: control characters, and codes that move the
+// cursor or colour what's after them. Those have no words in them, and the words in
+// any other code stay.
+func usersLine(text string) string {
+	var out []string
+	for _, l := range strings.Split(usersWhole(text), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func usersWhole(text string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case r == '\t' || r == '\r':
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, strings.ReplaceAll(wordless.ReplaceAllString(text, ""), "\r\n", "\n")))
+}
+
+var wordless = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 
 // typedWhole is typedLine with all of it and its line breaks.
 func typedWhole(text string) string {

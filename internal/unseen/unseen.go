@@ -217,7 +217,7 @@ func replace(s string, instead func(r rune) string, odd func()) string {
 			if !modifier(r) {
 				base, needless = r, false
 			}
-		case selects(before, r, next):
+		case !needless && selects(before, r, next):
 			b.WriteRune(r)
 		case inWord < mostInWord && shapes(before, r):
 			b.WriteRune(r)

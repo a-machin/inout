@@ -83,6 +83,8 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		return nil, fmt.Errorf("%s is run on your own tab, so leave out %q", cmd.ID, a.On)
 	case cmd.AgentsText != "" && row == "":
 		return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
+	case hides(row):
+		return nil, errors.New("that text has characters in it that can't be seen, so nothing was done: leave them out")
 	default:
 		// Made plain here, so that what the user is shown is what's sent.
 		lines := strings.Split(row, "\n")
@@ -92,9 +94,6 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		row, text = "", strings.TrimSpace(strings.Join(lines, "\n"))
 		if cmd.AgentsText != "" && text == "" {
 			return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
-		}
-		if hides(text) {
-			return nil, errors.New("that text has characters in it that can't be seen, so nothing was done: leave them out")
 		}
 	}
 	tab := s.toldTab(from.ID)
@@ -173,29 +172,31 @@ func hides(text string) bool {
 	return unseen.Hidden(text) > 0
 }
 
-// hiddenIn is how many characters that don't show are in the strings of raw.
-func hiddenIn(raw json.RawMessage) int {
-	var in func(v any) int
-	in = func(v any) (n int) {
+// hiddenIn is the strings of raw that hide something.
+func hiddenIn(raw json.RawMessage) (out []string) {
+	var in func(v any)
+	in = func(v any) {
 		switch v := v.(type) {
 		case string:
-			n = unseen.Hidden(v)
+			if hides(v) {
+				out = append(out, v)
+			}
 		case []any:
 			for _, one := range v {
-				n += in(one)
+				in(one)
 			}
 		case map[string]any:
 			for name, one := range v {
-				n += in(name) + in(one)
+				in(name)
+				in(one)
 			}
 		}
-		return n
 	}
 	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return 0
+	if json.Unmarshal(raw, &v) == nil {
+		in(v)
 	}
-	return in(v)
+	return out
 }
 
 // choosable is whether a row's id can be shown to the user just as the plugin

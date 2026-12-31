@@ -746,8 +746,11 @@ func TestSendToAnotherAgentHidesNothing(t *testing.T) {
 	withSession(srv.tabs, ids["caller"], "sess-1")
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "paster"})
 	eventually(t, 10*time.Second, "the stand-in to be ready", func() bool { return strings.Contains(lastLines(srv.tabs.Get(id).Term, 40), "READY") })
-	if _, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": tags}); fail != "" {
+	if _, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": tags}); !strings.Contains(fail, "nothing was typed") {
+		t.Fatalf("it gave %q", fail)
+	}
+	if _, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "hello"}); fail != "" {
 		t.Fatal(fail)
 	}
-	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == "\x1b[200~"+tagsOut+"\x1b[201~" })
+	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == "\x1b[200~hello\x1b[201~" })
 }

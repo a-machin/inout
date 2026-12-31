@@ -524,7 +524,9 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			if hiddenIn(to) > hiddenIn(was) { // their prompts are typed as they are
+			// Their prompts are typed as they are. One that's there already is the user's.
+			had := hiddenIn(was)
+			if slices.ContainsFunc(hiddenIn(to), func(v string) bool { return !slices.Contains(had, v) }) {
 				return nil, errors.New("that value has characters in it that don't show, which the user couldn't see: take them out")
 			}
 			if setupfile.OverHiddenPrompt(was, to) {
