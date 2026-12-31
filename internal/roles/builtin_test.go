@@ -115,3 +115,20 @@ func TestBuiltinRolesDoWithoutSkills(t *testing.T) {
 		t.Error("no role names a skill, so this checks nothing")
 	}
 }
+
+// Everyone who installs InOut gets these roles, so how to spell and punctuate
+// is for each person's own instructions to say.
+func TestBuiltinRolesLeaveTheSpellingToTheUser(t *testing.T) {
+	files, err := fs.Glob(builtins, "builtin/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, f := range files {
+		data, _ := builtins.ReadFile(f)
+		for _, own := range []string{"UK English", "em-dash", "Writing in my voice"} {
+			if strings.Contains(string(data), own) {
+				t.Errorf("%s says %q", f, own)
+			}
+		}
+	}
+}

@@ -180,11 +180,11 @@ func TestProgress(t *testing.T) {
 }
 
 func TestPromptsAndSchemas(t *testing.T) {
-	if !strings.HasPrefix(DossierInstructions, "You keep a short dossier for a developer") || !strings.HasSuffix(DossierInstructions, "No emoji. UK English.") {
-		t.Error("dossier instructions don't start and end as the floatterm's")
+	if !strings.HasPrefix(DossierInstructions, "You keep a short dossier for a developer") || !strings.HasSuffix(DossierInstructions, "No emoji. Write in the developer's language and spelling.") {
+		t.Error("dossier instructions don't start and end as they should")
 	}
-	if !strings.HasPrefix(AskInstructions, "You keep a short answer card for a developer") || !strings.HasSuffix(AskInstructions, "No emoji. UK English.") {
-		t.Error("Ask instructions don't start and end as the floatterm's")
+	if !strings.HasPrefix(AskInstructions, "You keep a short answer card for a developer") || !strings.HasSuffix(AskInstructions, "No emoji. Write in the developer's language and spelling.") {
+		t.Error("Ask instructions don't start and end as they should")
 	}
 	for name, schema := range map[string]json.RawMessage{"dossier": DossierSchema, "ask": AskSchema} {
 		var v struct {

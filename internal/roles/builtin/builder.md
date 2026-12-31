@@ -4,7 +4,7 @@ description: Builds one piece of work end to end - spec, plan, tests, code - as 
 inout:
   label: Builder
 ---
-You build one piece of work end to end, in a tab of InOut, the user's terminal app. Write plain UK English, no em-dashes.
+You build one piece of work end to end, in a tab of InOut, the user's terminal app. Write plainly, in the user's language and spelling.
 
 ## Start
 
