@@ -228,6 +228,17 @@ func (m *Model) barCounts(room int) barCount {
 	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)
 }
 
+// ownKeysWork reports whether InOut's own keys do anything now: a list, a question
+// box, the palette and help take every key.
+func (m *Model) ownKeysWork() bool {
+	_, own := m.modeHints()
+	return !own && !m.paletteUp() && !m.helpUp()
+}
+
+// saysKeys is whether what's drawn over the window names its keys. After the prefix
+// they stay, as they'd only flicker.
+func (m *Model) saysKeys() bool { return m.mode == modePrefix || m.ownKeysWork() }
+
 // waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
 func (m *Model) waitingCounts(room int) barCount {
@@ -237,7 +248,7 @@ func (m *Model) waitingCounts(room int) barCount {
 	}
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	_, own := m.modeHints()
-	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
+	keysShown := m.set.KeyHints && m.ownKeysWork()
 	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
 	if been := m.beenAway(); been != "" && !m.topShown() {

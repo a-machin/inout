@@ -221,3 +221,19 @@ func TestGoingThereForASecondQuestionLeavesTheFirstWaiting(t *testing.T) {
 		t.Errorf("%d are waiting", len(h.m.askAside))
 	}
 }
+
+// On the session that asked, g has nowhere to go: it takes the question away so
+// the session can be read.
+func TestGSaysItReadsTheSessionOnScreen(t *testing.T) {
+	h, now := noteHarness(t)
+	h.does(h.m.goTo("a"))
+	h.server(askFrom("q1", "a"))
+	if said := h.plain(); !strings.Contains(said, "g read the session first") || strings.Contains(said, goLabel) {
+		t.Fatalf("it says\n%s", said)
+	}
+	*now = now.Add(time.Second)
+	h.press("g")
+	if !strings.Contains(h.plain(), "answer: Install Tally") {
+		t.Errorf("g didn't set it aside:\n%s", h.plain())
+	}
+}

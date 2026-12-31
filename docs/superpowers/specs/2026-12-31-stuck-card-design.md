@@ -49,7 +49,8 @@ The prefix then `j` gives the card the keys, as `Z` does for a pane's edge: `g` 
 It's a second one of the overlays the corner message is, so it's over every view and gets no keys. It starts under the top bar at the left. If that covers the line you're typing on, it goes to the bottom left, just above the bar, until that line is clear of it. In a window too small for either it isn't drawn.
 
 - It isn't drawn while a question box of InOut's is up, the prefix menu shows, or the notifications list is open, which has the same thing.
-- A corner message about the same session isn't shown as well. Where the two would overlap, as at 80 columns, the message goes under the card.
+- It isn't over the palette's box or a session's loose ends, which are read as you pick from them. It goes to the corner that's clear, or isn't drawn unless it has the keys.
+- A corner message with the same flag or decision isn't shown as well. Nor is one for a question at the end of the reply that flagged, taken to be one asked within a minute of the flag. A later question, a permission question and "finished" are. Where the two would overlap, as at 80 columns, the message goes under the card.
 - Several at once: the oldest, with "+2 more".
 - In focus mode a card from another project waits until you leave it. "Needs you elsewhere" counts it already.
 

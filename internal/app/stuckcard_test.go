@@ -233,9 +233,9 @@ func TestACornerMessageGoesBesideTheCard(t *testing.T) {
 	}
 }
 
-// It's drawn over the overview and a float.
+// It's drawn over the overview and a page.
 func TestTheCardIsOverEveryView(t *testing.T) {
-	for _, keys := range [][]string{{"ctrl+b", "w"}, {"ctrl+b", "y"}, {"ctrl+b", "?"}, {"ctrl+b", ":"}} {
+	for _, keys := range [][]string{{"ctrl+b", "w"}, {"ctrl+b", "y"}, {"ctrl+b", "?"}} {
 		h := cardHarness(t, 120, 40, stuckTabs())
 		h.press(keys...)
 		if !strings.Contains(cardText(h), "Kiln timer") {
@@ -365,5 +365,157 @@ func TestAMovedCornerMessageIsOffTheTypedLine(t *testing.T) {
 		if c.Y >= at.Y && c.Y < at.Y+at.H {
 			t.Errorf("typing at row %d, the message is at %+v", c.Y, at)
 		}
+	}
+}
+
+// A session that flags its tab and ends its reply with the question has its
+// card alone. A permission question is another thing, and is still told.
+func TestAFlaggedSessionsQuestionIsToldOnce(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	ask := func(inChat bool, asked int64) *toast {
+		t.Helper()
+		h.m.clearToast()
+		tabs := stuckTabs()
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+		tabs = stuckTabs()
+		tabs[1].State, tabs[1].NeedsYou, tabs[1].InChat, tabs[1].AskedAt = "needs_you", "Which shop?", inChat, asked
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+		return h.m.shownToast()
+	}
+	if got := ask(true, 203_000); got != nil { // flagged at 200 s
+		t.Errorf("the card's question shows twice: %+v", got)
+	}
+	if got := ask(true, 900_000); got == nil || got.line != "Which shop?" {
+		t.Errorf("a question from a later turn, which the card doesn't have, gave %+v", got)
+	}
+	if got := ask(false, 203_000); got == nil || got.line != "Which shop?" {
+		t.Errorf("a permission question gave %+v", got)
+	}
+}
+
+// The palette's list and the loose ends can be read with a card there: it goes
+// to a corner clear of them, or isn't drawn.
+func TestTheCardIsNeverOverABoxOfInOuts(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {170, 45}} {
+		for name, open := range map[string]func(h *harness){
+			"palette":    func(h *harness) { h.m.openPalette(false) },
+			"loose ends": func(h *harness) { h.m.OpenFloat(&looseFloat{tab: "e"}) },
+		} {
+			tabs := append(stuckTabs(), protocol.TabInfo{ID: "e", Name: "Bell", Kind: "claude", Order: 4, State: "done",
+				LooseEnds: &protocol.LooseEnds{Ends: []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}}})
+			h := cardHarness(t, size[0], size[1], tabs)
+			open(h)
+			box, card := h.m.slotRect(h.m.shell.float), cardRect(h)
+			if over := clip(box, card); box.W == 0 || over.W > 0 && over.H > 0 {
+				t.Errorf("%s at %v is at %+v, the card at %+v", name, size, box, card)
+			}
+			h.m.CloseFloat()
+			if cardText(h) == "" {
+				t.Errorf("%s at %v: it isn't back once that has closed", name, size)
+			}
+		}
+	}
+}
+
+// Giving the card the keys doesn't move it, over a page that's typed in too.
+func TestTheCardStaysPutAsItTakesTheKeys(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	h.press("ctrl+shift+,")
+	before := cardRect(h)
+	if h.m.shell.float == nil || before.W == 0 || before.Y < 5 {
+		t.Fatalf("over settings it's at %+v", before)
+	}
+	h.press("ctrl+b", "j")
+	if h.m.mode != modeCard {
+		t.Fatalf("in mode %v", h.m.mode)
+	}
+	// Its keys go to the bottom bar meanwhile, so it's a line shorter.
+	if now := cardRect(h); now.Y+now.H != before.Y+before.H {
+		t.Errorf("it went from %+v to %+v", before, now)
+	}
+}
+
+// The card names the key that goes to it whenever that's where the key goes, and
+// neither it nor a corner message does while the key is held by something else.
+func TestTheCardAndMessageNameOnlyAKeyThatWorks(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	h.m.goTo("b") // the last of them, so the key goes round again
+	if said := cardText(h); !strings.Contains(said, "^⇧g") {
+		t.Errorf("from the last card it says\n%s", said)
+	}
+	h.m.startToast(&toast{tab: "b", kind: toastNote, line: "Sign in to the shop", until: h.m.now().Add(noteFor)})
+	if said := cardText(h); !strings.Contains(said, "^⇧g") {
+		t.Errorf("beside what this session flagged, which the key passes over, it says\n%s", said)
+	}
+	h.m.clearToast()
+	h.press("ctrl+shift+g")
+	if h.m.Selection().Tab != "a" {
+		t.Fatalf("the key went to %q", h.m.Selection().Tab)
+	}
+	h.m.goTo("d")
+	h.m.startToast(&toast{tab: "c", kind: toastDone, until: h.m.now().Add(toastFor)})
+	if !strings.Contains(ansi.Strip(h.m.toastView(h.m.toast, 48)), "^⇧g") {
+		t.Error("the message doesn't say the key")
+	}
+	h.press("ctrl+b", "o")
+	if h.m.mode != modeProjectPicker {
+		t.Fatalf("in mode %v", h.m.mode)
+	}
+	if strings.Contains(ansi.Strip(h.m.toastView(h.m.toast, 48)), "^⇧g") || strings.Contains(cardText(h), "^") {
+		t.Errorf("under the list of projects they say a key that does nothing there:\n%s\n%s", ansi.Strip(h.m.toastView(h.m.toast, 48)), cardText(h))
+	}
+}
+
+// A question from a Claude in a plugin's space is its own, whatever the session
+// it belongs to has flagged.
+func TestASpacesQuestionIsToldBesideItsOwnersCard(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	tabs := func(state string) []protocol.TabInfo {
+		out := stuckTabs()
+		out[1].InChat, out[1].AskedAt = true, 203_000
+		return append(out, protocol.TabInfo{ID: "s", Name: "Helper", Kind: "claude", Order: 5, FloatOf: "b", Space: "helper", State: state, NeedsYou: "Run it?"})
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs("working"), Projects: stuckProjects()})
+	h.m.clearToast()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs("needs_you"), Projects: stuckProjects()})
+	if got := h.m.shownToast(); got == nil || got.line != "Run it?" {
+		t.Errorf("it gave %+v", got)
+	}
+}
+
+// While it has the keys the card is always there to see, a taller one too: x would
+// otherwise dismiss one nobody has read.
+func TestTheCardIsDrawnWhileItHasTheKeys(t *testing.T) {
+	for n := 1; n <= 8; n++ {
+		tabs := stuckTabs()
+		tabs[0], tabs[1] = tabs[1], tabs[0]
+		tabs[0].Stuck.At, tabs[1].Stuck.Flag = 50, "Sign in to the kiln"
+		ends := []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}[:n]
+		tabs = append(tabs, protocol.TabInfo{ID: "e", Name: "Bell", Kind: "claude", Order: 4, State: "done", LooseEnds: &protocol.LooseEnds{Ends: ends}})
+		h := cardHarness(t, 80, 24, tabs)
+		h.m.OpenFloat(&looseFloat{tab: "e"})
+		h.press("ctrl+b", "j")
+		if h.m.mode != modeCard {
+			continue // there was no room for it, which the bar says
+		}
+		h.press("n")
+		if r := cardRect(h); r.H == 0 {
+			t.Errorf("with %d loose ends the next card isn't there", n)
+		}
+	}
+}
+
+// The palette grows as it opens, and the card doesn't show beside it meanwhile.
+func TestTheCardGoesAsThePaletteStartsToOpen(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs()[1:]) // a small card
+	h.m.set.Motion = "on"
+	h.m.openPalette(false)
+	h.m.easeStart = h.m.now() // its first moment
+	h.m.palette.eased = h.m.easeStart
+	if box := h.m.slotRect(h.m.shell.float); box.Y < 5 {
+		t.Fatalf("it isn't growing: %+v", box)
+	}
+	if r := cardRect(h); r.H != 0 {
+		t.Errorf("it's at %+v", r)
 	}
 }
