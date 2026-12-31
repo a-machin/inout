@@ -177,7 +177,7 @@ func (c *client) search(m protocol.Message, looks bool) {
 			found := c.srv.findSessionsIn(ask.Text, ask.Kind, looked, false, nil)
 			asked, look := toLookFor(*ask, found, looked)
 			look = look && looks
-			c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found, Reading: reading, Looking: look})
+			c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found, Reading: reading, Looking: look, Looked: len(found) == 0 && looked.noneIn(*ask)})
 			if look {
 				c.lookForPull(*ask, asked)
 			}
@@ -421,11 +421,11 @@ func (s *Server) recentSessions() []protocol.FoundSession {
 // project and folder, and so does a harness's, as plain Claude at the top
 // level.
 func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
-	return ts.reopenConversation(session, focused, whereItWas)
+	return ts.reopenConversation(session, focused, whereItWas, "")
 }
 
-// reopenConversation is ReopenConversation, with where as reopen has it.
-func (ts *Tabs) reopenConversation(session, focused string, where openWhere) (Reopened, error) {
+// reopenConversation is ReopenConversation, with where and by as reopen has them.
+func (ts *Tabs) reopenConversation(session, focused string, where openWhere, by string) (Reopened, error) {
 	if tab := ts.inSession(session); tab != nil {
 		return Reopened{Tab: tab, Existing: true}, nil
 	}
@@ -436,7 +436,7 @@ func (ts *Tabs) reopenConversation(session, focused string, where openWhere) (Re
 	}
 	e := list[i]
 	if e.Event == store.TabClosed && e.Record.Role != roles.Harness && resumes(e.Record) == session {
-		return ts.reopen(e.Record.ID, 0, focused, false, where)
+		return ts.reopen(e.Record.ID, 0, focused, false, where, by)
 	}
 	claim := "conversation " + session
 	if !ts.claim(claim) {
@@ -468,6 +468,7 @@ func (ts *Tabs) reopenConversation(session, focused string, where openWhere) (Re
 	}
 	rec, _ = ts.restored(rec)
 	rec.ID = newID()
+	rec.Reopened, rec.Placed = was.ID, placedBy(by)
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()

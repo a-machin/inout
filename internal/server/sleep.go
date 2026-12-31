@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
@@ -341,7 +342,9 @@ func plainScreen(tm *term.Term) []string {
 
 // busyFooter is what Claude writes under its input box while something is
 // going on. A status line saying one of these keeps a session awake too.
-var busyFooter = regexp.MustCompile(`(?i)interrupt|/tasks|\bshells?\b|\bmonitors?\b|\bbackground|\blocal agents?\b|\b[0-9]+ [a-z]*…|stash`)
+var busyFooter = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)interrupt|/tasks|\bshells?\b|\bmonitors?\b|\bbackground|\blocal agents?\b|\b[0-9]+ [a-z]*…|stash`)
+})
 
 // putAside is what Claude writes by its input box about text put aside
 // (ctrl+s) or waiting its turn.
@@ -370,7 +373,7 @@ func atEmptyPrompt(lines []string) bool { return emptyBoxAt(lines) >= 0 }
 // or of text put aside.
 func atRest(lines []string) bool {
 	top := emptyBoxAt(lines)
-	return top >= 0 && !busyFooter.MatchString(strings.Join(lines[top+3:], "\n")) &&
+	return top >= 0 && !busyFooter().MatchString(strings.Join(lines[top+3:], "\n")) &&
 		!putAside.MatchString(strings.Join(lines[max(top-4, 0):top], "\n"))
 }
 

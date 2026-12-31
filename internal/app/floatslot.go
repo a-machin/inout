@@ -287,7 +287,7 @@ func (m *Model) movedUnder(id string) {
 	if !leaves && m.staysUp() {
 		m.shell.backTab = id
 		if m.openScope() != nil && id == m.focused && m.isTab(id) {
-			m.notice = m.wentOn() + ", under this"
+			m.notice = m.wentOn() + ", but your keys still go to " + m.openScope().scope.called() + " over it"
 		}
 		return
 	}

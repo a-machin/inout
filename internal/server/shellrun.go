@@ -64,6 +64,9 @@ func (ts *Tabs) readShell(id string, tm *term.Term) {
 	e.ranSeq, e.ranIdle = seq, 0
 	ts.mu.Unlock()
 	ts.update(id, func(r *store.TabRecord) bool { return ranInShell(r, run) })
+	if ts.shellRan != nil {
+		ts.shellRan(id, run)
+	}
 }
 
 // ranIdleLooks is how many looks in a row at a shell that's free mean the

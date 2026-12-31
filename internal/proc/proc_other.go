@@ -75,6 +75,12 @@ func Alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z" && f[0] != "X"
 }
 
+// exited reports whether pid has exited and not been reaped yet.
+func exited(pid int) bool {
+	f := stat(pid)
+	return len(f) > 0 && strings.Contains("ZX", f[0])
+}
+
 // HasTerminal reports whether pid would get what is typed into its terminal
 // now: its process group is the terminal's foreground group, and it is
 // running, not stopped.

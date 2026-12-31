@@ -309,7 +309,7 @@ func TestProjectNeverHasACommand(t *testing.T) {
 		}
 		seen[s.Name] = true
 	}
-	for _, name := range []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours"} {
+	for _, name := range []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours", "whenStuck"} {
 		if !seen[name] {
 			t.Errorf("%s isn't in the list", name)
 		}

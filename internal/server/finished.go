@@ -174,13 +174,14 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 	}
 	loose := looseHold(r)
 	hold(loose != "", loose)
-	// A post only to all isn't for it in particular.
+	// A post only to all isn't for it in particular, unless it's for it by what
+	// it answers (see followup.go).
 	unseen, err := s.readUnseen(id)
 	if err != nil {
 		unsure = append(unsure, "its project's forum can't be read")
 	}
 	posts := slices.DeleteFunc(unseen, func(p work.Post) bool {
-		return !slices.ContainsFunc(p.Affects, func(to string) bool { return to != "all" })
+		return !slices.Contains(p.Tabs, id) && !slices.ContainsFunc(p.Affects, func(to string) bool { return to != "all" })
 	})
 	hold(len(posts) > 0, counted(len(posts), "forum post")+" for it that it hasn't been given")
 	hold(s.deliveries.hasVisible(id), "an answer for it that it hasn't been given")

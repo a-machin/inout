@@ -228,6 +228,12 @@ func (s *Server) harnessFolder() (string, error) {
 // never had one gets a standing project's, or a repo's when it's a repo's home.
 // on is the tab the window is on.
 func (s *Server) startMain(project, on string) (string, error) {
+	return s.startMainFor(project, on, "")
+}
+
+// startMainFor is startMain as the doing of the agent in tab by, "" for the
+// user.
+func (s *Server) startMainFor(project, on, by string) (string, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
 	if id := s.tabs.mainID(project); id != "" {
@@ -261,7 +267,7 @@ func (s *Server) startMain(project, on string) (string, error) {
 				return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(tab.Record.Name))
 			}
 			s.tidyRepoMemory(p)
-			got, err := s.tabs.Reopen(c.Record.ID, 0, on)
+			got, err := s.tabs.reopen(c.Record.ID, 0, on, false, whereItWas, by)
 			if err == nil {
 				s.reopened(got)
 				id := got.Tab.Record.ID
@@ -283,7 +289,7 @@ func (s *Server) startMain(project, on string) (string, error) {
 		}
 		break
 	}
-	return s.ensureMainLocked(p, e)
+	return s.ensureMainLocked(p, e, by)
 }
 
 // mainID is the id of project's main agent (the tab with the key "main"),

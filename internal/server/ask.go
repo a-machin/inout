@@ -180,7 +180,7 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	s.askMu.Unlock()
 	if a.in == nil {
 		s.resendTabs() // its session needs the user
-		s.tellDesktop("", "InOut asks: "+claude.OneLine(a.Title))
+		s.tellDesktop(q.msg.Tab, "", "InOut asks: "+claude.OneLine(a.Title))
 	}
 	timer := time.NewTimer(askWait)
 	defer timer.Stop()
@@ -419,7 +419,7 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
 		return true
 	}
-	if s.notOutside(pid) != nil {
+	if s.notOutside(pid) != nil || hasGone(pid) {
 		return false
 	}
 	in := s.tabOf(pid)

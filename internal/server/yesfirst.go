@@ -81,7 +81,7 @@ func (c *client) callAsking(m protocol.Message) {
 		if err := c.srv.notItsTab(m, c.conn); err != nil {
 			return nil, err
 		}
-		m.PID = peerPID(c.conn)
+		m.PID = callerPID(c.conn)
 		return c.srv.callOrAsk(m, func(q questionArgs) (string, error) {
 			raw, err := json.Marshal(q)
 			if err != nil {
@@ -571,7 +571,7 @@ func askToCloseTab(s *Server, from store.TabRecord, raw json.RawMessage) (q ques
 		q.Body += "\nIt " + why.Error() + "."
 	}
 	if r.InBar() && !ownKind(r) {
-		q.Body += "\n\nThe tab history can open it again."
+		q.Body += "\n\nClosed tabs can open it again."
 	}
 	return q, nil
 }

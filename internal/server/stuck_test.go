@@ -2,12 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -32,7 +34,7 @@ func TestAFlagMakesACardThatOutlivesAVisit(t *testing.T) {
 		t.Fatalf("the card is %+v", s)
 	}
 	c.show(id, 80, 24, id)
-	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+	eventually(t, 5*time.Second, "the visit", func() bool { return ts.Get(id).Record.Claude.LookSeen })
 	c.show(other, 80, 24, other)
 	if stuckOn(srv, id) == nil {
 		t.Fatal("going there took the card away")
@@ -291,17 +293,155 @@ func TestAnsweringAQuestionBoxSettlesTheCard(t *testing.T) {
 	}
 }
 
-// An agent that isn't Claude tells InOut of no prompt: enter is the answer.
+// Only Claude tells InOut of a prompt: anywhere else enter is the answer.
 func TestEnterAnswersAnotherAgent(t *testing.T) {
 	srv, ts, id, _, _ := lookServer(t)
-	lookCall(t, srv, id, "Which colour?")
-	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
-	if stuckOn(srv, id) == nil {
-		t.Fatal("enter in a tab with no such agent took the card away")
+	for _, kind := range []string{"claude", agentKind, "shell"} {
+		ts.update(id, func(r *store.TabRecord) bool { r.Kind = kind; return true })
+		lookCall(t, srv, id, "Which colour?")
+		ts.takeLook(id)
+		srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+		if stays := kind == "claude"; needing(srv, id) != stays || (stuckOn(srv, id) != nil) != stays {
+			t.Errorf("after enter in a %s tab it needs the user: %v, with the card %+v", kind, needing(srv, id), stuckOn(srv, id))
+		}
 	}
-	ts.update(id, func(r *store.TabRecord) bool { r.Kind = agentKind; return true })
-	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
-	if s := stuckOn(srv, id); s != nil {
-		t.Fatalf("answered, and the card is %+v", s)
+}
+
+// Enter in something open over a session, such as a pinned text, is no answer to it.
+func TestEnterInAFloatAnswersNothing(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	ts.takeLook(id)
+	float, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	must(t, err)
+	ts.update(float.Record.ID, func(r *store.TabRecord) bool { r.FloatOf = id; return true })
+	srv.keyTyped(float.Record.ID, uv.Key{Code: uv.KeyEnter})
+	if !needing(srv, id) || stuckOn(srv, id) == nil {
+		t.Error("enter in a float over it settled what the session is stuck on")
+	}
+	ts.update(float.Record.ID, func(r *store.TabRecord) bool { r.Kind = agentKind; return true })
+	srv.keyTyped(float.Record.ID, uv.Key{Code: uv.KeyEnter})
+	if needing(srv, id) || stuckOn(srv, id) != nil {
+		t.Error("enter in its own agent's float left it stuck")
+	}
+}
+
+// Answered with nobody having been to its tab, as from a phone, it's settled too.
+func TestAnAnswerFromElsewhereSettlesIt(t *testing.T) {
+	srv, _, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	srv.userPrompted(id, srv.clock())
+	if needing(srv, id) || stuckOn(srv, id) != nil {
+		t.Error("answered, it still needs the user")
+	}
+}
+
+// A new window opens on a session nobody has been to before one they left.
+func TestOneVisitedWaitsAfterTheRest(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	other, _ := sessionTab(t, ts, t.TempDir(), "1B1", claude.Working)
+	ts.update(other, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.State, c.Since = claude.NeedsYou, time.Now().Add(time.Hour)
+		r.Claude = &c
+		return true
+	})
+	if got := ts.waitingOrder(); !slices.Equal(got, []string{id, other}) {
+		t.Fatalf("unvisited, the order is %v", got)
+	}
+	ts.takeLook(id)
+	if got := ts.waitingOrder(); !slices.Equal(got, []string{other, id}) {
+		t.Errorf("visited, the order is %v, want %v first", got, other)
+	}
+}
+
+// needing is whether srv counts tab id as needing the user, as the lists and
+// the numbers have it.
+func needing(srv *Server, id string) bool {
+	for _, t := range srv.tabsMessage(srv.tabs.List()).Tabs {
+		if t.ID == id && t.NeedsAttention() != slices.Contains(srv.tabs.waitingOrder(), id) {
+			return false // the two don't agree
+		} else if t.ID == id {
+			return t.NeedsAttention()
+		}
+	}
+	return false
+}
+
+// A visit answers nothing, so a session that can't go on needs the user until
+// it's settled or its card is dismissed.
+func TestAVisitedStuckSessionStillNeedsTheUser(t *testing.T) {
+	for what, settle := range map[string]func(srv *Server, id string){
+		"answered":  func(srv *Server, id string) { srv.userPrompted(id, srv.clock().Add(-time.Hour)) },
+		"dismissed": func(srv *Server, id string) { srv.dismissStuck(id, stuckOn(srv, id).ID) },
+		"cleared":   func(srv *Server, id string) { srv.clearFlag(id, id) },
+	} {
+		srv, ts, id, _, _ := lookServer(t)
+		lookCall(t, srv, id, "Which colour?")
+		if line := ts.takeLook(id); line != "Which colour?" {
+			t.Fatalf("a visit shows %q", line)
+		}
+		if line := ts.takeLook(id); line != "" {
+			t.Errorf("the next visit shows %q again", line)
+		}
+		if !needing(srv, id) || stuckOn(srv, id) == nil {
+			t.Fatalf("visited, it needs the user %v, and its card is %+v", needing(srv, id), stuckOn(srv, id))
+		}
+		settle(srv, id)
+		if needing(srv, id) || stuckOn(srv, id) != nil {
+			t.Errorf("%s, it still needs the user, or has a card", what)
+		}
+	}
+}
+
+// A card dismissed from elsewhere answers nothing: the flag nobody has looked at
+// shows until they do.
+func TestADismissedFlagNobodySawStillShows(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	srv.dismissStuck(id, stuckOn(srv, id).ID)
+	if !needing(srv, id) {
+		t.Fatal("dismissing it put the flag out")
+	}
+	ts.takeLook(id)
+	if needing(srv, id) {
+		t.Error("dismissed and looked at, it still needs the user")
+	}
+}
+
+// One visited before InOut kept a flag through a visit counts too, once it has
+// started again.
+func TestAStuckSessionVisitedBeforeStillCounts(t *testing.T) {
+	setup(t)
+	c := claude.Session{State: claude.Done, StuckOwn: claude.StuckOn{Line: "Which colour?", At: time.Now()}}
+	must(t, store.Save(paths.Tabs(), []store.TabRecord{{ID: "a1", Kind: "claude", Claude: &c}}))
+	got, err := loadRecords()
+	must(t, err)
+	if c := got[0].Claude; c.Look != "Which colour?" || c.LookUnseen() {
+		t.Errorf("it's flagged %q, unseen %v", c.Look, c.LookUnseen())
+	}
+}
+
+// Another question calls out again after a visit, and so do the same words.
+func TestAFlagAfterAVisitCallsOut(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	for _, line := range []string{"Which colour?", "Which colour?", "Which shape?"} {
+		lookCall(t, srv, id, line)
+		if got := ts.takeLook(id); got != line {
+			t.Errorf("the visit shows %q, want %q", got, line)
+		}
+	}
+}
+
+// What a session is stuck on outlives the visit, and another flag there does not.
+func TestAVisitLeavesTheFlagAStuckSessionHas(t *testing.T) {
+	c := &claude.Session{State: claude.Done, Look: "Which colour?", LookOwn: "Which colour?"}
+	c.FlagStuck("Which colour?", "", time.Now())
+	if !c.LookUnseen() {
+		t.Fatal("nobody has looked, and it says they have")
+	}
+	if c.SeeLook(); c.LookUnseen() || c.Look != "Which colour?" {
+		t.Errorf("looked at, it's unseen %v, and says %q", c.LookUnseen(), c.Look)
 	}
 }

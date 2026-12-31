@@ -39,8 +39,8 @@ It goes at the next key, click, paste or turn of the wheel, when something needs
 
 ## Our picks
 
-- **On by default.** It says only what's so, comes seldom, takes no room from anything and asks for nothing.
-- **It takes only the gap in the bottom bar.** With too little room it's "A good moment to get up · stop for today", and with less nothing. `TestTheGoodMomentLinePushesNothingOut` compares the bar with and without it at every width from 40 to 220.
+- **On by default.** It says only what's so, comes seldom, takes room only from keys, and only until the next key, and asks for nothing.
+- **It takes the gap in the bottom bar.** Where it doesn't fit, as at 80 columns, the keys give way to it but for the one that lists them all. With too little room it's "A good moment to get up · stop for today", and with less nothing. `TestTheGoodMomentLinePushesOnlyKeysOut` compares the bar with and without it at every width from 40 to 220.
 - **A click anywhere on it stops it for the day**, as does "Stop saying when to get up today" in the palette. It has no key. The day ends at 4 in the morning.
 - **No sound.** Desktop notifications tell the user when a session needs them, with a sound if they've picked one. Another would be the same news twice.
 - **Focus mode**: it goes by every project, so it never says nothing needs them while the bar says "2 need you elsewhere".

@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 const (
@@ -274,6 +275,7 @@ const wholeTyped = 20
 // typedFor notes that InOut or an agent typed text in tab id, so a message with
 // it isn't the user's.
 func (ts *Tabs) typedFor(id, text string) {
+	text = term.Pasteable(text) // as it arrives
 	text = oneSpace(text)
 	if text == "" {
 		return
@@ -315,7 +317,7 @@ func (e *entry) ownLocked(prompt string) bool {
 // session with, a command, or Claude Code's own notices.
 func (ts *Tabs) isHis(id, prompt string) bool {
 	text := oneSpace(prompt)
-	if text == "" || claude.IsClosingAsk(prompt) || strings.HasPrefix(text, "/") || strings.HasPrefix(text, "<") || strings.HasPrefix(text, "[Request interrupted") ||
+	if text == "" || claude.IsClosingAsk(prompt) || claude.IsTourAsk(prompt) || strings.HasPrefix(text, "/") || strings.HasPrefix(text, "<") || strings.HasPrefix(text, "[Request interrupted") ||
 		strings.HasPrefix(text, "This session is being continued from a previous conversation") {
 		return false
 	}

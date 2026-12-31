@@ -133,7 +133,7 @@ func TestClosingSeveralGoes(t *testing.T) {
 	if h.m.confirm == nil {
 		t.Fatalf("it doesn't ask:\n%s", h.plain())
 	}
-	if got := h.m.confirm.body; !strings.Contains(got, `Their branches and folders are kept, and "Tab history" opens them again.`) {
+	if got := h.m.confirm.body; !strings.Contains(got, `Their branches and folders are kept, and "Closed tabs" opens them again.`) {
 		t.Errorf("says %q", got)
 	}
 }

@@ -92,7 +92,7 @@ func (m *Model) barScrolled() string {
 // has a text in place of its hints, or a mode that takes the whole bar.
 func (m *Model) barToItself() bool {
 	switch m.mode {
-	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeCard, modeArrange, modeGrab:
+	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeCard, modeArrange, modeGrab, modeCopyMenu:
 		return true
 	}
 	_, ok := m.barText()
@@ -168,6 +168,8 @@ func (m *Model) barLead() (text, gap string) {
 		parts = append(parts, mode.Render(m.arrangeSays()))
 	case modeGrab:
 		parts = append(parts, mode.Render(m.grabSays()))
+	case modeCopyMenu:
+		parts = append(parts, mode.Render("Copy"))
 	case modeOffer:
 		parts = append(parts, mode.Render("Offer"))
 	case modePluginPopup:
@@ -228,6 +230,17 @@ func (m *Model) barCounts(room int) barCount {
 	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)
 }
 
+// ownKeysWork reports whether InOut's own keys do anything now: a list, a question
+// box, the palette and help take every key.
+func (m *Model) ownKeysWork() bool {
+	_, own := m.modeHints()
+	return !own && !m.paletteUp() && !m.helpUp()
+}
+
+// saysKeys is whether what's drawn over the window names its keys. After the prefix
+// they stay, as they'd only flicker.
+func (m *Model) saysKeys() bool { return m.mode == modePrefix || m.ownKeysWork() }
+
 // waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
 func (m *Model) waitingCounts(room int) barCount {
@@ -237,7 +250,7 @@ func (m *Model) waitingCounts(room int) barCount {
 	}
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	_, own := m.modeHints()
-	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
+	keysShown := m.set.KeyHints && m.ownKeysWork()
 	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
 	if been := m.beenAway(); been != "" && !m.topShown() {
@@ -262,16 +275,7 @@ func (m *Model) waitingCounts(room int) barCount {
 			return out
 		}
 	}
-	waiting := m.waiting()
-	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" && tab.State != "error" {
-		waiting-- // the only reason to jump here is already visible
-	}
-	if n := waiting; n > 0 {
-		mark := "● "
-		if slices.ContainsFunc(m.focusTabs(m.allTabs), func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
-			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
-		}
-		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n))
+	if count, n := m.waitingMark(here); n > 0 {
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render(goVerb(n))
 		}
@@ -280,6 +284,22 @@ func (m *Model) waitingCounts(room int) barCount {
 	out.add(decisions, barSpan{cmd: command})
 	out.atRight = out.text != ""
 	return out
+}
+
+// waitingMark is how many tabs wait for the user from here, as the bar says it, and
+// the number.
+func (m *Model) waitingMark(here string) (string, int) {
+	waiting := m.waiting()
+	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" && tab.State != "error" {
+		waiting-- // the only reason to jump here is already visible
+	}
+	n, mark := waiting, "● "
+	if n > 0 {
+		if slices.ContainsFunc(m.focusTabs(m.allTabs), func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
+		}
+	}
+	return lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n)), n
 }
 
 // goVerb is what the key that goes to what needs A says, with n that do.
@@ -462,7 +482,7 @@ func (m *Model) barRow() (string, []barSpan) {
 	}
 	right += label
 	if line := m.momentLine(w - used - ansi.StringWidth(right) - 4); line != "" && !cut {
-		// In what's left over, so nothing has given it room.
+		// In what's left over, once the keys have made room (momentHints).
 		x := w - ansi.StringWidth(right) - ansi.StringWidth(line)
 		if right != "" {
 			x -= 2

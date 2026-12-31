@@ -25,6 +25,8 @@ type Fixes struct {
 
 // FixesOf finds the corrections in posts, which are all of a forum's, oldest
 // first. One can only correct an earlier post, so none goes round in a circle.
+// In a file edited by hand two can have one id: the first is the post, and the
+// others correct nothing.
 func FixesOf(posts []Post) Fixes {
 	f := Fixes{posts: posts}
 	if !slices.ContainsFunc(posts, func(p Post) bool { return p.Corrects != "" }) {
@@ -33,6 +35,9 @@ func FixesOf(posts []Post) Fixes {
 	f.at, f.of = make(map[string]int, len(posts)), map[string][]int{}
 	for i := range posts {
 		p := &posts[i]
+		if _, twice := f.at[p.ID]; twice {
+			continue
+		}
 		if _, ok := f.at[p.Corrects]; ok && p.Corrects != "" {
 			f.of[p.Corrects] = append(f.of[p.Corrects], i)
 			f.all = append(f.all, *p)

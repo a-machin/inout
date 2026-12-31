@@ -247,6 +247,10 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 		box, bx, by := m.pinsBox()
 		n := len(m.pinRows())
 		return rows(box, bx, by+1, min(m.pinsShown(n), n-m.pins.top))
+	case modeCopyMenu:
+		box := m.copyMenuBox()
+		bx, by := m.centred(box)
+		return rows(box, bx, by+1, len(m.copyRows()))
 	case modePluginPopup:
 		box := m.pluginPopupBox()
 		bx, by := m.centred(box)

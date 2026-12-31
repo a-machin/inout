@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -39,21 +40,47 @@ var (
 
 // typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
-	_, err := s.sendFor(caller, id, text, enter)
+	_, err := s.sendFor(caller, s.whoseDoing(caller, 0), id, text, enter)
 	return err
 }
 
 // sendFor types text into tab id for the session in tab caller, then Enter
 // with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
 // input goroutine, after every key typed there before it. noEnter is why
-// Enter was asked for and left out, nil when it wasn't (see enterHeld).
-func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err error) {
+// Enter was asked for and left out, nil when it wasn't (see enterHeld). by is whose
+// doing it is, as whoseDoing has it.
+func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err error) {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
 		return nil, err
 	}
 	if !s.up(id) {
 		return nil, s.whyAsleep(id)
 	}
+	return s.queueText(id, by, text, enter, func(tab *Tab) error {
+		if _, err := s.touch("send-tab", caller, id); err != nil {
+			return err
+		}
+		if !s.up(id) {
+			return errAsleep // it began to go to sleep meanwhile
+		}
+		from, _ := s.callerRecord("send-tab", caller)
+		why := typingHeld(tab, openedBy(from, tab.Record))
+		if why == nil {
+			why = untypable(tab, text)
+		}
+		if why != nil {
+			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
+		}
+		return nil
+	}, func() { s.acted(caller, id, "typed", "") })()
+}
+
+// queueText has text typed into tab id, then Enter with enter, after every key
+// typed there before it. may is asked then, on the tab's input goroutine, and
+// an error from it is why nothing is typed. typed, when not nil, runs once it
+// has been. What it returns waits for that, and says how it went. by is whose doing
+// it is, as for sendFor: "" for the user's.
+func (s *Server) queueText(id, by, text string, enter bool, may func(*Tab) error, typed func()) (wait func() (noEnter, err error)) {
 	var settled atomic.Bool // typed, refused or given up on
 	type answer struct{ noEnter, err error }
 	done := make(chan answer, 1)
@@ -62,23 +89,17 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 			return
 		}
 		s.tabs.readSignal(id)
-		tab, err := s.touch("send-tab", caller, id)
-		if err == nil && !s.up(id) {
-			err = errAsleep // it began to go to sleep meanwhile
+		tab := s.tabs.Get(id)
+		if tab == nil {
+			done <- answer{err: fmt.Errorf("no tab has the id %s", id)}
+			return
 		}
-		if err == nil {
-			from, _ := s.callerRecord("send-tab", caller)
-			why := typingHeld(tab, openedBy(from, tab.Record))
-			if why == nil {
-				why = untypable(tab, text)
-			}
-			if why != nil {
-				err = fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
-			}
-		}
-		if err != nil {
+		if err := may(tab); err != nil {
 			done <- answer{err: err}
 			return
+		}
+		if enter || runsALine(text) {
+			s.tabs.sentBy(id, by)
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {
@@ -86,21 +107,31 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 			return
 		}
 		done <- answer{noEnter: held}
-		s.acted(caller, id, "typed", "")
+		if typed != nil {
+			typed()
+		}
 	})
-	if !queued {
-		return nil, errors.New(notTakingInput)
-	}
-	select {
-	case a := <-done:
-		return a.noEnter, a.err
-	case <-time.After(sendWait):
-		if settled.CompareAndSwap(false, true) {
+	return func() (noEnter, err error) {
+		if !queued {
 			return nil, errors.New(notTakingInput)
 		}
-		a := <-done
-		return a.noEnter, a.err
+		select {
+		case a := <-done:
+			return a.noEnter, a.err
+		case <-time.After(sendWait):
+			if settled.CompareAndSwap(false, true) {
+				return nil, errors.New(notTakingInput)
+			}
+			a := <-done
+			return a.noEnter, a.err
+		}
 	}
+}
+
+// runsALine is whether text can have a shell run what's on its line by itself:
+// enter does, and so can any other control key but tab.
+func runsALine(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\t' && unicode.IsControl(r) })
 }
 
 // typingHeld is why nothing may be typed into tab now, nil when it may. A

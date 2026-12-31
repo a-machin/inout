@@ -185,7 +185,7 @@ command = "a.go"
 key = "ctrl+t"
 command = "a.go"
 [[keys]]
-key = "prefix q"
+key = "prefix 0"
 command = "a.go"
 [[mcpTools]]
 name = "a_get"
@@ -201,7 +201,7 @@ inputSchema = "s.json"
 		t.Fatalf("%+v", cat)
 	}
 	a := cat.Plugins[0]
-	if len(a.Keys) != 1 || a.Keys[0].Key != "prefix q" || len(a.Tools) != 1 || a.Tools[0].Name != "a_put" || len(a.Commands) != 1 {
+	if len(a.Keys) != 1 || a.Keys[0].Key != "prefix 0" || len(a.Tools) != 1 || a.Tools[0].Name != "a_put" || len(a.Commands) != 1 {
 		t.Errorf("kept %+v %+v %+v", a.Keys, a.Tools, a.Commands)
 	}
 	var whats []string
@@ -226,7 +226,7 @@ func TestBuildDropsKeysOfADroppedCommand(t *testing.T) {
 id = "a"
 title = "Go"
 [[keys]]
-key = "prefix q"
+key = "prefix 0"
 command = "a"
 `)}
 	cat := Build(registryOf("a"), readerOf(ms), res)

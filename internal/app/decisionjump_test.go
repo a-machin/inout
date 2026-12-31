@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -157,5 +158,83 @@ func TestDecisionJumpGoesToABlockedSessionFirst(t *testing.T) {
 				t.Fatalf("the other should be next, not %q", h.m.Selection().Tab)
 			}
 		})
+	}
+}
+
+// The way back is said until the user has gone on twice, or for two minutes, and
+// its key works after that too.
+func TestTheWayBackIsntSaidForEver(t *testing.T) {
+	says := func(h *harness) bool { return strings.Contains(shellBarText(h), "back to ") }
+	jumped := func() (*harness, func(time.Duration), string) {
+		h := shellWindow(t)
+		step := h.clock()
+		from := h.m.Selection().Tab
+		h.press("ctrl+shift+g")
+		if !says(h) {
+			t.Fatalf("it doesn't say the way back: %q", shellBarText(h))
+		}
+		return h, step, from
+	}
+	h, step, from := jumped()
+	step(wayBackFor - time.Second)
+	if h.update(nil); !says(h) {
+		t.Error("it stopped too soon")
+	}
+	step(time.Second)
+	if h.update(nil); says(h) {
+		t.Errorf("after two minutes: %q", shellBarText(h))
+	}
+	if h.press("ctrl+b", "G"); h.m.Selection().Tab != from {
+		t.Errorf("the key went to %q, want %q", h.m.Selection().Tab, from)
+	}
+
+	h, _, from = jumped()
+	var others []string
+	for _, tab := range h.m.allTabs {
+		if tab.ID != from && tab.ID != h.m.here() {
+			others = append(others, tab.ID)
+		}
+	}
+	h.m.SelectTab(others[0])
+	if h.update(nil); !says(h) {
+		t.Error("gone on once, it still says it")
+	}
+	h.m.SelectTab(others[1])
+	if h.update(nil); says(h) {
+		t.Errorf("gone on twice: %q", shellBarText(h))
+	}
+	if h.press("ctrl+b", "G"); h.m.Selection().Tab != from {
+		t.Errorf("the key went to %q, want %q", h.m.Selection().Tab, from)
+	}
+}
+
+// A float opened and closed over the session isn't going on from it, and a jump
+// made long after the last starts from where the user is by then.
+func TestTheWayBackIsFromTheLastJump(t *testing.T) {
+	h := shellWindow(t)
+	step := h.clock()
+	h.press("ctrl+shift+g")
+	on := h.m.here()
+	h.m.openPalette(false)
+	h.update(nil)
+	h.m.CloseFloat()
+	h.press("ctrl+|")
+	h.update(nil)
+	h.m.CloseFloat()
+	if h.update(nil); !strings.Contains(shellBarText(h), "back to ") {
+		t.Errorf("a float over it took the way back off: %q", shellBarText(h))
+	}
+	var last string
+	for _, tab := range h.m.allTabs {
+		if tab.ID != on && tab.ID != h.m.reviewFrom && !tab.NeedsAttention() {
+			last = tab.ID
+		}
+	}
+	step(time.Hour)
+	h.m.SelectTab(last)
+	h.update(nil)
+	h.press("ctrl+shift+g")
+	if h.m.here() == last || h.m.reviewFrom != last {
+		t.Errorf("on %q the way back is to %q, want %q", h.m.here(), h.m.reviewFrom, last)
 	}
 }

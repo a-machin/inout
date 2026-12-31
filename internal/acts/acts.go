@@ -138,15 +138,18 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"carry-on-at":   "it asks for a time, and starts sessions then, so it's the user's to set",
-	"usage-budget":  "it asks for a figure: set weekBudget in the project's settings instead",
-	"start-goes":    "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
-	"compare-goes":  "it's the user's own page, where only they pick; inout goes list has the same",
-	"stuck-card":    "it's the user's card about a session that needs them: flag or a decision brings one, and clearing or settling that takes it away",
-	"stop-programs": "it ends programs in a session, so it's the user's to do",
-	"save-setup":    needsHands, "load-setup": asksFirst, "undo-setup": asksFirst, "stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
+	"carry-on-at":     "it asks for a time, and starts sessions then, so it's the user's to set",
+	"usage-budget":    "it asks for a figure: set weekBudget in the project's settings instead",
+	"start-goes":      "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
+	"compare-goes":    "it's the user's own page, where only they pick; inout goes list has the same",
+	"what-it-decides": "only the user changes how much sessions decide: ask with the settings call, project this and name decides",
+	"stuck-card":      "it's the user's card about a session that needs them: flag or a decision brings one, and clearing or settling that takes it away",
+	"save-command":    "it's the user's own form; inout commands save does it for you",
+	"stop-programs":   "it ends programs in a session, so it's the user's to do",
+	"save-setup":      needsHands, "load-setup": asksFirst, "undo-setup": asksFirst, "stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
+	"tour":              "it costs a turn, so only the user asks for one",
 	"loose-ends":        "it's the user's list to answer; project_status has what each session left, and send_to_tab can ask for it",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 	"group-by-stage":    "it's how the user likes the sessions list, so it's theirs to turn on from the palette",
@@ -161,7 +164,7 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"copy-mode": needsHands, "grab": needsHands, "rewind": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
+	"copy-mode": needsHands, "grab": needsHands, "copy-menu": needsHands, "rewind": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
 
 	// The quick keys for a split.
 	"split-with-last": aSplit, "split-with-main": aSplit, "swap-pane-previous": aSplit, "swap-pane-next": aSplit,

@@ -231,7 +231,7 @@ func (p *goesPage) askClose(m *Model) {
 	if len(ids) > 1 {
 		title, body, them = "Close the other "+strconv.Itoa(len(ids))+" sessions?", "Their branches and folders are kept", "them"
 	}
-	body += ", and \"Tab history\" opens " + them + " again. Nothing is merged."
+	body += ", and \"Closed tabs\" opens " + them + " again. Nothing is merged."
 	switch len(working) {
 	case 0:
 	case 1:
@@ -343,8 +343,11 @@ func (m *Model) goShellCame(ask, tab string) {
 }
 
 // forGosCommand reports whether message ask is for a shell that will have a go's
-// command typed in it.
+// command, or a saved one, typed in it.
 func (m *Model) forGosCommand(ask string) bool {
+	if ask != "" && ask == m.savedAsk {
+		return true
+	}
 	for _, s := range m.goShells {
 		if ask != "" && s.ask == ask && s.run != "" {
 			return true

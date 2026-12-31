@@ -33,7 +33,7 @@
 │                              ││ 1A1 Sending                       ││                                                                                                                                 │
 │                              ││ ◌ working 7m                      ││                                                                                                                                 │
 │                              ││ "fix the race in the ack test"    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
+│                              ││ When stuck: card                  ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

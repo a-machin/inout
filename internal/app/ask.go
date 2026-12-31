@@ -77,6 +77,7 @@ func (m *Model) syncAsk() {
 	m.followAsides()
 	if c := m.confirm; m.mode == modeConfirm && c.from != nil {
 		c.goes = m.askerOf(*c.from) // it can close meanwhile
+		c.here = c.goes == m.here()
 	}
 	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
@@ -161,6 +162,7 @@ func (m *Model) showAsk(q protocol.Message) {
 	c := m.confirm
 	c.asked, c.other, c.opened = q.ID, cleanLines(q.Whole), m.now()
 	c.from, c.goes = &q, m.askerOf(q)
+	c.here = c.goes == m.here()
 }
 
 // askerGone is what a question says when the session that asked has closed.
@@ -190,16 +192,22 @@ const pauseToAnswer = "pause typing to answer"
 
 // askKey is a key while a command's question shows. Nobody pressed anything
 // for it to open, so it's only an answer once Ash has left the keys alone for
-// typingPause: the y of a word he's typing isn't a yes. What's typed until then
-// is dropped, as it may have been meant for either.
+// typingPause: the y of a word he's typing isn't a yes, nor is one that starts a word
+// (answerWith). What's typed until then is dropped, as it may have been meant for either.
 func (m *Model) askKey(k string) tea.Cmd {
 	if m.askPausing() {
 		m.askTyped()
 		return nil
 	}
+	if m.confirm.stuck != "" {
+		return m.stuckBoxKey(k)
+	}
 	switch c := m.confirm; {
 	case k == "y", k == "n", k == "m" && c.main != nil, k == "g" && c.goes != "":
-		return m.answerAsk(k)
+		if (k == "y" || k == "m") && m.askCut() {
+			return nil
+		}
+		return m.answerWith(k, func() tea.Cmd { return m.answerAsk(k) })
 	case k == "esc":
 		return m.answerAsk("n")
 	case k == "v":
@@ -244,6 +252,9 @@ func (m *Model) askOther() {
 // answerAsk sends k, y or n, as the answer to the question showing. v only
 // shows more of it, and g sets it aside and goes to the session that asked.
 func (m *Model) answerAsk(k string) tea.Cmd {
+	if m.confirm.stuck != "" {
+		return m.answerStuckBox(k)
+	}
 	c := m.confirm
 	switch {
 	case k == "v":
@@ -287,7 +298,7 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 // says, so it can't be agreed to yet.
 func (m *Model) askCut() bool {
 	c := m.confirm
-	if c.asked == "" {
+	if c.asked == "" || c.stuck != "" { // a stuck session's box agrees to nothing
 		return false
 	}
 	_, tabH := m.tabArea()

@@ -107,19 +107,16 @@ func (m *Model) closeOffer() {
 func (m *Model) offerKey(k string) tea.Cmd {
 	o := m.offer
 	if m.now().Sub(o.shown) < offerArm {
+		if oneLetter(k) && !m.clicking {
+			m.notForBox()
+		}
 		return nil
 	}
-	if k == "esc" {
-		k = "n"
-	}
-	for _, c := range offerChoices {
-		if c.key != k {
-			continue
-		}
-		m.send(protocol.Message{Type: protocol.TypePick, Tab: o.tab, ID: o.id, Choice: c.choice})
+	pick := func(choice string) tea.Cmd {
+		m.send(protocol.Message{Type: protocol.TypePick, Tab: o.tab, ID: o.id, Choice: choice})
 		m.offerDone[o.id] = true
 		m.dropOffer(o.id)
-		if c.choice == "copy" {
+		if choice == "copy" {
 			m.copyText(o.path, func(err error) {
 				if err != nil {
 					m.notice = "Couldn't copy the path: " + err.Error()
@@ -129,6 +126,17 @@ func (m *Model) offerKey(k string) tea.Cmd {
 		// View and Edit go to the tab they open.
 		m.closeOffer()
 		return nil
+	}
+	if k == "esc" {
+		return pick("no")
+	}
+	for _, c := range offerChoices {
+		if c.key == k {
+			return m.answerWith(k, func() tea.Cmd { return pick(c.choice) })
+		}
+	}
+	if oneLetter(k) {
+		m.notForBox() // the start of a word
 	}
 	return nil
 }
@@ -154,7 +162,11 @@ func (m *Model) offerBox() string {
 	}
 	rows = append(rows, "")
 	for _, c := range offerChoices {
-		rows = append(rows, keyStyle.Render(c.key)+base.Render("  ")+text.Render(c.label))
+		key, label := keyStyle, text
+		if m.answerFaded(c.key) {
+			key, label = muted, muted
+		}
+		rows = append(rows, key.Render(c.key)+base.Render("  ")+label.Render(c.label))
 	}
 	footer := ""
 	if n := len(m.offers); n > 0 {

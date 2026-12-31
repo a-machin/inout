@@ -7,11 +7,13 @@ package server
 // come.
 
 import (
+	"cmp"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/progstatus"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -28,7 +30,13 @@ type history struct {
 // newHistory loads path. A missing file or one that isn't a history gives
 // an empty one (see loadKept).
 func newHistory(path string) *history {
-	return &history{loadKept[protocol.Notification](path, "notification history", historyKept)}
+	h := &history{loadKept[protocol.Notification](path, "notification history", historyKept)}
+	for i, n := range h.entries {
+		if strings.HasPrefix(n.Text, "approve ") && n.Kind == protocol.NotifyNeedsYou { // from before those were cut down
+			h.entries[i].Text = cmp.Or(claude.AskShown(n.Text), wants[progstatus.Permission])
+		}
+	}
+	return h
 }
 
 // add puts n first, stamping it with the time if it has none, and returns it.

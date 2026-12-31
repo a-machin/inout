@@ -608,7 +608,14 @@ func (s *Server) pluginGone(id string) {
 		}
 	}
 	s.inputsGone(id)
+	steps := id == decisionsPlugin && s.decides != nil
+	if steps {
+		s.decides = nil
+	}
 	s.plugMu.Unlock()
+	if steps {
+		s.sendDecides(s.windows())
+	}
 	for _, tab := range over {
 		s.waitOver(tab, id)
 	}
@@ -691,14 +698,11 @@ func (c *client) popupAnswer(m protocol.Message) {
 	}
 	s.closePopup(pop, c)
 	s.plugMu.Unlock()
-	choice := m.Choice
-	if pop.typing != nil && choice == "y" {
-		if err := s.typeInto(pop.tab, pop.typing.text, pop.typing.enter); err != nil {
-			log.Printf("server: plugin %s's text for tab %s wasn't typed: %v", pop.plugin, pop.tab, err)
-			choice = ""
-		}
+	if pop.typing != nil && m.Choice == "y" {
+		s.typeAsked(c, pop)
+		return
 	}
-	s.popupAnswered(pop, choice)
+	s.popupAnswered(pop, m.Choice)
 }
 
 // popupFor sends window c the popup waiting on tab id, if there is one.

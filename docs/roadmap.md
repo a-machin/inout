@@ -15,7 +15,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 | The stages say | Now |
 | --- | --- |
 | The tab bar, with its popup, width setting and rail mode | Two columns: Everything and Projects, then the project's sessions with the Session block under them. A narrow window shows less (a strip, a rail of 4 columns, or the terminal alone). `tabBarWidth` has gone |
-| The home page | Column 1 for projects, and the session overview (prefix then `w`), a full page with a card for every session |
+| The home page | Column 1 for projects, and the overview (prefix then `w`), a full page with a card for every session |
 | A floating terminal per tab, then a floating space | Two floats: the project's (`ctrl+\`) and the global one (`ctrl+\|`), each with its own tabs and shells |
 | The thin top bar with counts | One row along the top, in a window of 28 rows or more (`topBar` in settings): Overview, Catch me up, the palette, what's working, notifications and Help. What's waiting is at the bottom right, with plugins' counts |
 | Toasts at the top centre | Top right of the terminal |
@@ -28,7 +28,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 Built since, and not in any stage below:
 
 - The board: one for each repo, with a lane for each project.
-- The session timeline (prefix then `Y`) and a project's changes (prefix then `V`).
+- The timeline (prefix then `Y`) and a project's changes (prefix then `V`).
 - Side views, for a plan or a diagram an agent wants to show beside its session.
 - Search over projects, sessions, forum posts and records (`/` in columns 1 and 2).
 - A main agent for each repo, with its own memory, and standing projects that never archive.
@@ -158,6 +158,7 @@ Second version, with the decisions plugin (A, 4 December, d40). Built, apart fro
 After that:
 
 - *(new, spec `docs/superpowers/specs/2026-12-30-three-goes-design.md`)* Several goes at one job: two to four sessions do the same job in different ways, each in its own worktree, and you compare them on one page, pick one and close the others. An agent's set always asks you first. From a card you go to a go's session, or to a shell in its folder with the command that shows what it made typed and not entered, and one key comes back (spec `2026-12-31-goes-own-screen-design.md`; built, not merged yet). Later: one message to the agent when all have finished or you've picked, and a go's own dev server from its card.
+- *(new, spec `docs/superpowers/specs/2026-12-31-saved-commands-design.md`)* Saved commands: a project keeps a short list of commands with blanks for the parts that change. You find one in the palette, fill the blanks, and it's typed in a shell for you to enter, or copied. Agents in the project see the same list.
 - *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
 - *(new)* "While you were away". Built: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
@@ -237,4 +238,4 @@ The switch over:
 ## After switching over
 
 - *(new)* Built (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then `Z` starts it, `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in quick questions are along the bottom of the Overview, done on 23 December. The most used keys were left out.
+- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in quick questions are along the bottom of the Overview, done on 23 December. The most used keys were left out.

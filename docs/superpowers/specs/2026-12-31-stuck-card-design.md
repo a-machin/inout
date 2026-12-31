@@ -30,11 +30,11 @@ And only when you aren't there already:
 
 ## When it goes
 
-- You dismiss it. Nothing is answered: the session goes on showing as needing you, and the same question brings no second card.
+- You dismiss it. Nothing is answered, and the same question brings no second card. A flag you've been to the session about then stops counting as needing you. One you haven't shows until you go there, and a decision until it's settled.
 - You answer: a prompt of your own to a session that flagged, an answer in its question box, enter in a tab whose agent isn't Claude (which tells InOut of no prompt), or the decision being answered in any pane.
 - It's settled some other way: the session clears its flag, the decision stops blocking it, or the session ends.
 
-Going to the session hides it while you're there. Leave with nothing answered and it's back, as the session is still stuck.
+Going to the session hides it while you're there. Leave with nothing answered and it's back, as the session is still stuck. The list, the projects' counts and the top bar's number go on counting it too: a visit only stops it calling out. Before that a visit put a flag out, so the list said "Nothing needs you" beside a card that said it couldn't go on.
 
 It's kept with the tab, so it's there after InOut restarts. A decision's card comes back once the plugin says again that it's blocked, and a dismissed one stays dismissed.
 
@@ -49,7 +49,9 @@ The prefix then `j` gives the card the keys, as `Z` does for a pane's edge: `g` 
 It's a second one of the overlays the corner message is, so it's over every view and gets no keys. It starts under the top bar at the left. If that covers the line you're typing on, it goes to the bottom left, just above the bar, until that line is clear of it. In a window too small for either it isn't drawn.
 
 - It isn't drawn while a question box of InOut's is up, the prefix menu shows, or the notifications list is open, which has the same thing.
-- A corner message about the same session isn't shown as well. Where the two would overlap, as at 80 columns, the message goes under the card.
+- It isn't over the palette's box or a session's loose ends, which are read as you pick from them. It goes to the corner that's clear, or isn't drawn unless it has the keys.
+- It isn't over Catch me up or the overview for a session they list as needing the user. They start with those, right where the card goes, and their rows have its decision and its flag, as far as they fit. A row can be on the next page, so the corner message isn't left out there. With another float over the page the card is back. A session they don't list as waiting still has its card there.
+- A corner message with the same flag or decision isn't shown as well. Nor is one for a question at the end of the reply that flagged, taken to be one asked within a minute of the flag. A later question, a permission question and "finished" are. Where the two would overlap, as at 80 columns, the message goes under the card.
 - Several at once: the oldest, with "+2 more".
 - In focus mode a card from another project waits until you leave it. "Needs you elsewhere" counts it already.
 

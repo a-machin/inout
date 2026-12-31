@@ -141,6 +141,7 @@ var actionWords = map[Action]words{
 	UsageBudget:   {"Asks for a percentage, and stops this project's sessions once that much of your weekly Claude usage is gone. It counts your whole account's usage, not only this project's.", "limit cap percent weekly tokens cost spend money stop"},
 	FinishUp:      {"Asks every working session, in every project, to finish the step it is on, commit it and stop, and shows which have, and which could not be asked. It checks with you first.", "wind down end day usage limit pause commit"},
 	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
+	SaveCommand:   {"Keeps a command in this project's list, with the parts that change as blanks. Find it in the palette later, fill the blanks, and have it typed in a shell or copy it.", "snippet workflow template blanks remember reuse shell saved"},
 	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
 	Return:        {"Goes back to where you were before you went to a session that needed you, or to the page comparing the ways a job was tried.", "previous goes card"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},
@@ -181,6 +182,7 @@ var actionWords = map[Action]words{
 	ReopenTab:        {"Reopens the tab you closed last.", "undo restore"},
 	RecordFloat:      {"Shows Claude's record: a summary of this session, its plan and its links. While InOut's token use is low they aren't written by themselves, and r in it writes one.", "summary summarise recap plan"},
 	Timeline:         {"Shows what happened in this session, in order.", "history log events activity"},
+	Decides:          {"Opens two sliders: how much this session, or its whole project, decides without you, and whether you get a notification, a card or a popup box when it's stuck.", "autonomous auto threshold step level ask approve permission blocked stuck slider decisions"},
 	SessionDecisions: {"Goes to the decisions this session is waiting for you to make.", "questions answer decide choose"},
 	ImprovePrompt:    {"Rewrites what you've typed to Claude as a clearer request.", "brief better rewrite"},
 	Pins:             {"Lists what you've pinned in this tab.", "saved text bookmark"},
@@ -211,6 +213,7 @@ var actionWords = map[Action]words{
 	FocusRight:   {"Moves to the pane or list on the right, so what you type goes there.", "pane column move"},
 	CopyMode:     {"Freezes the tab, to move through what it printed and copy from it.", "scroll select text clipboard selection"},
 	Grab:         {"Puts a letter on each link, file, branch, commit and command on screen. Press its letter to copy one, or the capital to type it into the session.", "hints pick url links path hash branch labels"},
+	CopyMenu:     {"Lists this session's last answer, branch, folder and last link, to copy one with a letter.", "clipboard reply response path url directory yank"},
 	Rewind:       {"Freezes the tab and steps back through what its screen showed in the last ten minutes, also what has been drawn over since.", "rewind past history replay recording time"},
 	Zoom:         {"Hides the lists of projects and sessions so the session fills the window, or brings them back.", "full screen fullscreen maximise maximize sidebar"},
 	ArrangePanes: {"Resizes, swaps or takes out the panes of a split with one key each, until you press esc.", "size move"},
@@ -224,6 +227,7 @@ var actionWords = map[Action]words{
 	LoadSetup:      {"Shows what a setup file would change, and loads its settings, themes, agents and roles if you say yes.", "import restore computer"},
 	UndoSetup:      {"Puts back what you had before the last setup you loaded.", "revert import"},
 
+	Tour:             {"Goes through what a finished session changed in up to six stops, each with why and what to check beside the code. The session writes it when you ask, and it says first what that costs.", "walkthrough explain review understand guide"},
 	LooseEnds:        {"Lists what a finished session says it left undone, such as debug code or a missing test. You can send it back to finish them, or say they're fine.", "unfinished mostly done left behind incomplete todo"},
 	ClosingQuestions: {"Asks a session that has stopped what it didn't test, what the next one should know and what got in its way, and keeps the answers with it.", "wrap up handover untested recap finished"},
 }

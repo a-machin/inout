@@ -25,7 +25,15 @@ type Event struct {
 	Model            string
 	ToolName         string
 	ToolSummary      string
-	Running          int
+	// Does is what a PreToolUse's tool is for, never with any of its command, which
+	// can hold a password: what Claude says of that, or the file's name. Use tells
+	// which use of the tool it is, from the command or the file's path, without
+	// saying it (see CommandKey).
+	Does string `json:",omitempty"`
+	Use  string `json:",omitempty"`
+	// ToolID is Claude's own id for that use, which the hook after it has too.
+	ToolID  string `json:",omitempty"`
+	Running int
 	// Command is the shell command a PreToolUse is about to run. It's for
 	// inout hook alone and is never sent on.
 	Command string `json:"-"`
@@ -55,7 +63,9 @@ type Event struct {
 	// tell whether it's one the user stopped.
 	Failed string `json:",omitempty"`
 	// Closing and Answered are what Effect says of it. The server sets them.
-	Closing  bool `json:"-"`
+	Closing bool `json:"-"`
+	// Tour is too.
+	Tour     bool `json:"-"`
 	Answered bool `json:"-"`
 	// Own is that a prompt is one InOut typed by itself, which answers nothing.
 	// The server sets it.
@@ -132,6 +142,7 @@ type payload struct {
 	LastMessage      text            `json:"last_assistant_message"`
 	PromptID         text            `json:"prompt_id"`
 	AgentID          text            `json:"agent_id"`
+	ToolUseID        text            `json:"tool_use_id"`
 }
 
 // toolInput is the part of a tool_input InOut reads.
@@ -173,6 +184,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 		ToolName:         string(p.ToolName),
 		Source:           string(p.Source),
 		AgentID:          string(p.AgentID),
+		ToolID:           string(p.ToolUseID),
 	}
 	// A tool_input that isn't an object gives no summary.
 	var input toolInput
@@ -182,7 +194,14 @@ func ParseEvent(r io.Reader) (Event, error) {
 	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
 		e.Command = string(input.Command)
 	}
+	if e.Name == "PreToolUse" && e.Command != "" {
+		e.Use, e.Does = CommandKey(e.Command), cut(Describes(string(input.Description), e.Command), SummaryLength)
+	}
 	if file := string(input.FilePath); e.Name == "PreToolUse" && file != "" {
+		switch e.ToolName {
+		case "Read", "Edit", "Write", "MultiEdit":
+			e.Use, e.Does = CommandKey(file), cut(path.Base(file), SummaryLength)
+		}
 		switch e.ToolName {
 		case "Edit":
 			e.Input = &EditInput{File: file, Old: string(input.OldString), New: string(input.NewString), All: bool(input.ReplaceAll)}
@@ -204,11 +223,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 	}
 	switch e.ToolName {
 	case "Bash":
-		summary := string(input.Description)
-		if strings.TrimSpace(summary) == "" {
-			summary = string(input.Command)
-		}
-		e.ToolSummary = cut(oneLine(summary), SummaryLength)
+		e.ToolSummary = commandSummary(string(input.Description), string(input.Command))
 	case "Edit", "Write", "Read", "NotebookEdit":
 		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)

@@ -96,9 +96,13 @@ func (s *Server) wakeForHeld(project string) {
 	}
 	records := projectRecords(s.tabs.List(), project)
 	for _, r := range records {
-		due, newest := false, newestOnWorkstream(records, r.Key)
+		due := false
 		for _, p := range posts {
-			if p.From.Tab == r.ID || !pf.heldFor(r.ID, p.ID) || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || s.pastFor(r, p, newest, true) {
+			if p.From.Tab == r.ID || !pf.heldFor(r.ID, p.ID) || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) {
+				continue
+			}
+			named := pf.names(r, p, true)
+			if !named && slices.Contains(p.Affects, "all") || s.pastFor(r, p, named) {
 				continue
 			}
 			if !s.heldStill(r, p) {

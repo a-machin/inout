@@ -531,12 +531,12 @@ func TestAHeldPostStillCountsBesideANewerSession(t *testing.T) {
 	for _, c := range []struct {
 		newest, held, past bool
 	}{{true, false, false}, {false, false, true}, {false, true, false}} {
-		if got := srv.pastFor(r, p, c.newest, c.held); got != c.past {
+		if got := srv.pastFor(r, p, p.Names(r.ID, r.Key, c.newest || c.held)); got != c.past {
 			t.Errorf("%+v: past is %v", c, got)
 		}
 	}
 	p.Affects = []string{"all"}
-	if !srv.pastFor(r, p, true, true) {
+	if !srv.pastFor(r, p, p.Names(r.ID, r.Key, true)) {
 		t.Error("one for everyone wakes it")
 	}
 }

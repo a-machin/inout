@@ -205,7 +205,7 @@ func TestHelpVimAndSearch(t *testing.T) {
 	}
 	h.press("/", "p", "r", "e", "v", "-", "t", "a", "b", "enter")
 	first := p.hit
-	if first < 0 || !strings.Contains(p.plain[first], "prev-tab") {
+	if first < 0 || !strings.Contains(p.from(first), "prev-tab") {
 		t.Fatalf("/prev-tab: hit %d", first)
 	}
 	h.press("n")
@@ -227,6 +227,25 @@ func TestHelpVimAndSearch(t *testing.T) {
 	h.press("down")
 	if h.m.help.top != 1 {
 		t.Fatal("down didn't move the panel with vim off")
+	}
+}
+
+// A name that wrapping broke at its hyphen is found all the same, on the line it
+// starts on.
+func TestHelpFindsANameBrokenOverTwoLines(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press("ctrl+shift+?")
+	p := h.m.helpLines()
+	p.plain = []string{"keys", "next-tab, prev-  ", " tab, next-place", "tab"}
+	p.query, p.top, p.hit = "prev-tab", 0, -1
+	h.m.helpFind(true)
+	if p.hit != 1 {
+		t.Errorf("prev-tab: hit %d, want 1", p.hit)
+	}
+	p.query, p.hit = "tab, next-place", -1
+	h.m.helpFind(true)
+	if p.hit != 2 {
+		t.Errorf("what follows it: hit %d, want 2", p.hit)
 	}
 }
 
@@ -252,7 +271,7 @@ func decisionsHelpKeymap(t *testing.T, s settings.Settings) (keys.Keymap, []prot
 	pk := []keys.PluginKey{
 		{Key: "ctrl+shift+d", Command: "decisions.overlay", Label: "overlay"},
 		{Key: "prefix D", Command: "decisions.open", Label: "open"},
-		{Key: "prefix q", Command: "tally.reset", Label: "reset"},
+		{Key: "prefix 0", Command: "tally.reset", Label: "reset"},
 	}
 	return keys.Resolve(s).WithPlugins(pk,
 		keys.PluginCommand{ID: "decisions.overlay", Label: "overlay", Plugin: "decisions"},
@@ -344,7 +363,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette, which has every action"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
-		"PLUGIN KEYS": {{Keys: "ctrl+b q", What: "reset"}},
+		"PLUGIN KEYS": {{Keys: "ctrl+b 0", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
 			{Keys: "S", What: "project harness"},
 			{Keys: "e", What: "notes"},
@@ -356,11 +375,11 @@ func TestHelpGroups(t *testing.T) {
 		"AFTER ctrl+b · VIEW": {
 			{Keys: "b", What: "sessions list"},
 			{Keys: "arrows", What: "go to an area"},
-			{Keys: "[ h", What: "copy, by letter"},
+			{Keys: "[ h q", What: "copy, link, menu"},
 			{Keys: "z", What: "hide the lists"},
 			{Keys: "v ]", What: "side view, past"},
 		},
-		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
+		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "0", What: "reset"}},
 	}
 	for heading, w := range rows {
 		got := by[heading]

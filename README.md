@@ -16,7 +16,7 @@ That clones InOut to `~/.local/share/inout/source`, checks out the newest releas
 
 For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. What starts again after it, and what doesn't, is in "After a development build" below. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name, two such runs at a time in the order they asked, or one while memory is nearly out, when every run also waits up to five minutes; when tests fail it ends by saying whether they fail without the branch's change too and how often they fail in other sessions, and `scripts/test -base ./internal/app -run '^TestX$'` runs one on the commit the branch started from), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `scripts/perf bin/inout` times a build in a throwaway InOut (keys, tab switches, starts, processor, memory), `scripts/perf compare` puts two runs side by side, and `scripts/perf hold <command>` keeps test runs from starting between several. `scripts/test` starts nothing while a build is being timed, for up to 45 minutes. `scripts/trim-cache 24` deletes what Go's build cache hasn't used for a day, when nothing is building. `make release` is for whoever publishes releases (see Updates).
 
-InOut's own yes/no questions (quitting, updating a tab, closing one from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. One that an agent's command asks takes a key only once you've typed nothing for a second, and says so until then, so the `y` of a word you were typing isn't a yes. What you type meanwhile goes nowhere, and a paste never answers. A click on either answer gives it, and one outside the box says no.
+InOut's own yes/no questions (quitting, updating a tab, closing one from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. One that an agent's command asks takes a key only once you've typed nothing for a second, and says so until then, so the `y` of a word you were typing isn't a yes. An answer then waits just over half a second, with the other answers faded, and another key in that time takes it back, so nor is the `y` of a word you've just started. Esc says no at once. What you type meanwhile goes nowhere, and a paste never answers. A click on either answer gives it, and one outside the box says no.
 
 Updating a tab moves it to the new build. Press the prefix then `L`, take "Update tab to the newest InOut" or "Update all tabs to the newest InOut" in the palette, or ask an agent to. It always asks first.
 
@@ -193,7 +193,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `\|` | Global float |
 | `N` | Notifications: today's, in the global float |
 | `j` | Give the keys to [the card about a stuck session](#a-session-stuck-on-you) |
-| `w` | Session overview, full screen; again to close |
+| `w` | Overview, full screen; again to close |
 | `y` | Catch me up, full screen; again to close |
 | `g` | Go to what needs you |
 | `G` | Back from what needs you, to where you were before, or from a go to [its card](#several-goes-at-one-job) |
@@ -240,10 +240,11 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `H` | Closed tabs: the ones that closed lately, to reopen one |
 | `u` | Reopen the tab that closed last |
 | `R` | Claude's record of this session |
-| `Y` | Session timeline |
+| `Y` | Timeline of this session |
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
 | `P` | Pins: the list of this tab's pinned text |
 | `&` | What this session left undone, its [loose ends](#loose-ends): sends it back to finish them |
+| `*` | [A tour of what this session changed](#a-tour-of-a-change), or asks it to write one |
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
@@ -258,6 +259,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `left` / `down` / `up` / `right` | Go to the area that way |
 | `[` | Copy mode |
 | `h` | Put a letter on each link, file, branch, commit and command on screen, to copy it or type it in |
+| `q` | Copy menu: `a` copies the session's last answer, `b` its branch, `f` its folder and `l` the last link in it, on screen or not |
 | `z` | Hide or show both lists |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 | `]` | See what the tab's screen showed earlier |
@@ -302,7 +304,7 @@ The program in the terminal keeps at least 80 columns, so a narrower window show
 | --- | --- |
 | 140 columns and up | Both lists and the Session block |
 | 120 to 139 | The projects list made narrow: each project is four letters in its repo's colour with one symbol for what's most pressing in it. The sessions list stays, without the Session block |
-| 86 to 119 | The rail: a bar for each repo and one symbol for each project |
+| 86 to 119 | The rail: a bar for each repo and one symbol for each project. With the pointer on one, a small card beside it has its name and what's waiting in it |
 | Under 86 | The terminal alone |
 
 On the rail, or with the terminal alone, a list slides out over the terminal while it has focus. `ctrl+shift+b` brings out the projects list, Enter on a project goes on to the sessions list, and `esc` puts it away. `ctrl+shift+h` from the terminal brings out the sessions list. Search and naming a project bring the projects list out beside the narrow one too. When projects don't fit the height, an arrow at that end says how many more there are, purple if one of them needs you.
@@ -325,9 +327,9 @@ A view goes when you or the agent closes it, when its tab closes, or when you ex
 
 A session you've scrolled back stays where it is while you use the view beside it, with the keys or the mouse. The session's title says how far back it is meanwhile. While it's scrolled back or in copy mode, or you're selecting in it, a view the agent opens or closes waits until you're done, as that changes the session's size. One that takes another's place shows at once, and so does closing it yourself. A click in the view ends copy mode and leaves the session on the lines you were reading. `ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to the sessions list when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
 
-## Session overview
+## Overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of the sessions list when All projects is picked) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Main agents have a card too. Each filter is a button with how many it has (a session that works while something of it waits for you is under both Needs you and Working), a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Overview" in the palette, or the Overview row at the top of the sessions list when All projects is picked) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Main agents have a card too. Each filter is a button with how many it has (a session that works while something of it waits for you is under both Needs you and Working), a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
 Under the filters it says how many sessions look ready to close and what they hold, such as "6 sessions look ready to close and hold 0.9 GB". `x`, or a click on that line, lists them. Space or a click ticks one, `a` ticks all the ready ones, and `x` closes those ticked. "Closed tabs" opens one again in its conversation. A session is ready when it has been quiet for half an hour and InOut finds nothing left to do in it:
 
@@ -384,6 +386,16 @@ It relies on the agent noticing, so a plain tick still only means it said nothin
 
 **What it costs.** Each session is told about it as it starts, in about 45 tokens, and a session with nothing left spends nothing more. Recording some is one tool call: about 100 tokens in a step with another call, or one more read of the conversation by itself. Closing questions, off as InOut comes, cost a turn for every session they ask, whether or not it left anything. On low token use sessions aren't told, so few will record any.
 
+## A tour of a change
+
+The prefix then `*` asks the session you're on for a tour of what it changed, once it has finished: up to six stops, in the order that makes sense, each with what changed, why, and what to check. A question says what it costs first, and nothing asks for one by itself. When it's written the bottom bar says so, and the Session block has "See: tour".
+
+The tour opens over the session with the code of each stop in it. `n` and `p` go from stop to stop, `enter` gives the code the whole pop-up, `r` puts "About stop 2 (overlay.go:88): " in the session's prompt for you to go on from, and `w` asks for a new one.
+
+Each stop points at a real line. InOut looks it up in the file as the session gives it, and refuses the tour if it isn't there. It looks again each time you open the tour, so a line that has moved shows where it is now, and one that has changed or gone says so. It checks where a stop points and not what it says.
+
+**What it costs.** One turn: about 28,000 tokens for a conversation of 200,000, by price as new input. After an hour's quiet Claude's cache of the conversation has gone, and it's about 420,000. The question works it out for the session you're asking. Opening a tour again costs nothing.
+
 ## Closing questions
 
 With "Ask closing questions automatically" on in Settings (`askClosingQuestions`, off as InOut comes), a Claude session that has done real work and then been quiet for 45 minutes is asked three things, once: what it didn't test, what whoever picks this up should know that isn't in the commits, and what got in its way. The answers show in the Session block ("Not tested: ...", "To know: ...", "In the way: ..."), and a click on one opens the session's record with all of them in full. So nobody has to wake the session later to find out.
@@ -419,7 +431,7 @@ The goes start from the last commit of the session you're in. Work there that is
 
 "Compare the ways a job was tried" in the palette shows them, in the session panel. Each has a card with its state, lines added and taken out, its last test run and its branch. While a session works its card has the end of its screen. Once it has finished, the card has a picture in text of what it made, when there's something to look at, and then what it says is good and bad about going that way. A narrow window shows one card at a time.
 
-To see what a go made rather than read about it, `enter` goes to its session and `s` to a shell in its folder. When the session said how to run what it made, the card has the command, and a new shell has it typed at its prompt. InOut never enters it: you press `enter` if you want it run. Once it's typed, your keys do nothing there until you've left them alone for half a second, so an `enter` pressed early or held down can't run it before you've read it. Only the characters of a plain keyboard are typed, and nothing a shell would run as something else than it reads as, such as `!`, `fc` or a `#` comment. A command with any of those, or an accented file name, stays in the reply on the card, and you get a plain shell. When it can't be typed, as in macOS's own bash, which doesn't say when it's ready, the bottom bar has it instead. `ctrl+b` `G`, or a click on "back to comparing" in the bottom bar, comes back to the card of the go you're at, from its session or its shell. So with three of them it's `s`, `enter`, look, `ctrl+b` `G`, `→` and again. Two that use the same port can't run at once.
+To see what a go made rather than read about it, `enter` goes to its session and `s` to a shell in its folder. When the session said how to run what it made, the card has the command, and a new shell has it typed at its prompt. InOut never enters it: you press `enter` if you want it run. Once it's typed, your keys do nothing there until it's been on your screen for half a second, and it's two seconds since your last `enter`, as that one may still be held down. That's so in each window you open on that shell, until you've entered the command in one of them. `ctrl+c` always works. Only the characters of a plain keyboard are typed, and nothing a shell would run as something else than it reads as, such as `!`, `fc` or a `#` comment. A command with any of those, or an accented file name, stays in the reply on the card, and you get a plain shell. When it can't be typed, as in macOS's own bash, which doesn't say when it's ready, the bottom bar has it instead. `ctrl+b` `G`, or a click on "back to comparing" in the bottom bar, comes back to the card of the go you're at, from its session or its shell. So with three of them it's `s`, `enter`, look, `ctrl+b` `G`, `→` and again. Two that use the same port can't run at once.
 
 | Key | What it does |
 |---|---|
@@ -433,7 +445,7 @@ To see what a go made rather than read about it, `enter` goes to its session and
 | `tab` | goes to the next job, when there are several |
 | `esc` | closes the page |
 
-Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and the tab history opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
+Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and Closed tabs opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
 
 Two goes at one job aren't marked as having [changed the same place](#claude-in-a-tab), as they do that on purpose. A set more than a week old with none of its sessions open is forgotten when the next one starts.
 
@@ -650,9 +662,9 @@ A pane that fills the panel still does when you go to another tab and come back.
 
 A split stays when you close the window, restart InOut or install a new build. Every window shows the same splits, so a change in one shows in the others. Showing only one pane is the exception: it's only for that window, and isn't kept. In a window too small for a split you see only the pane with your keys, and its border says how many are hidden. They come back when there's room.
 
-## Session timeline and project changes
+## Timeline and project changes
 
-Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, or take "Open <project>'s changes" in the palette. Changes has no row in the sessions list. Both views are also in the palette by name.
+Press `ctrl+b` then `Y` for the timeline of the session you're on. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, or take "Open <project>'s changes" in the palette. Changes has no row in the sessions list. Both views are also in the palette by name.
 
 Changes is a page in the session panel, with the columns and the bottom bar still showing. The timeline is a float, with a track along its bottom to click for an earlier or later event.
 
@@ -715,7 +727,7 @@ The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float o
 
 SETTINGS comes last, once you've typed three letters or a short whole word such as "ai": each setting with every word you typed in it, with what it is now at the right. "dark", "sound" and "ping" all find one, and so does "colour" or "color". `enter` on one that's on or off, or has a few choices, lists its choices with the one it has marked, and `enter` on another changes it. `esc` goes back to what you typed. Any other setting opens Settings on it, and so does "Ask closing questions automatically", as it uses some of your Claude plan and Settings has room to say how much. The settings of the project you're in are there too. "key", "keyboard" or "shortcut" offers "Change your shortcuts, in Settings" first.
 
-HISTORY finds a session by what you and Claude said in it. Type "CloudFront certificate" and it lists each session with those words in one message, open or closed, with its project, when it was said and the line itself. A word can be in the session's name or project instead ("saas certificate"), and a closed tab is found by its name alone. The words as you typed them come first, then the newest. A pull request's link, or its number (`#51`, `example/shelf#51` or GitLab's `!12`), finds the sessions that have it among their links or on their screen. When none does, a pasted link has InOut read the conversations for it, the latest first and no further than the first that has it. The palette says it's looking, which can take a minute with a lot of them, and stops when you type something else or close it. `enter` goes to the session if it's open. If it's closed, it opens again in its project with its conversation resumed, and so does a conversation its tab has left with `/clear`, in a tab of its own. It covers the Claude conversations that ran in InOut's tabs (not a float's shells once they've closed), for as long as Claude Code keeps their transcripts, and never tool output, but for a pull request's link.
+HISTORY finds a session by what you and Claude said in it. Type "CloudFront certificate" and it lists each session with those words in one message, open or closed, with its project, when it was said and the line itself. A word can be in the session's name or project instead ("saas certificate"), and a closed tab is found by its name alone. The words as you typed them come first, then the newest. A pull request's link, or its number (`#51`, `example/shelf#51` or GitLab's `!12`), finds the sessions that have it among their links or on their screen. When none does, a pasted link has InOut read the conversations for it, the latest first and no further than the first that has it. The palette says it's looking, which can take a minute with a lot of them, and stops when you type something else or close it. If none has it, it says so. `enter` goes to the session if it's open. If it's closed, it opens again in its project with its conversation resumed, and so does a conversation its tab has left with `/clear`, in a tab of its own. It covers the Claude conversations that ran in InOut's tabs (not a float's shells once they've closed), for as long as Claude Code keeps their transcripts, and never tool output, but for a pull request's link.
 
 What was said is kept in `search/` in the state folder, which only you can read, with keys, tokens and passwords taken out. The server adds what's new a minute after it starts and each time the palette opens. Reading everything the first time takes a while, and the palette says "still reading old sessions" until it's done. When a transcript goes, its words go too.
 
@@ -827,6 +839,7 @@ The prefix then `h` puts a letter on every link, file, branch, commit and comman
 | --- | --- |
 | a letter | Copy it |
 | its capital | Type it into this session, without pressing Enter |
+| `+`, then a letter | [Save it as a command](#saved-commands) with a name. `+` again goes back to copying |
 | `esc` or `q` | Leave |
 
 The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
@@ -882,13 +895,43 @@ It stays until the next command starts, and the Session block says the same (`�
 
 It works in zsh, in shells InOut starts. InOut starts zsh with a few lines of its own that mark where each command starts and ends, then your own files are read as usual, and none of them are changed. Any other shell, one over SSH, one after `exec zsh`, and one that was open before InOut had this just say `zsh` or `bash`, as they always have. To go without it, put `precmd_functions=(${precmd_functions:#_inout_ready})` at the end of your `.zshrc`.
 
+## Saved commands
+
+Each project can keep a short list of commands worth using again, with the parts that change as blanks:
+
+```
+npm run publish -- --episode {number} --at {time}
+```
+
+**Using one.** Open the palette (`ctrl+alt+p`) and type part of its name. The commands of the project you're in are under COMMANDS IN and its name. `enter` opens the command with a box for each blank, and it fills in as you type.
+
+| Key | Action |
+| --- | --- |
+| `enter` | Types the command in a new shell, or goes to a blank that's still empty |
+| `option+c` | Copies the command as it shows. A blank you haven't filled stays as `{time}` |
+| `tab` | The next blank |
+| `option+e` | Changes its name or the command, or removes it |
+| `option+z` | Puts it back as it was, when a session has changed it |
+
+`option+c` on its row in the palette copies the command as it was saved. When the row hasn't room for all of it, it opens instead, so you can read what you copy.
+
+InOut never enters it: you read it at the shell's prompt and press `enter` there. The shell opens in the folder the form names. That's the folder of the session you're on, or the project's repo. Keys pressed while it opens are left out, and once the command is typed, keys do nothing there until it's been on your screen for half a second, and it's two seconds since your last `enter`, as that one may still be held down. That's so in each window you open on that shell, until you've entered the command in one of them. `ctrl+c` always works. A command with something a shell could take another way, such as a `!`, or a character that isn't on a plain keyboard, isn't typed, and the form says which. You can still copy it. If the shell isn't ready in time, the bottom bar says so, and the form still has what you filled in when you next open it. That's always so in macOS's own bash, which doesn't say when it's ready.
+
+**Saving one.** Press the prefix then `h`, then `+`, then the letter of a command on screen. Give it a name, and put a word in curly brackets wherever a part changes, such as `{number}`. "Save a command to use again" in the palette opens the same form with nothing in it. The same blank twice is asked for once. `${HOME}`, `{a,b}` and `{{name}}` aren't blanks. `{print}` is one, so for awk or jq write `{ print }`, with spaces.
+
+**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says "not used yet" until you've had it typed, copied it from its form or changed the command yourself. A new name alone doesn't count. When one changes a command you had, the form shows both, and `option+z` still puts yours back after you've tried the new one. If a session changes it again after that, it's the one you last used that's kept. Agents can't remove any. A command that didn't come through InOut, as `commands.json` was edited by a program or by hand, says "not used yet" too.
+
+**How it last went.** A row says "worked 3 days ago", or is grey and says "failed yesterday". InOut knows this only for zsh, and only from the shell it typed the command in.
+
+The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you've used of it is in `commands-known/` in the state folder. What you fill in isn't kept with it. (As for any command you run, the shell keeps its history, and InOut keeps the first words of the last one for the shell's row.) A command that looks like it has a password or key in it is refused, so put a blank there.
+
 ## Claude in a tab
 
 A Claude tab is one opened with the prefix then `c`, or a tab where you start `claude` from its shell. Claude Code's hooks tell InOut what Claude is doing (`inout setup` sets them up), and its row in the sessions list shows it at the right:
 
 | At the right | Means |
 | --- | --- |
-| `●` | Claude needs you: a permission prompt or a question. Typing in the tab sets it back to working, unless it [asked in its reply](#a-question-in-a-reply) |
+| `●` | Claude needs you: a permission prompt or a question. It shows as soon as the prompt does and goes once it's answered. A Claude Code too old to say so itself shows about six seconds after the prompt, and typing in its tab sets it back to working. One that [asked in its reply](#a-question-in-a-reply) waits for your answer there |
 | `◌4m` | Working, and for how long |
 | `✗` | Stopped part way through: a request failed or it reached a usage limit. The Session block says which (`✗ stopped: usage limit until 9pm`) |
 | `‖` | Paused: you stopped it with `esc` |
@@ -955,9 +998,9 @@ When Claude's sign-in expires every session stops, each at its next request. InO
 
 A usage limit is said once too, with when it lifts: "Usage limit until 6:30pm: 8 sessions stopped so far. They should carry on by themselves then". Claude Code starts them again itself, usually within two minutes. It doesn't for one that was restarted while it waited. Any still stopped three minutes after the limit lifts are said as that in Notifications, and "Carry on stopped sessions" starts them.
 
-When Claude is actually stuck on you (a question it needs answered, something held for your OK, something only you can do, a failure it can't fix) it runs `inout look "<what it is>"` and the session turns purple with a `✦`, and a toast shows that line. Going to the session clears it and shows the line in a toast at the top right for 6 s. If you're already on it, you just get the toast. A session clears its own flag with `inout look --clear` once it's settled some other way, and a main agent can clear one on any session. Claude is told not to flag progress updates, status reports or work still running in the background.
+When Claude is actually stuck on you (a question it needs answered, something held for your OK, something only you can do, a failure it can't fix) it runs `inout look "<what it is>"` and the session turns purple with a `✦`, and a toast shows that line. Going to the session shows the line in a toast at the top right for 6 s, and nothing calls out about it after that. It goes on counting as needing you, with its `✦`, until you answer, it's settled or you [dismiss its card](#a-session-stuck-on-you). If you're already on it, you just get the toast. A session clears its own flag with `inout look --clear` once it's settled some other way, and a main agent can clear one on any session. Claude is told not to flag progress updates, status reports or work still running in the background.
 
-When Claude wants to show you a file (a plan to approve, say) it runs `inout offer <file>` rather than opening it itself. On the tab you get a pop-up over the dimmed screen with `v` View, `e` Edit, `y` Copy full path and `n` Don't open (Esc is `n`). Keys do nothing for its first 0.4 s, so you can't pick something while still typing. View and Edit open the file in a new tab after this one, with the `view` and `edit` settings. An offer from a session you're not on waits until you go there.
+When Claude wants to show you a file (a plan to approve, say) it runs `inout offer <file>` rather than opening it itself. On the tab you get a pop-up over the dimmed screen with `v` View, `e` Edit, `y` Copy full path and `n` Don't open (Esc is `n`). Keys do nothing for its first 0.4 s, and one that another follows within just over half a second picks nothing, so you can't pick something while typing. A plugin's pop-up is the same. View and Edit open the file in a new tab after this one, with the `view` and `edit` settings. An offer from a session you're not on waits until you go there.
 
 When another session needs you, flags itself or finishes, a toast shows at the top right of the terminal for 4 s: a purple edge, the session's name with what happened, and the message under it. It doesn't dim anything or take keys. A click on it goes there. Plugins' toasts look the same, titled with the plugin's name. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's session while one shows, otherwise round the sessions that need you, longest wait first, other than the one you're on. A Claude waiting in a float's shell is one of them, and opens in that float. The Everything block lists them all, longest waiting first. Opening InOut goes straight to the session that's been waiting longest, or to the main harness when none is.
 
@@ -965,7 +1008,7 @@ When an agent opens a session, a tab or a project, the bottom bar says "just ope
 
 **Focus mode** keeps the window to one project. "Focus on this project, hide others" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. A project its budget has stopped counts as one of them: "2 need you elsewhere (1 budget stop)". "Leave focus mode, show every project" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then a session of each project its budget stopped, then those that no longer wait. One that has closed since is only in Notifications. Enter on one goes there. A new window opens in the focused project, and InOut never moves the window by itself onto a session elsewhere that's waiting for you, as arriving there would put its flag out. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
 
-**A good moment to get up.** When sessions are working and nothing has needed you for 25 minutes, a grey line in the empty part of the bottom bar says "Nothing has needed you for 25 minutes. A good moment to get up". Needing you is a question, a flag, a decision still open, a session that stopped on an error, a budget reached, or your own last message not answered yet, in any project. It comes at most once an hour, once you've pressed nothing for 3 minutes. It goes at your next key or click, when something needs you, or after 5 minutes. If you've pressed nothing for 10 minutes it takes you to have been away, and doesn't come in the first half hour you're back. Where the bar is too full it isn't there. It doesn't say how long you have, as InOut can't tell that well enough, and it makes no sound: [desktop notifications](#notifications) tell you when a session needs you. A click on it stops it until 4 the next morning, and so does "Stop saying when to get up today" in the palette. `goodMoments` in Settings turns it off for good. It uses no tokens.
+**A good moment to get up.** When sessions are working and nothing has needed you for 25 minutes, a grey line in the empty part of the bottom bar says "Nothing has needed you for 25 minutes. A good moment to get up". Needing you is a question, a flag, a decision still open, a session that stopped on an error, a budget reached, or your own last message not answered yet, in any project. It comes at most once an hour, once you've pressed nothing for 3 minutes. It goes at your next key or click, when something needs you, or after 5 minutes. If you've pressed nothing for 10 minutes it takes you to have been away, and doesn't come in the first half hour you're back. Where it doesn't fit beside the keys along the bottom, as in an 80 column window, only the key that lists the others stays until it goes. Where the bar is still too full it isn't there. It doesn't say how long you have, as InOut can't tell that well enough, and it makes no sound: [desktop notifications](#notifications) tell you when a session needs you. A click on it stops it until 4 the next morning, and so does "Stop saying when to get up today" in the palette. `goodMoments` in Settings turns it off for good. It uses no tokens.
 
 To go back to one you missed, press the prefix then `N`, or take "Notifications" in the palette, or click the 🔔 button along the top. It opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum.
 
@@ -988,7 +1031,7 @@ Typing searches the list as you go, on the text each row shows (a pull request s
 
 `ctrl+p` on the highlighted link, or clicking the 📌 at the right of its row, pins it to the top of the list in the accent colour, and the same again unpins it. Pins survive restarts and stay after the link has scrolled away. In a Claude tab they belong to the Claude session, otherwise to the tab. A pin made in a tab before Claude started there belongs to the tab, so once Claude runs the list shows the session's pins instead and that pin can seem to vanish until Claude leaves. Claude's record keeps its own links section of tickets and pull requests, as before.
 
-When no window is on the tab, or InOut is behind another app, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound and when it's quiet, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
+When no window is on the tab, or InOut is behind another app, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. Its title has the session's project. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound, when it's quiet and whether clicking one goes to its session, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
 
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 
@@ -998,11 +1041,40 @@ A session InOut started can also stop at a question before it does anything, suc
 
 ### A session stuck on you
 
-When a session that works by itself can't go on without you, a card says so at the top left of the window, over whatever is there: which session, what it's working on and what it's stuck on. It stays until you answer, dismiss it or it's settled some other way, and it's still there after InOut restarts. It never takes the keyboard. If you're typing on a line it would cover, it goes to the bottom left.
+When a session that works by itself can't go on without you, a card says so at the top left of the window, over whatever is there: which session, what it's working on and what it's stuck on. It stays until you answer, dismiss it or it's settled some other way, and it's still there after InOut restarts. It never takes the keyboard. If you're typing on a line it would cover, it goes to the bottom left. It's never over the palette or a session's loose ends: with no corner clear of them it waits until they've closed. Nor is it over Catch me up or the overview for a session they list as needing you: its row says what the card would have, as far as it fits. The corner still says when a session gets stuck while you're there. A corner message with the same flag or decision isn't shown as well, nor one for a question the session ends that reply with.
 
 A session brings one when it flags its tab, or when a decision that blocks it waits for you. A finished turn, a permission question, a question in a reply or a decision it's carrying on without doesn't. Nor does the session you're looking at. One you prompted yourself in the last 5 minutes has its card after that, if it's still stuck.
 
-`ctrl+shift+g` goes to the session, and to the decision if that's what it is. The prefix then `j` gives the card the keys: `g` goes there, `x` dismisses it, `n` and `p` step through several, and `esc` gives the keys back. With the mouse, click the card to go, `×` to dismiss it, or `+2 more ›` for the next. Dismissing answers nothing: the session goes on showing as needing you, but the same question in the same words brings no second card. Your next message to the session answers what it flagged, and so does picking an answer in its question box. A command like `/model` doesn't. Set `whenStuck` to `"notification"` for no cards.
+`ctrl+shift+g` goes to the session, and to the decision if that's what it is. The prefix then `j` gives the card the keys: `g` goes there, `x` dismisses it, `n` and `p` step through several, and `esc` gives the keys back. With the mouse, click the card to go, `×` to dismiss it, or `+2 more ›` for the next. Dismissing answers nothing. A flag stops counting as needing you, once you've been to the session, and the same question in the same words brings no second card. A decision goes on waiting in the decisions pane, and its session with it. Your next message to the session answers what it flagged, and so does picking an answer in its question box, or pressing Enter in the tab of an agent that isn't Claude or of a shell. With no card to dismiss, on `"notification"`, a flag counts until you do one of those or the session clears it. A command like `/model` doesn't. Set `whenStuck` to `"notification"` for no cards, or to `"box"` for a popup box.
+
+### How much a session decides
+
+An agent's session has a row in the Session block that says how much it decides without you, and how it tells you when it's stuck: `Decides: the easy ones · Tells you: card`. Click it, press `d` in the block, or choose "How much this session decides" in the palette for two sliders. A project's settings have them too, for every session in it.
+
+| What it decides without you | What that means |
+| --- | --- |
+| Nothing | It asks you everything |
+| The easy ones | It settles what's easy to undo, such as a file's name |
+| All but what's hard to undo | It asks only about things like deleting old data |
+| Everything it can | It settles anything that stays on this computer. It still asks before a push, a pull request, a deploy or a message to somebody |
+
+| When it's stuck on you | What that means |
+| --- | --- |
+| Notification | Its row turns purple and a message shows for a few seconds |
+| Card that stays | The card above |
+| Popup box | A box asks you to go to it, with `g`, or `x` to dismiss it. It waits until you've stopped typing, and a card shows until then. A question a command waits on goes first, and once you've seen what a session flagged in one window it's a card in the others |
+
+`←` and `→` move a slider and change it at once, and `↑` and `↓` go between the two. `tab` goes between this session and its whole project. A session with its own goes back to its project's with `u`.
+
+The first slider is the Decisions plugin's, so it's the same as what `t` on a project's row changes there. With the plugin off, not installed or too old it says so, and the second still works. When an agent moves, starts or reopens a session, that never lets it decide more than it could: the slider says when a step was kept for that.
+
+What you type in a shell an agent opened counts as the agent's too, so a session you start there starts on no higher a step than its own. Open a shell yourself for one that doesn't.
+
+When a step goes up, for a project or one session, every open window says so in the bottom bar and it goes in your notifications, whoever raised it: "Login page now decides everything it can (it was: the easy ones)".
+
+The steps guard against mistakes and overreach, not against a program that sets out to deceive InOut: like any program on your computer, one could pass itself off as your own window.
+
+Only you change these. An agent can ask to, with the `settings` tool (`decides`, from 1 to 4, or `whenStuck`), and InOut asks you each time.
 
 ## A question in a reply
 
@@ -1181,7 +1253,7 @@ Restoring or updating a tab starts it as the same role. A role that lists plugin
 
 Each project has a forum where its sessions tell each other what they've decided and changed. Sessions post with a kind (`decision`, `contract`, `status`, `question`, `challenge` or `note`) and say which workstreams they affect: a key such as `1B` (the newest open session on that workstream), `1B1` (only that session), `main` (the main agent) or `all`. A session with no key goes by its title or its tab's id. When a name fits no open session, or two, the answer says so and which names would do.
 
-A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1", or its title if it has no key. It never types into a session that needs you, one your keys are in or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
+A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1", or its title if it has no key. It never types into a session that needs you, one your keys are in or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session, and wakes only those that wait for it. That is whoever wrote the post it answers and, when its author wrote that one too or is you, those that answered it, such as the sessions a hold stopped when another post ends it. With more than three of those, or with token use on low, it wakes nobody. A session that posts is told which finished sessions its post wakes and which it doesn't, so it can name one that should carry on.
 
 **Corrections.** A session can put right a post of its own: `forum_post` with `corrects`, the post's id, and `wrong`, the words in it that were wrong, or without `wrong` to take back all of it. The forum shows the old line struck out, whole or only those words, with the correction under it. Nothing is deleted. Each session that read the old post is told once, at its next prompt or tool call, and nobody is woken for it unless the correction names them in `affects`. Reading it with `forum_read` counts, from another project too. One that reads the post later is shown the correction with it. For you the post comes back to the top of the forum as new, and says if you'd seen it before. Open it to see which sessions have been told. Codex and other agents can't be, and are listed as such.
 
@@ -1211,6 +1283,8 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
+| `inout commands list`, `inout commands save --name <name> "<command>"` | Lists the project's saved commands, or saves one (see [Saved commands](#saved-commands)). `--replace` changes the one with that name. |
+| `inout tour set '<stops as JSON>'` | How a session gives you [a tour of its change](#a-tour-of-a-change) when you've asked for one. InOut refuses one with a line that isn't in its file |
 | `inout goes start --name <name> --way <way> --way <way> --size small\|large "<the job>"` | Starts two to four sessions on one job, each going about it differently, once you've said yes (see [Several goes at one job](#several-goes-at-one-job)). `inout goes list` says how they're getting on and which you picked |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
 | `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
@@ -1293,7 +1367,7 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
 
-Press `g`, or click it, to go to the session that asked before you answer. That answers nothing: the question waits up to an hour more, or until the command that asked is stopped, and the session shows as needing you in the lists, with what's asked. It comes up again there when you press `ctrl+shift+g`, as the bottom bar says, or when you go to another session and come back. Other questions wait for a minute while you read. When that session has closed the question says so and there's no `g`. The questions you bring up yourself about another tab, such as closing it, have `g` too, and going there drops them. A question you don't answer goes after ten minutes, and the session is told that nobody answered.
+Press `g`, or click it, to go to the session that asked before you answer. If you're on that session already, `g` takes the question away so you can read it first. That answers nothing: the question waits up to an hour more, or until the command that asked is stopped, and the session shows as needing you in the lists, with what's asked. It comes up again there when you press `ctrl+shift+g`, as the bottom bar says, or when you go to another session and come back. Other questions wait for a minute while you read. When that session has closed the question says so and there's no `g`. The questions you bring up yourself about another tab, such as closing it, have `g` too, and going there drops them. A question you don't answer goes after ten minutes, and the session is told that nobody answered.
 
 Only you can answer those questions, so what counts as your window goes by where it was opened:
 
@@ -1401,6 +1475,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.stopped` | Notify when a session fails | `true` | now |
 | `notifications.sound` | Notification sound | `"off"` | now |
 | `notifications.quiet` | Quiet hours | `"off"` | now |
+| `notifications.click` | Click a notification to go there | `false` | now |
 | `whenStuck` | When a session is stuck on you | `"card"` | now |
 | `memoryNotice` | Warn when memory is short | `true` | now |
 | `goodMoments` | Say when it's a good time to get up | `true` | now |
@@ -1488,8 +1563,9 @@ What each setting does, by its name in `settings.json`:
 - **`wheelLines`**: how many lines one step of the mouse's wheel scrolls, 1 to 20, in InOut and in full-screen programs that don't read the mouse, such as `less`. One that does, such as Claude, decides for itself.
 - **`notify`**: whether InOut sends desktop notifications at all (macOS, or Linux through D-Bus). It doesn't change the notices inside InOut or the list of notifications.
 - **`notifications.needsYou`**, **`notifications.finished`** and **`notifications.stopped`**: which ones you get. With only `finished` off you hear when a session is stuck but not each time one is done. The weekly suggestions' own notices have no switch here, but go by `notify`, the sound and the quiet time.
-- **`notifications.sound`**: `"off"` or one of the Mac's sounds, such as `"Glass"`. macOS shows InOut's notifications as Script Editor's, so that needs sounds allowed in System Settings. On Linux any of them is the desktop's message sound.
+- **`notifications.sound`**: `"off"` or one of the Mac's sounds, such as `"Glass"`. macOS shows InOut's notifications as Script Editor's (or terminal-notifier's, with `notifications.click` on), so that needs sounds allowed in System Settings. On Linux any of them is the desktop's message sound.
 - **`notifications.quiet`**: a time of day when nothing is sent, such as `"22:00-07:00"`, or `"off"`. It goes by the clock on the wall, so the night the clocks change it still ends at 07:00. It holds for a session that needs you too, and nothing is sent afterwards: the notifications list has what your sessions did, and those that still need you are marked as they always are.
+- **`notifications.click`**: clicking a notification brings your terminal to the front and takes InOut to the session it's about. It's for a Mac with [terminal-notifier](https://github.com/julienxx/terminal-notifier) (`brew install terminal-notifier`), as the Mac's own way to show one has nothing behind a click. Turning it on sends one to try. If you don't see it, allow terminal-notifier under Notifications in System Settings: macOS drops its notifications without a word until then, so you'd get none. In Warp the click goes to the pane InOut is in, elsewhere to the terminal's app. It needs an InOut window open.
 - **`agent`** and **`model`**: what a new session runs when it, its role and its project don't say (see [docs/agents.md](docs/agents.md)).
 - **`reopenTabs`**: whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts. Tabs whose programs still run always come back. With it off, those tabs go to Closed tabs instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped.
 - **`scrollback`**: how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts.
@@ -1553,7 +1629,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `loose-ends`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `stop-good-moments`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `save-command`, `usage-budget`, `closing-questions`, `loose-ends`, `tour`, `last-project`, `go-back`, `session-decisions`, `what-it-decides`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `stop-good-moments`, `copy-mode`, `grab`, `copy-menu`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
@@ -1655,7 +1731,7 @@ What was there before a load is kept in `setups/` in the state folder.
 
 If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/`, `agents/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`), such as `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in the lists, whether sessions are grouped by stage, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `bin/` folder with the small program that holds a tab (the server writes it from inside `inout`, tries it, and deletes other builds'), a `zsh/` folder with the lines InOut starts zsh with, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), `finishing.json` (the sessions asked to finish up and stop, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`), such as `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `steps-said.json` (how much each project and session decided when InOut last heard), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in the lists, whether sessions are grouped by stage, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `bin/` folder with the small program that holds a tab (the server writes it from inside `inout`, tries it, and deletes other builds'), a `zsh/` folder with the lines InOut starts zsh with, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), `finishing.json` (the sessions asked to finish up and stop, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ### A project's own settings
 
@@ -1672,6 +1748,7 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| When a session is stuck on you (`whenStuck`) | `"notification"`, `"card"` or `"box"` (see [How much a session decides](#how-much-a-session-decides)). A session can have its own | The one in your `settings.json` |
 | Stop project at % of account usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is never, so no budget (see [A usage budget](#a-usage-budget)) | Never |
 | How to stop at that usage (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 
@@ -1707,13 +1784,13 @@ The ones you'd run yourself. `inout help <command>` has each one's flags. What C
 15:02 to 15:05: Keys took up to 180 ms. InOut was kept waiting while the computer was swapping, 41 MB a second in and 12 out.
 ```
 
-It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a slow terminal. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.
+It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a terminal that is slow or has stopped reading, as one can while the screen is off. The program in the tab is only blamed when nothing in InOut's window or server was slow, and it can also be the program that holds the tab, which the log knows nothing of, or a server that was stopped for a second or two, which the log can miss. A click or a scroll with nothing new from the program for a second or more is counted apart, as programs ignore many of them. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.
 
-A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal`, `starting` when the computer, or the shell that became InOut, was slow to start it, or `not known`), a `why`, what InOut used of the processor, and `mac`, with how much was going in and out of swap at the time.
+A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal`, `starting` when the computer, or the shell that became InOut, was slow to start it, or `not known`), a `why`, what InOut used of the processor, `tab`, the sort of tab it went to (`claude`, `codex`, `shell` or `other`), and `mac`, with how much was going in and out of swap at the time. `cutShort` says the next key or click came before that one was on screen. The clicks and scrolls counted apart are under `nothing`.
 
-The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
+The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, the sort of tab a slow key went to among them, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
 
-When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. For sessions it points to `x` in the [Session overview](#session-overview), which lists those ready to close. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
+When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. For sessions it points to `x` in the [Overview](#overview), which lists those ready to close. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
 
 ### A command that starts programs without end
 

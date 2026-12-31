@@ -1515,7 +1515,7 @@ func TestPaletteActionsNeedMoreThanScatteredLetters(t *testing.T) {
 			t.Errorf("%q finds %q", query, not)
 		}
 	}
-	for query, want := range map[string]string{"cmu": "Catch me up", "ncb": "New Claude beside this", "so": "Session overview", "savethis": "Save this setup to a file"} {
+	for query, want := range map[string]string{"cmu": "Catch me up", "ncb": "New Claude beside this", "gsb": "Group sessions by stage", "savethis": "Save this setup to a file"} {
 		if got := found(query); !slices.Contains(got, want) {
 			t.Errorf("%q finds %q, not %q", query, got, want)
 		}

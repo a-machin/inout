@@ -72,6 +72,7 @@ type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
 	seq, phase              int
+	asked                   int64 // when tab's own session asked line at the end of its reply (unix milliseconds), 0 when it's no such question
 	count                   int   // the sessions a toastTogether is about
 	why                     cause // and what stopped them
 }
@@ -218,12 +219,12 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look {
+		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look && t.LookSeen == before.LookSeen {
 			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
-		case t.Look != "" && t.Look != before.Look:
+		case t.Look != "" && !t.LookSeen && (t.Look != before.Look || before.LookSeen):
 			kind = toastFlagged
 		case t.State == "needs_you" && t.InChat:
 			if t.AskedAt == before.AskedAt {
@@ -244,8 +245,12 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		}
 		tab := standsFor(&t)
 		line := claude.OneLine(t.Look)
+		var asked int64
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
+			if t.InChat && tab == t.ID { // not a plugin's space's, whose flag isn't on tab
+				asked = t.AskedAt
+			}
 		}
 		if kind == toastDone {
 			line = cmp.Or(claude.OneLine(t.OtherAgent), "Claude") + " has finished"
@@ -253,7 +258,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if kind == toastStopped {
 			line = cmp.Or(claude.OneLine(t.Stopped), "error")
 		}
-		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
+		m.startToast(&toast{tab: tab, kind: kind, line: line, asked: asked, until: m.now().Add(toastFor)})
 		m.toastNew = true
 	}
 	m.togetherMore()
@@ -368,19 +373,40 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 }
 
 // awayFromHere runs goes, keeping where A was for going back when it moved
-// them and no run of hops has kept it already.
+// them and no run of hops that's still going has kept it already.
 func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
 	onGo, _ := m.backToGoes()
+	ended := m.wayBackEnded()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := goes()
-	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
-		m.reviewFrom = from
+	if after := m.here(); after != before {
+		if (m.reviewFrom == "" || ended) && after != from {
+			m.reviewFrom = from
+		}
+		m.reviewOn, m.reviewMoves, m.reviewAt = m.Selection().Tab, 0, m.now()
 	}
 	if p, _ := m.backToGoes(); p != nil && onGo == nil {
 		m.goesBack = nil // back is to where this started, not to a card from before
 	}
 	return cmd
+}
+
+// The bottom bar says the way back for wayBackFor, or until the user has gone
+// somewhere else wayBackMoves times. The key works on after that.
+const (
+	wayBackFor   = 2 * time.Minute
+	wayBackMoves = 2
+)
+
+// saysWayBack reports whether the bottom bar says the way back from what needed
+// the user.
+func (m *Model) saysWayBack() bool {
+	return m.reviewFrom != "" && m.reviewFrom != m.here() && !m.wayBackEnded()
+}
+
+func (m *Model) wayBackEnded() bool {
+	return m.reviewMoves >= wayBackMoves || m.now().Sub(m.reviewAt) >= wayBackFor
 }
 
 // here is the tab A is on: the one the open float shows, else the terminal's,
@@ -417,7 +443,7 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 	if m.wantAside(here) {
 		return nil
 	}
-	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
+	if t := m.toastToGo(here); t != nil {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
 	}
@@ -431,9 +457,37 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 			}
 		}
 	}
-	if id := m.cardGoes(); id != "" {
+	if id := m.nextWaiting(here); id != "" {
 		m.cardAt = ""
 		return m.goToWaitingTab(id)
+	}
+	if m.openedKeyed() && len(m.openedNow()) > 0 {
+		return m.goToOpened()
+	}
+	m.notice = "Nothing needs you"
+	if len(m.waitingOrder()) > 0 {
+		m.notice = "Nothing else needs you"
+	}
+	if m.focusOn != nil {
+		m.notice += " in this project" // the bar has the others
+	}
+	return nil
+}
+
+// toastToGo is the toast showing when goToNeedsYou goes to its tab from here.
+func (m *Model) toastToGo(here string) *toast {
+	t := m.shownToast()
+	if t == nil || m.notesShowing() || t.tab == "" || t.tab == here || t.kind == toastNote {
+		return nil
+	}
+	return t
+}
+
+// nextWaiting is the tab goToNeedsYou goes to from here when nothing newer has the
+// key: a card's, else the next that waits, "" for none.
+func (m *Model) nextWaiting(here string) string {
+	if id := m.cardGoes(); id != "" {
+		return id
 	}
 	order := m.waitingOrder()
 	// A blocked decision the bar names is where the key goes, from any tab.
@@ -445,28 +499,18 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 		}
 	}
 	if t, ok := m.tabInfo(here); len(blocked) == 1 || len(blocked) > 1 && !(ok && decisionBlocked(t)) {
-		return m.goToWaitingTab(blocked[0])
+		return blocked[0]
 	}
 	at := slices.Index(order, here) // -1 starts from the first
 	for i := range order {
 		if id := order[(at+1+i)%len(order)]; id != here {
-			return m.goToWaitingTab(id)
+			return id
 		}
 	}
 	if cards := m.stuckCards(); len(cards) > 0 {
-		return m.goToWaitingTab(cards[0].ID) // round again, with nothing else waiting
+		return cards[0].ID // round again, with nothing else waiting
 	}
-	if m.openedKeyed() && len(m.openedNow()) > 0 {
-		return m.goToOpened()
-	}
-	m.notice = "Nothing needs you"
-	if len(order) > 0 {
-		m.notice = "Nothing else needs you"
-	}
-	if m.focusOn != nil {
-		m.notice += " in this project" // the bar has the others
-	}
-	return nil
+	return ""
 }
 
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the
@@ -636,14 +680,34 @@ func waitingSince(t protocol.TabInfo) int64 {
 }
 
 // waitingFor is what tab t waits on A for, in one line: what its Claude asks,
-// why it stopped,
-// what it flagged, or what a plugin says ("blocked on a decision"). "" when
-// it waits for nothing.
+// why it stopped, what it flagged, or what a plugin says ("blocked on a
+// decision"). "" when it waits for nothing. One that's stuck has all that its
+// card would say, as the pages that list it have no card.
 func waitingFor(t protocol.TabInfo) string {
 	_, called := pluginCall(t)
 	stopped := ""
 	if t.State == "error" {
 		stopped = stoppedText(t)
+	}
+	if s := t.Stuck; s != nil {
+		asks := cleanWhole(t.NeedsYou)
+		if t.InChat && asksItsFlag(s, t.AskedAt) {
+			asks = ""
+		}
+		blocked := cmp.Or(cleanWhole(s.Decision), cleanWhole(s.Waits))
+		if s.More > 0 {
+			blocked += ", and " + plural(s.More, "more decision")
+		}
+		other := "" // what a plugin wants that isn't what the session is stuck on
+		if i := slices.IndexFunc(t.Attention, func(a protocol.Attention) bool {
+			return a.Source != "agent" && a.Source != decisionsPlugin && a.Text != "" && a.Text != s.Waits
+		}); i >= 0 {
+			other = cleanWhole(t.Attention[i].Text)
+		}
+		says := []string{cmp.Or(asks, stopped), other, blocked, cmp.Or(cleanWhole(s.Flag), cleanWhole(t.Look))}
+		if all := strings.Join(slices.DeleteFunc(says, func(s string) bool { return s == "" }), " · "); all != "" {
+			return all
+		}
 	}
 	return cmp.Or(cleanWhole(t.NeedsYou), stopped, cleanWhole(t.Look), cleanWhole(called))
 }
@@ -779,7 +843,7 @@ func (m *Model) toastView(t *toast, w int) string {
 		line1 += seg(suffix, kindFg, false)
 	}
 	hint := ""
-	if goes {
+	if goes && m.saysKeys() {
 		hint = toastHint(m.rowKey(keys.GoToNeedsYou))
 	}
 	msgRoom := inner

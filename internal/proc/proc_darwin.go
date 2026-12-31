@@ -54,6 +54,12 @@ func Alive(pid int) bool {
 	return ok && k.Proc.P_stat != sZomb
 }
 
+// exited reports whether pid has exited and not been reaped yet.
+func exited(pid int) bool {
+	k, ok := kinfo(pid)
+	return ok && k.Proc.P_stat == sZomb
+}
+
 // HasTerminal reports whether pid would get what is typed into its terminal
 // now: its process group is the terminal's foreground group, and it is
 // running, not stopped.

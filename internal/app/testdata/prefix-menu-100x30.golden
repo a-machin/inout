@@ -5,7 +5,7 @@
 │ GLOBAL                    SESSION                 VIEW                     │                     │
 │ space   main harness      n p  next, previous     b       sessions list    │                     │
 │ |       global float      tab  back to last one   arrows  go to an area    │                     │
-│ N j     notices, card     1-9  go to session      [ h     copy, by letter  │                     │
+│ N j     notices, card     1-9  go to session      [ h q   copy, link, menu │                     │
 │ w       overview          t    new shell          z       hide the lists   │                     │
 │ y       catch me up       c    new Claude         v ]     side view, past  │                     │
 │ g G     needs you, back   C    new, pick agent                             │                     │
@@ -17,7 +17,7 @@
 │ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
 │                           R Y  record, timeline   ; { }   back, swap panes │                     │
 │ PROJECT                   i P  decisions, pins    Z       arrange panes    │                     │
-│ S       project harness   &    its loose ends                              │                     │
+│ S       project harness   & *  loose ends, tour                            │                     │
 │ e       notes             W    improve prompt                              │                     │
 │ f       forum             l    links                                       │                     │
 │ B V     board, changes    E    add a note                                  │                     │

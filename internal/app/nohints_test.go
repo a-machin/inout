@@ -92,6 +92,8 @@ func drawnBoxes(h *harness) []drawnBox {
 		pop = m.offerBox()
 	case modePluginPopup:
 		pop = m.pluginPopupBox()
+	case modeCopyMenu:
+		pop = m.copyMenuBox()
 	case modePins:
 		pop, _, _ = m.pinsBox()
 	case modeTabHistory:
@@ -270,7 +272,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "a session being renamed", open: focused(BlockList, "r"), bar: "⏎ save · esc cancel"},
 		{name: "the top level's list", open: topLevel(BlockList), bar: "⏎ open · space peek · x close · r rename · m to project · j/k move · esc back"},
 		{name: "Everything's lists", open: func(t *testing.T) *harness { return with(everythingWindow(t), BlockList) }, bar: session, but: session5J1},
-		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · x close · k back to list · esc back to session"},
+		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · d what it decides · x close · k back to list · esc back to session"},
 		{name: "search", open: func(t *testing.T) *harness { return searchFrom(t, "t1", BlockList) }, bar: "⏎ go to it · tab next group · ↑/↓ move · esc cancel", but: session5J1},
 		{name: "the palette", open: focused(BlockTerminal, "ctrl+alt+p"), bar: "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close", but: renameThenClose},
 		{name: "the palette, normal mode", open: focused(BlockTerminal, "ctrl+alt+p", "esc"), bar: "⏎ go · tab next group · j/k move · ⌥t open only · ⌥s closed only · esc close", but: renameThenClose},
@@ -301,7 +303,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "Everything, vim off", open: vimOff(focused(BlockEverything)), bar: "⏎ open · ↑/↓ move · esc back to session"},
 		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ sessions · n new project · r rename · a archive · . settings · ↑/↓ move · esc back"},
 		{name: "a project's list, vim off", open: vimOff(focused(BlockList)), bar: "⏎ open · o record · space peek · x close · r rename · m to project · ↑/↓ move · esc back"},
-		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc back to session"},
+		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · d what it decides · x close · ↑ back to list · esc back to session"},
 		{name: "pins, vim off", open: vimOff(pinsOpen), bar: "⏎ open · d delete · ↑/↓ move · esc close"},
 		{name: "tab history, vim off", open: vimOff(historyHarness), bar: "⏎ reopen · ↑/↓ move · esc close"},
 		{name: "settings, vim off", open: vimOff(settingsOn("Icons in notifications and history")), bar: "type to find · ↑/↓ move · ←/→ change · ⏎ go into it"},

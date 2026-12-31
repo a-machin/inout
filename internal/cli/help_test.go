@@ -125,7 +125,9 @@ func TestEveryCommandHelpAndUnknownFlag(t *testing.T) {
 	run := map[string]func(args []string, out, errOut *bytes.Buffer) int{
 		"look":       func(a []string, o, e *bytes.Buffer) int { return Look(a, o, e, envOf(nil)) },
 		"report":     func(a []string, o, e *bytes.Buffer) int { return Report(a, o, e, envOf(nil)) },
+		"commands":   func(a []string, o, e *bytes.Buffer) int { return Commands(a, o, e, envOf(nil)) },
 		"goes":       func(a []string, o, e *bytes.Buffer) int { return Goes(a, o, e, envOf(nil)) },
+		"tour":       func(a []string, o, e *bytes.Buffer) int { return Tour(a, o, e, envOf(nil)) },
 		"wait":       func(a []string, o, e *bytes.Buffer) int { return Wait(a, o, e, envOf(nil)) },
 		"dev":        func(a []string, o, e *bytes.Buffer) int { return Dev(a, o, e, envOf(nil)) },
 		"offer":      func(a []string, o, e *bytes.Buffer) int { return Offer(a, o, e, envOf(nil)) },

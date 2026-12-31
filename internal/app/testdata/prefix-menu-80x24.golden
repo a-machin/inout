@@ -6,7 +6,7 @@
 │ w       overview          tab  back to last one   VIEW                     │ │
 │ y       catch me up       1-9  go to session      b       sessions list    │ │
 │ g G     needs you, back   t    new shell          arrows  go to an area    │ │
-│ : /     palette           c    new Claude         [ h     copy, by letter  │ │
+│ : /     palette           c    new Claude         [ h q   copy, link, menu │ │
 │ J K     step projects     C    new, pick agent    z       hide the lists   │ │
 │ o ⇧tab  projects, back    x r  close, rename      v ]     side view, past  │ │
 │ ? ,     help, settings    X    clear its notes    SPLIT                    │ │
@@ -16,7 +16,7 @@
 │ S       project harness   H u  closed, reopen     +       Claude beside    │ │
 │ e       notes             R Y  record, timeline   F ! =   only, out, even  │ │
 │ f       forum             i P  decisions, pins    ; { }   back, swap panes │ │
-│ B V     board, changes    &    its loose ends     Z       arrange panes    │ │
+│ B V     board, changes    & *  loose ends, tour   Z       arrange panes    │ │
 │ .       its settings      W    improve prompt                              │ │
 │ \       project float     l    links                                       │ │
 │ ctrl+b again sends ctrl+b to the program                                   │ │

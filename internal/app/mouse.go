@@ -167,7 +167,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeCard, modeArrange, modeGrab:
+	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeCard, modeArrange, modeGrab, modeCopyMenu:
 		return true
 	}
 	return false
@@ -177,6 +177,8 @@ func (m *Model) popupMode() bool {
 // picks it, as its key would. handled is false when the click is for a
 // float, the bottom bar or a block.
 func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
+	m.clicking = true
+	defer func() { m.clicking = false }()
 	switch m.mode {
 	case modeOffer:
 		box := m.offerBox()
@@ -206,6 +208,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return m.cardClick(x, y), true
 	case modeGrab:
 		m.leaveGrab() // a click anywhere puts the letters away, and does no more
+		return nil, true
+	case modeCopyMenu:
+		m.copyMenuClick(x, y)
 		return nil, true
 	case modePins:
 		m.pinsClick(x, y)
