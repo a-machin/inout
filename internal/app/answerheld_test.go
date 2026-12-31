@@ -24,9 +24,9 @@ var opensItself = map[string]struct {
 		Choices: []protocol.Choice{{Key: "y", Label: "yes"}, {Key: "l", Label: "later"}}}, "yl", protocol.TypePopupAnswer},
 }
 
-// boxUp is a window on tab b with that box, which has been up for a minute, and
+// boxWaits is a window on tab b with that box, which has been up for a minute, and
 // what is typed taken as it comes.
-func boxUp(t *testing.T, msg protocol.Message) (*harness, *time.Time) {
+func boxWaits(t *testing.T, msg protocol.Message) (*harness, *time.Time) {
 	t.Helper()
 	h, now := noteHarness(t)
 	h.typing = true
@@ -46,7 +46,7 @@ func TestAWordDoesntAnswerABoxByItsFirstLetter(t *testing.T) {
 	for what, box := range opensItself {
 		for _, k := range strings.Split(box.keys, "") {
 			for _, rest := range []string{"it status", "y", "\n"} {
-				h, now := boxUp(t, box.msg)
+				h, now := boxWaits(t, box.msg)
 				at := h.m.here()
 				for _, r := range k + rest {
 					name := string(r)
@@ -73,7 +73,7 @@ func TestAWordDoesntAnswerABoxByItsFirstLetter(t *testing.T) {
 // One key by itself answers, a moment later, and it shows which meanwhile.
 func TestAKeyByItselfAnswersABox(t *testing.T) {
 	for what, box := range opensItself {
-		h, _ := boxUp(t, box.msg)
+		h, _ := boxWaits(t, box.msg)
 		before := h.m.View().Content
 		h.press("y")
 		h.srv.none(t, box.answer)
@@ -94,7 +94,7 @@ func TestAKeyByItselfAnswersABox(t *testing.T) {
 // After a word a key answers again once the typing has stopped.
 func TestABoxTakesAKeyAfterAWord(t *testing.T) {
 	for what, box := range opensItself {
-		h, now := boxUp(t, box.msg)
+		h, now := boxWaits(t, box.msg)
 		h.press("y", "e", "s")
 		h.press("y") // too soon
 		h.keyWait()
@@ -111,7 +111,7 @@ func TestABoxTakesAKeyAfterAWord(t *testing.T) {
 // Esc starts no word: it says no at once, also just after a y.
 func TestEscTakesBackAnAnswer(t *testing.T) {
 	for what, box := range opensItself {
-		h, _ := boxUp(t, box.msg)
+		h, _ := boxWaits(t, box.msg)
 		h.press("y", "esc")
 		if a := h.srv.last(t, box.answer); a.Choice == "y" || a.Choice == "copy" {
 			t.Errorf("%s: it sent %+v", what, a)
@@ -125,7 +125,7 @@ func TestEscTakesBackAnAnswer(t *testing.T) {
 // A box that has gone, or a paste, ends the wait.
 func TestAnAnswerIsForTheBoxItWasGivenTo(t *testing.T) {
 	for what, box := range opensItself {
-		h, _ := boxUp(t, box.msg)
+		h, _ := boxWaits(t, box.msg)
 		h.press("y")
 		h.update(tea.PasteMsg{Content: "es, and more"})
 		h.keyWait()
@@ -134,7 +134,7 @@ func TestAnAnswerIsForTheBoxItWasGivenTo(t *testing.T) {
 			t.Errorf("%s: a paste after y answered it", what)
 		}
 	}
-	h, _ := boxUp(t, askMsg("q1", true))
+	h, _ := boxWaits(t, askMsg("q1", true))
 	h.press("y")
 	seq := h.m.answering.seq
 	h.server(askMsg("q1", false))
@@ -145,7 +145,7 @@ func TestAnAnswerIsForTheBoxItWasGivenTo(t *testing.T) {
 
 // A click can't be the start of a word, in the box or on the bottom bar.
 func TestAClickAnswersABoxAtOnce(t *testing.T) {
-	h, _ := boxUp(t, offerMsg("o1"))
+	h, _ := boxWaits(t, offerMsg("o1"))
 	h.m.pressHint("y")
 	if a := h.srv.last(t, protocol.TypePick); a.Choice != "copy" {
 		t.Errorf("it sent %+v", a)

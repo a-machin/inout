@@ -127,7 +127,7 @@ func TestOneForumTabPerProject(t *testing.T) {
 	if got := forumTabs(ts, forumProject); !slices.Equal(got, []string{forum.ID}) {
 		t.Fatalf("forum tabs %v, want only %s", got, forum.ID)
 	}
-	if _, err := srv.moveTab(forum.ID, ""); err == nil {
+	if _, err := srv.moveTab(forum.ID, "", ""); err == nil {
 		t.Fatal("the forum tab moved out of its project")
 	}
 

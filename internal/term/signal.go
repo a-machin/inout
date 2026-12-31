@@ -30,6 +30,7 @@ type signal struct {
 
 	run    shellmarks.Run // the shell's last command, from the marks it prints
 	runSeq uint64         // goes up with each of them
+	marks  bool           // it has said that it marks them
 }
 
 type answering int
@@ -69,6 +70,9 @@ func (t *Term) registerSignalHandlers(emu *vt.Emulator) {
 			t.signal.tracker.Prompt()
 			t.signal.seq++
 		}
+		if shellmarks.Marks(data) {
+			t.signal.marks = true
+		}
 		if run, ok := shellmarks.Parse(data); ok {
 			t.signal.run = t.signal.run.Then(run)
 			t.signal.runSeq++
@@ -99,6 +103,14 @@ func (t *Term) ShellRun() (run shellmarks.Run, seq uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.signal.run, t.signal.runSeq
+}
+
+// MarksCommands reports whether the shell in the terminal has said that it marks
+// its commands (internal/shellmarks).
+func (t *Term) MarksCommands() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.signal.marks
 }
 
 // TurnEnds is how each turn that ended since the last call did, oldest first.

@@ -182,7 +182,7 @@ func TestMoveAndGroupReachATabStillComingBack(t *testing.T) {
 	withSession(next, live, "s")
 	next.updateReturning(under, func(r *store.TabRecord) bool { r.Parent = child; return true })
 
-	got, err := srv.moveTab(a, "ab-616")
+	got, err := srv.moveTab(a, "ab-616", "")
 	if err != nil || got != "moved 3 tabs" {
 		t.Errorf("move-tab = %v, %v", got, err)
 	}

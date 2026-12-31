@@ -228,6 +228,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeDecides:
+		m.decides = msg.Decides
+		m.placeTook() // a project's settings have a row for it
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeProjectSet:
@@ -351,7 +354,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeTyping:
 		m.commandComing(msg.ID, msg.Tab)
 	case protocol.TypeTyped:
-		m.commandTyped(msg.ID, msg.Tab, msg.Text)
+		m.commandTyped(msg)
+	case protocol.TypeTypedOver:
+		if c := m.toRead[msg.Tab]; c != nil && c.typed { // else one is on its way
+			delete(m.toRead, msg.Tab)
+		}
 	case protocol.TypeInfo:
 		m.notice = unseen.Said(msg.Text)
 		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {

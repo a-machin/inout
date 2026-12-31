@@ -1305,7 +1305,7 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 		store.TabRecord{ID: "g", Parent: "c1", Order: 3},
 		store.TabRecord{ID: "sib", Order: 4},
 	)
-	got := ts.MoveToProject("s", "ab-616")
+	got := ts.MoveToProject("s", "ab-616", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c1", "c2", "g", "s"}) {
 		t.Fatalf("moved %v", got)
@@ -1315,7 +1315,7 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}
 	}
-	if got := ts.MoveToProject("nope", "x"); len(got) != 0 {
+	if got := ts.MoveToProject("nope", "x", ""); len(got) != 0 {
 		t.Fatalf("moved %v for an unknown tab", got)
 	}
 }
@@ -1330,7 +1330,7 @@ func TestMoveToProjectLeavesOtherProjects(t *testing.T) {
 		store.TabRecord{ID: "away", Parent: "s", ProjectID: "inout", Order: 2},
 		store.TabRecord{ID: "awaykid", Parent: "away", ProjectID: "inout", Order: 3},
 	)
-	got := ts.MoveToProject("s", "ab-616")
+	got := ts.MoveToProject("s", "ab-616", "")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c", "s"}) {
 		t.Fatalf("moved %v", got)

@@ -219,12 +219,12 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look {
+		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look && t.LookSeen == before.LookSeen {
 			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
-		case t.Look != "" && t.Look != before.Look:
+		case t.Look != "" && !t.LookSeen && (t.Look != before.Look || before.LookSeen):
 			kind = toastFlagged
 		case t.State == "needs_you" && t.InChat:
 			if t.AskedAt == before.AskedAt {

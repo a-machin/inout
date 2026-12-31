@@ -36,6 +36,8 @@ const (
 	noCard = "No session is stuck on you"
 	// cardsOnPage is said for the card's key where the page has them (cardsOffPage).
 	cardsOnPage = "This page lists the sessions stuck on you"
+
+	whenStuck = "whenStuck" // the setting
 )
 
 // stuckCards is the tabs with a card to show, the one stuck longest first. One
@@ -43,7 +45,7 @@ const (
 func (m *Model) stuckCards() []*protocol.TabInfo {
 	var out []*protocol.TabInfo
 	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
-		if t.Stuck != nil && m.tellsWith(t) == settings.StuckCard && m.tabInFocus(t) && !m.at(t) {
+		if t.Stuck != nil && m.tellsWith(t) != settings.StuckNotification && m.tabInFocus(t) && !m.at(t) {
 			out = append(out, t)
 		}
 	}
@@ -69,8 +71,24 @@ func byStuck(a, b *protocol.TabInfo) int {
 	return cmp.Or(cmp.Compare(a.Stuck.At, b.Stuck.At), cmp.Compare(a.ID, b.ID))
 }
 
-// tellsWith is how the user wants to hear that t's session is stuck.
-func (m *Model) tellsWith(*protocol.TabInfo) string { return m.set.WhenStuck }
+// tellsWith is how the user wants to hear that t's session is stuck: the
+// session's own way, else its project's, else the setting.
+func (m *Model) tellsWith(t *protocol.TabInfo) string {
+	if t.WhenStuck != "" {
+		return t.WhenStuck
+	}
+	return m.projectTells(t.ProjectID)
+}
+
+// projectTells is tellsWith for project's sessions with none of their own.
+func (m *Model) projectTells(project string) string {
+	if p, ok := m.settingsOf(project); ok {
+		if own, set := (settings.Project{Values: p.Settings}).OwnText(whenStuck); set {
+			return own
+		}
+	}
+	return m.set.WhenStuck
+}
 
 // shownCard is the card to draw and how many others wait behind it: the one the
 // user stepped to, else the one the key goes to, else the oldest. It's nil with
@@ -269,7 +287,7 @@ type cardOverlay struct{}
 func (cardOverlay) Name() string { return "card" }
 
 // Rect is the window's top left, or its bottom left while the line being typed
-// on, or a box with a list to read, is under that. It's empty where there's room
+// on, or a box to read, is under that. It's empty where there's room
 // for neither.
 func (cardOverlay) Rect(m *Model, window, term Rect) Rect {
 	t, others := m.shownCard()
@@ -285,6 +303,8 @@ func (cardOverlay) Rect(m *Model, window, term Rect) Rect {
 	case paletteFloat:
 		box = FloatMedium(term) // all of it, as it grows while it opens
 	case *looseFloat:
+		box = m.slotRect(f)
+	case *decidesFloat: // which the user opened to read, over a card that will wait
 		box = m.slotRect(f)
 	}
 	clear := func(r Rect) bool {

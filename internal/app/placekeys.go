@@ -229,6 +229,8 @@ func (m *Model) placeEnter() tea.Cmd {
 		m.settingsEditFile()
 	case r.key == projectKey:
 		m.placeGroup(groupProject)
+	case r.key == decidesRowKey:
+		return m.openProjectDecides(r.project)
 	case r.key == olderKey:
 		p.older = true
 		m.placeTook()

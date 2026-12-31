@@ -82,7 +82,7 @@ func (c *client) callAsking(m protocol.Message) {
 		if err := c.srv.notItsTab(m, c.conn); err != nil {
 			return nil, err
 		}
-		m.PID = peerPID(c.conn)
+		m.PID = callerPID(c.conn)
 		return c.srv.callOrAsk(m, func(q questionArgs) (string, error) {
 			raw, err := json.Marshal(q)
 			if err != nil {

@@ -142,16 +142,21 @@ type Model struct {
 	plugins protocol.PluginsInfo
 	// projectSettings is every project's own settings, as the server last sent them.
 	projectSettings []protocol.ProjectSettings
-	inks            projectInks // their colours as drawn
-	pluginKeys      []keys.PluginKey
-	nav             *keys.Nav
-	theme           theme.Theme
-	look            look
-	files           files             // settings.json and the themes, in memory
-	filesTaken      bool              // the settings are what files has, not only what the window started with
-	setOnDisk       settings.Settings // as they are without a change not in the file yet
-	worker          fileWorker
-	home            string
+	// decides is how much sessions decide, nil while the Decisions plugin hasn't said.
+	decides *protocol.Decides
+	// boxed is the stuck sessions whose box the user has gone from to the session,
+	// by tab, with what each was stuck on: they've a card from then on.
+	boxed      map[string]string
+	inks       projectInks // their colours as drawn
+	pluginKeys []keys.PluginKey
+	nav        *keys.Nav
+	theme      theme.Theme
+	look       look
+	files      files             // settings.json and the themes, in memory
+	filesTaken bool              // the settings are what files has, not only what the window started with
+	setOnDisk  settings.Settings // as they are without a change not in the file yet
+	worker     fileWorker
+	home       string
 
 	w, h int
 	// allTabs is every project's tabs, in tree order (floats and panels left
@@ -506,6 +511,8 @@ type confirmation struct {
 	whole             bool              // v has
 	opened            time.Time         // when a command's opened, whatever has been typed at it since
 	asked             string            // the question a command waits on (see ask.go), "" for the window's own
+	stuck             string            // the Stuck.ID the box is about (stuckbox.go), "" for any other question
+	stuckTab          string            // the tab that is
 	shown             time.Time         // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
@@ -610,8 +617,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
-		m.behind = false // a terminal may not say the window is back
-		m.noJump()       // before it is handled, which may ask again
+		m.back()   // a terminal may not say the window is
+		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && isEnter(k.Code, k.Mod) {
@@ -677,6 +684,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
+	m.syncStuckBox()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -763,7 +771,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.FocusMsg:
-		m.behind = false
+		m.back()
 	case tea.BlurMsg:
 		m.behind = true
 		m.hover.on = false

@@ -115,7 +115,7 @@ func (s *Server) registerFindCalls() {
 		}
 		return out, nil
 	}
-	s.calls["session-open"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["session-open"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			Session string `json:"session"`
 		}
@@ -130,7 +130,7 @@ func (s *Server) registerFindCalls() {
 		if err := s.mayOpenAgain(from, r); err != nil {
 			return nil, err
 		}
-		got, err := s.tabs.ReopenConversation(a.Session, s.lookTab(caller))
+		got, err := s.tabs.reopenConversation(a.Session, s.lookTab(caller), whereItWas, s.agentTab(from, pid))
 		if err != nil {
 			return nil, err
 		}

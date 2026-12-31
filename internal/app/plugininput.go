@@ -68,7 +68,8 @@ func (m *Model) syncPluginInput() {
 	}
 	m.plugInput = m.plugInputs[i]
 	m.plugInputs = slices.Delete(m.plugInputs, i, i+1)
-	m.openedItself(`"`+m.plugInput.title+`"`, m.enterAsks() || m.plugInput.plugin != "" && m.plugInput.plugin == m.keysOf())
+	by := m.asking()
+	m.openedItself(`"`+m.plugInput.title+`"`, by.enter || by.plugin != "" && by.plugin == m.plugInput.plugin)
 	m.mode, m.popupShown = modePluginInput, false
 }
 

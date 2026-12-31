@@ -95,15 +95,16 @@ func argvHides(argv []string) error {
 
 // typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
-	_, err := s.sendFor(caller, id, text, enter)
+	_, err := s.sendFor(caller, s.whoseDoing(caller, 0), id, text, enter)
 	return err
 }
 
 // sendFor types text into tab id for the session in tab caller, then Enter
 // with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
 // input goroutine, after every key typed there before it. noEnter is why
-// Enter was asked for and left out, nil when it wasn't (see enterHeld).
-func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err error) {
+// Enter was asked for and left out, nil when it wasn't (see enterHeld). by is whose
+// doing it is, as whoseDoing has it.
+func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err error) {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 	if err := sentHides(s.tabs.Get(id), text); err != nil {
 		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
 	}
-	return s.queueText(id, text, enter, func(tab *Tab) error {
+	return s.queueText(id, by, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
 			return err
 		}
@@ -138,8 +139,9 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 // queueText has text typed into tab id, then Enter with enter, after every key
 // typed there before it. may is asked then, on the tab's input goroutine, and
 // an error from it is why nothing is typed. typed, when not nil, runs once it
-// has been. What it returns waits for that, and says how it went.
-func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, typed func()) (wait func() (noEnter, err error)) {
+// has been. What it returns waits for that, and says how it went. by is whose doing
+// it is, as for sendFor: "" for the user's.
+func (s *Server) queueText(id, by, text string, enter bool, may func(*Tab) error, typed func()) (wait func() (noEnter, err error)) {
 	var settled atomic.Bool // typed, refused or given up on
 	type answer struct{ noEnter, err error }
 	done := make(chan answer, 1)
@@ -156,6 +158,9 @@ func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, ty
 		if err := may(tab); err != nil {
 			done <- answer{err: err}
 			return
+		}
+		if enter || runsALine(text) {
+			s.tabs.sentBy(id, by)
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {
@@ -182,6 +187,12 @@ func (s *Server) queueText(id, text string, enter bool, may func(*Tab) error, ty
 			return a.noEnter, a.err
 		}
 	}
+}
+
+// runsALine is whether text can have a shell run what's on its line by itself:
+// enter does, and so can any other control key but tab.
+func runsALine(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\t' && unicode.IsControl(r) })
 }
 
 // typingHeld is why nothing may be typed into tab now, nil when it may. A

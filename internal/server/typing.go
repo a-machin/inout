@@ -145,7 +145,7 @@ func (s *Server) typeAsked(c *client, pop *popup) {
 		why := s.whyAsleep(id)
 		wait = func() (error, error) { return nil, why }
 	} else {
-		wait = s.queueText(id, t.text, t.enter, func(tab *Tab) error {
+		wait = s.queueText(id, "", t.text, t.enter, func(tab *Tab) error {
 			why := typingRisk(tab, t.text, t.enter)
 			if why == nil {
 				why = untypable(tab, t.text)

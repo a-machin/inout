@@ -151,3 +151,29 @@ func TestZshKeepsItsOwnSetup(t *testing.T) {
 		t.Errorf("starts are marked with nothing to mark the ends:\n%s", out)
 	}
 }
+
+// The shell says that it marks its commands before there's one, and only if it
+// does.
+func TestZshSaysThatItMarks(t *testing.T) {
+	for rc, want := range map[string]int{"": 1, "precmd_functions=()\n": 0} {
+		_, out := zshRuns(t, nil, rc, "true", "true")
+		said, first := 0, -1
+		for i, part := range strings.Split(out, "\x1b]")[1:] {
+			mark, _, _ := strings.Cut(part, "\x07")
+			if Marks([]byte(mark)) {
+				said++
+			} else if _, ok := Parse([]byte(mark)); ok && first < 0 {
+				first = i
+				if said != want {
+					t.Errorf("with %q it hadn't said so by its first command", rc)
+				}
+			}
+		}
+		if said != want {
+			t.Errorf("with %q it said so %d times, want %d", rc, said, want)
+		}
+	}
+	if _, ok := Parse([]byte("133;D;;inout=marks")); ok {
+		t.Error("it's taken for a command")
+	}
+}

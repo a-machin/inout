@@ -1,8 +1,10 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -312,5 +314,118 @@ func TestReloadAPluginsTab(t *testing.T) {
 	h.press("y")
 	if m := h.srv.last(t, protocol.TypeReload); m.Tab != "d" {
 		t.Errorf("it reloads %q, want d", m.Tab)
+	}
+}
+
+// pluginTabWindow is a window with the global or project float open on the
+// decisions plugin's tab d, and what the plugin and another can open from there.
+func pluginTabWindow(t *testing.T, scope string) *harness {
+	t.Helper()
+	h := waitWindow(t)
+	info, tab := panelsInfo(), decisionsTab()
+	tab.Spaces[0].ID, tab.Spaces[0].Scope = "decisions.tab", scope
+	tab.Commands[0].ID, tab.Commands[0].Space = "decisions.tab", "decisions.tab"
+	info.Spaces[slices.IndexFunc(info.Spaces, func(sp protocol.PluginSpace) bool { return sp.ID == "decisions.overlay" })].Plugin = "decisions"
+	info.Spaces = append(info.Spaces, tab.Spaces...)
+	info.Commands = append(info.Commands, tab.Commands...)
+	info.Panels = append(info.Panels, protocol.PluginPanel{ID: "pane", Title: "Pane", Plugin: "decisions"})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	project := ""
+	if scope == "project" {
+		project = "pa"
+	}
+	bring(h, overlayOf("ov", "a1"), tallyPanelTab, pluginTabOf("d", "decisions/decisions.tab", project))
+	h.m.runPlugin("decisions.tab")
+	if f := h.m.openScope(); f == nil || f.Tab() != "d" {
+		t.Fatalf("the %s float isn't on the plugin's tab: %+v", scope, f)
+	}
+	h.srv.take()
+	return h
+}
+
+// A key in a plugin's tab of a float asks for what the plugin opens, so it
+// doesn't wait for A to stop typing, and has the next key.
+func TestAPluginsTabOpensItsOwnAtOnce(t *testing.T) {
+	for _, scope := range []string{"global", "project"} {
+		for name, c := range map[string]struct {
+			open       protocol.Message
+			float, tab string
+		}{
+			"panel": {protocol.Message{Type: protocol.TypePanel, Name: "pane", Open: true, Focus: true, Tab: "dp"}, "space:decisions/pane", "dp"},
+			"space": {pluginOpens["space"].open, pluginOpens["space"].float, "ov"},
+			// What a program in the tab asks for with space-open.
+			"space-open": {protocol.Message{Type: protocol.TypeOpenSpace, Tab: "d", Space: "decisions.overlay"}, pluginOpens["space"].float, ""},
+		} {
+			h := pluginTabWindow(t, scope)
+			h.clock()
+			typeText(h, "p")
+			h.srv.take()
+			h.server(c.open)
+			wantFloat(t, h, "after p in the "+scope+" float, "+name, c.float)
+			if c.tab == "" {
+				continue // the server has yet to start it, and says which tab it is
+			}
+			typeText(h, "j")
+			if to := typedFor(h.srv.take()); len(to) != 1 || to[c.tab] != "j" || h.m.notice != "" {
+				t.Errorf("%s, %s: j went to %v, and it says %q: want it in what opened", scope, name, to, h.m.notice)
+			}
+		}
+	}
+}
+
+// Another plugin's still waits there, and so does the plugin's own once the
+// float is on another of its tabs.
+func TestOnlyAPluginsOwnTabAsks(t *testing.T) {
+	for _, scope := range []string{"global", "project"} {
+		h := pluginTabWindow(t, scope)
+		step := h.clock()
+		typeText(h, "p")
+		up := h.m.OpenFloatNow().Name()
+		h.server(pluginOpens["panel"].open)
+		wantFloat(t, h, "another plugin's, "+scope, up)
+		step(typingFor)
+		h.update(typingOverMsg{})
+		wantFloat(t, h, "another plugin's once A has stopped, "+scope, pluginOpens["panel"].float)
+	}
+	h := pluginTabWindow(t, "global")
+	h.clock()
+	h.m.runPlugin("decisions.tab")
+	floatsTypedIn["the harness"].open(h)
+	up := h.m.OpenFloatNow().Name()
+	typeText(h, "p")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "pane", Open: true, Focus: true, Tab: "dp"})
+	wantFloat(t, h, "typing to the harness", up)
+}
+
+// What the plugin opens long after A's last key in its tab wasn't asked for by
+// that key: a key just as it opens isn't meant for it.
+func TestAPluginsTabDidntAskLongAfter(t *testing.T) {
+	for _, scope := range []string{"global", "project"} {
+		for name, come := range map[string]protocol.Message{
+			"input": {Type: protocol.TypeInput, ID: "i1", Title: "Name", Plugin: "decisions"},
+			"panel": {Type: protocol.TypePanel, Name: "pane", Open: true, Focus: true, Tab: "dp"},
+		} {
+			h := pluginTabWindow(t, scope)
+			step := h.clock()
+			typeText(h, "an")
+			if name == "input" { // it waits, over a tab of a float
+				come.Tab = h.m.focused
+				h.server(come)
+				step(typingFor)
+				h.update(typingOverMsg{})
+			} else {
+				step(typingFor)
+				h.server(come)
+			}
+			if up := h.m.mode == modePluginInput || h.m.OpenFloatNow().Name() == "space:decisions/pane"; !up {
+				t.Fatalf("%s, %s: it isn't up", scope, name)
+			}
+			h.srv.take()
+			step(50 * time.Millisecond)
+			typeText(h, "s")
+			if to := typedFor(h.srv.take()); len(to) != 0 || h.m.mode == modePluginInput && h.m.plugInput.input.Value() != "" {
+				t.Errorf("%s, %s: it took the key: %v", scope, name, to)
+			}
+		}
 	}
 }

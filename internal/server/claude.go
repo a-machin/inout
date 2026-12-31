@@ -255,7 +255,20 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			en.promptedAt = now
 			e.Own = en.ownLocked(e.Prompt)
 		}
+		typed, before := en.tab.Record.Kind != "claude", en.tab.Record.Ended
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		if r := &en.tab.Record; typed && r.Kind == "claude" {
+			r.Ended = nil
+			switch {
+			case before != nil && before.PID == pid: // it never ended, so nobody has started one
+				r.Sent, r.SentBy = before.Sent, before.SentBy
+			case r.Sent && r.SentBy == r.ID: // started by what the last one left, so placed as that was
+			case r.Sent && r.SentBy != "":
+				r.Placed = placedBy(r.SentBy) // an agent that types claude in a shell has started that session
+			case r.OpenedFor == "" && r.Placed != nil && r.Placed.How == store.PlacedStarted:
+				r.Placed = nil // the user typed this one
+			}
+		}
 		if e.Name == "SessionStart" && e.Source == "resume" && en.tab.Record.StartNote != "" {
 			en.tab.Record.StartNote, changed = "", true // the hook gives it (see launchOnce)
 		}
@@ -423,12 +436,22 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 // endClaude makes r a shell tab again after its Claude (session id) ended:
 // one A didn't end is resumed by the next restore.
 func endClaude(r *store.TabRecord, id string, byUser bool) {
+	sentBy := r.SentBy
+	if r.Claude != nil && r.Claude.PID > 0 {
+		r.Ended = &store.EndedClaude{PID: r.Claude.PID, Sent: r.Sent, SentBy: r.SentBy}
+	}
 	r.Kind = "shell"
 	r.Claude = nil
 	r.ClaudeSession = ""
 	r.Resume = ""
 	if !byUser {
 		r.Resume = id
+	}
+	// What it left running is its own, until the user types a line. No plugin knows
+	// a float's own shell, so there it stays whoever's that is.
+	r.Sent, r.SentBy = true, r.ID
+	if r.FloatShell {
+		r.SentBy = cmp.Or(sentBy, r.OpenedFor, r.ID)
 	}
 }
 
@@ -540,29 +563,34 @@ func (ts *Tabs) checkClaudesOnce() bool {
 	}
 	ts.mu.Unlock()
 	for _, c := range checks {
-		if c.o.startedIn(c.pid) {
-			continue
-		}
-		var after store.TabRecord
-		ended := false
-		ts.update(c.id, func(r *store.TabRecord) bool {
-			if r.Claude == nil || r.Claude.PID != c.pid {
-				return false // a hook moved it on meanwhile
-			}
-			endClaude(r, r.Claude.ID, false)
-			ts.tabs[c.id].claudeEnd = &claudeEnd{how: claudeGone, program: c.pid == c.o.program}
-			after, ended = cloneRecord(*r), true
-			return true
-		})
-		if ended {
-			ts.claudeWent(c.id)
-			ts.tell(c.id, newsStopped, after)
+		if !c.o.startedIn(c.pid) {
+			ts.endGone(c.id, c.pid, c.pid == c.o.program)
 		}
 	}
 	ts.checkTurns()
 	ts.findStartAsks()
 	ts.findClaudes()
 	return true
+}
+
+// endGone ends tab id's Claude, whose process pid has gone without a SessionEnd.
+// program is whether that was the tab's own.
+func (ts *Tabs) endGone(id string, pid int, program bool) {
+	var after store.TabRecord
+	ended := false
+	ts.update(id, func(r *store.TabRecord) bool {
+		if r.Claude == nil || r.Claude.PID != pid {
+			return false // a hook moved it on meanwhile
+		}
+		endClaude(r, r.Claude.ID, false)
+		ts.tabs[id].claudeEnd = &claudeEnd{how: claudeGone, program: program}
+		after, ended = cloneRecord(*r), true
+		return true
+	})
+	if ended {
+		ts.claudeWent(id)
+		ts.tell(id, newsStopped, after)
+	}
 }
 
 // restAfter is how long a transcript has to have been left alone before what
@@ -935,30 +963,29 @@ func (ts *Tabs) flagLook(id, line string, told bool) {
 		}
 		was := next.Look
 		next.SetFlags(own, other)
-		if next.LookFlagged && next.Look == was {
+		if next.LookFlagged && next.Look == was && (line == "" || !next.LookSeen) {
 			return false
 		}
 		next.LookFlagged = true
 		if line != "" {
-			next.LookAt = time.Now()
+			next.LookAt, next.LookSeen = time.Now(), false
 		}
 		r.Claude = &next
 		return true
 	})
 }
 
-// takeLook puts tab id out, returning the line it was lit up with ("" when
-// it wasn't).
+// takeLook is the user seeing tab id's flag, returning its line ("" when there
+// is none, or they've seen it). It goes out, unless the session is stuck on it.
 func (ts *Tabs) takeLook(id string) string {
 	var line string
 	ts.update(id, func(r *store.TabRecord) bool {
-		if r.Claude == nil || r.Claude.Look == "" {
+		if r.Claude == nil || !r.Claude.LookUnseen() {
 			return false
 		}
-		line = r.Claude.Look
 		next := *r.Claude
 		next.Prompts = slices.Clone(next.Prompts)
-		next.SetFlags("", "")
+		line = next.SeeLook()
 		r.Claude = &next
 		return true
 	})

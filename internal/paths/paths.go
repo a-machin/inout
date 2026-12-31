@@ -100,6 +100,10 @@ func Tabs() string { return filepath.Join(StateDir(), "tabs.json") }
 // Notifications is the history of toasts and notes from every tab.
 func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }
 
+// StepsSaid is how much each project and session decided when the Decisions plugin
+// last said, so a step that has gone up since is noticed after a restart too.
+func StepsSaid() string { return filepath.Join(StateDir(), "steps-said.json") }
+
 // Telling is there while the notification that something (kind) has stopped
 // every session is on its way.
 func Telling(kind string) string { return filepath.Join(StateDir(), "telling-"+kind) }

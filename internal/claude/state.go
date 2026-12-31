@@ -76,6 +76,7 @@ type Session struct {
 	LookTold    string    `json:"lookTold,omitempty"`
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
+	LookSeen    bool      `json:"lookSeen,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
 	// StuckOwn and StuckTold are the flags it can't go on past, its own and a
 	// main agent's, until the user answers or they're cleared. Unlike Look they
@@ -194,6 +195,39 @@ func (s *Session) SetFlags(own, told string) {
 		s.Look += " · "
 	}
 	s.Look += own
+	s.LookSeen = s.LookSeen && s.Look != ""
+}
+
+// LookUnseen reports whether the tab is flagged and the user hasn't been there
+// since.
+func (s Session) LookUnseen() bool { return s.Look != "" && !s.LookSeen }
+
+// SeeLook is the user going to the tab: the line it was flagged with, "" when
+// they've seen it. The tab stays flagged with what it can't go on past.
+func (s *Session) SeeLook() string {
+	if !s.LookUnseen() {
+		return ""
+	}
+	line := s.Look
+	s.LookSeen = true
+	s.keepStuck()
+	return line
+}
+
+// keepStuck has a flag the user has seen say what s is still stuck on, and
+// nothing else: a visit answers nothing. One they haven't seen stays as it is.
+func (s *Session) keepStuck() {
+	if s.LookUnseen() {
+		return
+	}
+	left := func(f StuckOn) string {
+		if slices.Contains(s.StuckDone, f.Line) {
+			return ""
+		}
+		return f.Line
+	}
+	s.SetFlags(left(s.StuckOwn), left(s.StuckTold))
+	s.LookSeen = s.Look != ""
 }
 
 // StuckOn is a flag a session can't go on past, and when it was raised.
@@ -214,6 +248,7 @@ func (s *Session) FlagStuck(own, told string, now time.Time) {
 	if told != "" && told != s.StuckTold.Line {
 		s.StuckTold = StuckOn{told, now}
 	}
+	s.keepStuck()
 }
 
 // StuckFlags is the flags s is stuck on that the user hasn't dismissed, a main
@@ -231,10 +266,14 @@ func (s *Session) DismissStuck() {
 		done = append(done, f.Line)
 	}
 	s.StuckDone = done[max(len(done)-stuckDoneKept, 0):]
+	s.keepStuck()
 }
 
 // Unstick has s stuck on nothing, with nothing dismissed.
-func (s *Session) Unstick() { s.StuckOwn, s.StuckTold, s.StuckDone = StuckOn{}, StuckOn{}, nil }
+func (s *Session) Unstick() {
+	s.StuckOwn, s.StuckTold, s.StuckDone = StuckOn{}, StuckOn{}, nil
+	s.keepStuck()
+}
 
 // TurnOver reports whether s has finished its turn: it is done, or only
 // what it left in the background is still going, or it was started again and
