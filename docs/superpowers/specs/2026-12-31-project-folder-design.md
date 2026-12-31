@@ -10,7 +10,7 @@ The pages (`brief.md`, `forum.md`, `board.md`, `decisions.md`, `sessions/`) are 
 
 ## Passwords
 
-Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then every string in the whole project does once more, whatever field it's in, so a new field can't be missed. It's `record.Redact`, what `inout config save` looks for in options and variables, and each list or object given to a name that saving a setup would refuse. A test compares the two over many names and shapes. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
+Every text goes through `setupfile.WithoutSecrets` as it's gathered, and then every string in the whole project does once more, whatever field it's in, so a new field can't be missed. It's `record.Redact`, what `inout config save` looks for in options and variables, and each list or object given to a name that saving a setup would refuse. `Redact` is for reading what sessions said, so it leaves `credentials: swordfish`: nothing there but the name says it's a password. Here what's given to credentials, a passphrase or a private key goes whatever it is, to the end of its line. A test compares the two over many names and shapes. The output says where each was, never what it was, as an agent may be reading. It can miss one, and it says so.
 
 A post that corrects another can quote only the password, without the words that gave it away. So the quote is kept only when it's in the other post as that's written out.
 

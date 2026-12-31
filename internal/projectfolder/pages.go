@@ -380,6 +380,7 @@ func (g Gathered) missing() []string {
 	if len(g.Files) > 0 {
 		out = append(out, "A file that's a link to somewhere else. A hard link looks like any other file, so what's in one is in files/.")
 	}
+	out = append(out, "The tour a finished session can give of its change, as it's of files on this computer.")
 	out = append(out, "What InOut keeps for itself about the project: the servers its sessions started, and who has been told of which post.")
 	out = append(out, "Sessions InOut has forgotten. It keeps the record of a closed one for at least 90 days.")
 	if g.NoMine {

@@ -404,7 +404,11 @@ func (s Source) posts(c *checker, dir string) ([]work.Post, error) {
 			// It quotes the post it corrects, maybe a password without the words
 			// before it that gave it away there. So it's kept only when it's in
 			// that post as it's written out, not when that was left out either.
-			if _, err := p.Correcting(safe[p.Corrects], p.Wrong); err != nil {
+			// What was compared is what's kept: without what doesn't show, which could
+			// have been anything.
+			if fixed, err := p.Correcting(safe[p.Corrects], p.Wrong); err == nil && fixed.Wrong != "" {
+				p.Wrong = fixed.Wrong
+			} else {
 				p.Wrong = "[redacted]"
 				c.add(Left{Where: where + ", the words it corrects", Why: "it could be a password, as they aren't in the post it corrects", Secret: true})
 			}

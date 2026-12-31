@@ -357,7 +357,8 @@ func TestACorrectionsQuoteKeepsNoPassword(t *testing.T) {
 	secret := "DB_PASSWORD=" + "hunter2222"
 	var text strings.Builder
 	for _, p := range []work.Post{{ID: "p1", Text: "It's quick. " + secret}, {ID: "p2", Text: "It's slow.", Corrects: "p1", Wrong: secret}, {ID: "p3", Text: "Rotated.", Corrects: "p1", Wrong: "hunter2222"},
-		{ID: "p4", Text: "It's fast.", Corrects: "p1", Wrong: "It's quick."}, {ID: "p5", Text: "It's neither.", Corrects: "p1"}, {ID: "p6", Text: "Rotated.", Corrects: "p99", Wrong: "hunter2222"}} {
+		{ID: "p4", Text: "It's fast.", Corrects: "p1", Wrong: "It's quick."}, {ID: "p5", Text: "It's neither.", Corrects: "p1"}, {ID: "p6", Text: "Rotated.", Corrects: "p99", Wrong: "hunter2222"},
+		{ID: "p7", Text: "Hidden in a code.", Corrects: "p1", Wrong: "\x1b]0;hunter2222\x07It's quick."}, {ID: "p8", Text: "Only what doesn't show.", Corrects: "p1", Wrong: "\u200b\u200b"}} {
 		p.Kind, p.From, p.ReplyTo = "status", work.From{Key: "1A1"}, p.Corrects
 		line, err := json.Marshal(p)
 		if err != nil {
