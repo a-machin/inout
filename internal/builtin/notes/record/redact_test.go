@@ -318,6 +318,30 @@ func TestRedactSeesPastWhatIsHidden(t *testing.T) {
 	if strings.Contains(line, "correct") || strings.Contains(line, "horse") {
 		t.Errorf("one whose words are further on left %+q", line)
 	}
+	// Only its own line changes, though its words are common ones.
+	if got, want := Redact("\u200bnotes\npassword: the red kettle\nthe tests pass\nthe build is done\n"), "\nthe tests pass\nthe build is done\n"; !strings.HasSuffix(got, want) || strings.Contains(got, "kettle") {
+		t.Errorf("a password of common words left %+q", got)
+	}
+	// Each way of looking hides another copy of one.
+	if got := Redact("x\u200bghp_abc1\npass\u200bword: xghp_abc1\n"); strings.Contains(unseen.Out(got), "ghp_abc1") {
+		t.Errorf("a key that's there twice left %+q", got)
+	}
+	// A code that lost its start with a password shows words that weren't seen, and what
+	// was put in place of one key makes a word that's further on too.
+	for text, gone := range map[string]string{
+		"x\u200bpwd: horse\ntoken=zebra7\x1b]0;z horse\n":                        "horse",
+		"ghp_zebra1-x\u200bghp_maple2\npa\u200bssword: ghp_zebra1-xghp_maple2\n": "maple2",
+		"ghp_zebra1-x\u200bghp_maple2 pa\u200bssword: ghp_zebra1-xghp_maple2\n":  "maple2",
+	} {
+		if got := Redact(text); strings.Contains(unseen.Out(got), gone) {
+			t.Errorf("%+q left %+q", text, got)
+		}
+	}
+	// A private key becomes one line, and what's round it stays where both ways agree.
+	pem := "-----BEGIN PRIVATE KEY-----\nzebra\nmaple\n-----END PRIVATE KEY-----"
+	if got := Redact("\u200bnotes\n" + pem + "\nthe end\n"); strings.Contains(got, "zebra") || !strings.HasSuffix(got, "\nthe end\n") {
+		t.Errorf("a private key left %+q", got)
+	}
 	if s := "a\u200bb"; Redact(s) != s {
 		t.Error("a text with no secret in it changed")
 	}

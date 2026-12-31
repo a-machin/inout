@@ -72,27 +72,23 @@ func Through(s, gone string, take func(string) string) string {
 	case asIs == s:
 		return out
 	}
-	// Both found some, and not always the same. A word that s as it is has fewer of
-	// goes whole, wherever it is, as which of them was hidden there isn't known.
-	left, had, now := counted(Seen(asIs)), counted(seen), counted(out)
-	return word.ReplaceAllStringFunc(out, func(w string) string {
-		if max(had[w], now[w]) > left[w] {
-			return gone
+	// Both found some, and not always the same. take keeps the lines as they are but for
+	// what goes, so each is settled alone. With fewer lines left there's no telling which
+	// is which, and those that differ go.
+	lines, left, had := strings.Split(out, "\n"), strings.Split(Seen(asIs), "\n"), strings.Split(seen, "\n")
+	for i, l := range lines {
+		same := len(left) == len(lines) && left[i] == l
+		known := len(left) == len(lines) && len(had) == len(lines)
+		switch {
+		case same, known && left[i] == had[i]: // only what's in l went
+		case known && l == had[i]:
+			lines[i] = left[i]
+		case strings.TrimSpace(l) != "":
+			lines[i] = strings.Replace(l, strings.TrimSpace(l), gone, 1)
 		}
-		return w
-	})
-}
-
-// counted is how many there are of each word in s.
-func counted(s string) map[string]int {
-	n := map[string]int{}
-	for _, w := range word.FindAllString(s, -1) {
-		n[w]++
 	}
-	return n
+	return strings.Join(lines, "\n")
 }
-
-var word = regexp.MustCompile(`\S+`)
 
 // Seen is Out a line at a time, so a terminal code with no end takes only the rest of
 // its line with it, and a line's end stays as it's written.
