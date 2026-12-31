@@ -12,6 +12,8 @@ git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.lo
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see [Updates](#updates)). If `go` isn't found it stops before building and says how to get it (`brew install go`).
 
+The line works once. After that the folder is there, and git stops with "already exists": run `inout update` for a newer release, or `~/.local/share/inout/source/scripts/setup` to finish an install that stopped part way.
+
 ### inout setup
 
 `inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
