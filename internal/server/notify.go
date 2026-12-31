@@ -201,9 +201,10 @@ func (s *Server) mayTell(project string, set settings.Settings) bool {
 	return s.notifies(project, set) && !set.Notifications.QuietAt(s.clock())
 }
 
-// tellDesktop shows text as a notification about project, "" for none, with
-// the sound A chose, if notifications are on and it isn't quiet time.
-func (s *Server) tellDesktop(project, text string) {
+// tellDesktop shows text as a notification about tab id in project, each "" for
+// none, with the sound A chose, if notifications are on and it isn't quiet
+// time. Clicking it goes to the tab, if A turned that on and this computer can.
+func (s *Server) tellDesktop(id, project, text string) {
 	set := s.tabs.cfg()
 	if !s.mayTell(project, set) {
 		return
@@ -212,7 +213,14 @@ func (s *Server) tellDesktop(project, text string) {
 	if sound == "off" {
 		sound = ""
 	}
-	s.notify(notifyTitle, text, sound)
+	title := notifyTitle
+	if name := claude.OneLine(s.projectName(project)); name != "" {
+		title += " · " + name
+	}
+	if id != "" && set.Notifications.Click && s.clickable(note{title, text, sound, id}) {
+		return
+	}
+	s.notify(title, text, sound)
 }
 
 // tellOf is tellDesktop for news of tab id in project, if A wants that kind
@@ -230,7 +238,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 		s.told.goesOn(id)
 	}
 	if wanted && !s.outOfFocus(project) {
-		s.tellDesktop(project, text)
+		s.tellDesktop(id, project, text)
 	}
 }
 
@@ -252,7 +260,7 @@ func (s *Server) waitsNews(id, by, why string) {
 	if !set.Notifications.NeedsYou || s.outOfFocus(r.ProjectID) || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
 		return
 	}
-	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
+	s.tellDesktop(id, r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
 }
 
 // waitOver is by's call on tab id having ended: a plugin cleared its own, the

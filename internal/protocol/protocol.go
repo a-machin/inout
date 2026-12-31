@@ -177,6 +177,11 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeToCopy asks for what the copy menu can't see of tab Tab:
+	// Message{ID, Tab}. The server answers the window that asked with the same ID
+	// and Tab, the agent's last answer as Text and the last web link in the tab as
+	// Link, each "" when there's none it can read.
+	TypeToCopy = "to-copy"
 	// TypePoints asks for tab Tab's Points in full: Message{ID, Tab}. The
 	// server answers the window that asked with the same ID and Tab, and the
 	// Points. TypePointsDismiss takes point Index (from 1) of the list called
@@ -618,6 +623,8 @@ type Message struct {
 	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
+	// Front, in hello, is how to bring the window's terminal to the front.
+	Front *Front `json:"front,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -682,6 +689,8 @@ type Message struct {
 
 	// paste text, error text, a command's selection.
 	Text string `json:"text,omitempty"`
+	// Link, in to-copy, is the last link in the tab.
+	Link string `json:"link,omitempty"`
 	// Source, in command, is where a selection came from.
 	Source string `json:"source,omitempty"`
 
@@ -991,6 +1000,14 @@ type ClosingCost struct {
 	At     int64 `json:"at,omitempty"`
 }
 
+// Front is how the terminal a window is in is brought to the front, each "" when
+// it doesn't say: URL is the address of the pane the window is in, which Warp
+// gives, and App the terminal's bundle id, on a Mac.
+type Front struct {
+	URL string `json:"url,omitempty"`
+	App string `json:"app,omitempty"`
+}
+
 // TabInfo is one tab record in a tabs message.
 type TabInfo struct {
 	ID      string `json:"id"`
@@ -1103,10 +1120,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the command line of what has the tab's terminal, its
-	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program. A long one is cut, as every list has it for every
-	// tab and a Claude's can hold its role's whole instructions.
+	// Command is what has the tab's terminal: the command a shell is running,
+	// or the tab's own program. Only its name and a plain word or two are
+	// kept ("npm run dev", or "mysql …"), as the rest can hold a password.
+	// It's empty for a shell at its prompt.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left

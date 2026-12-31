@@ -17,6 +17,7 @@ import (
 func init() {
 	// No test ever shows a real notification.
 	macNotify = func(title, text, sound string) {}
+	macClickable = func(note) bool { return false }
 }
 
 // notified is a fake notify that keeps what it was asked to show.

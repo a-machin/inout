@@ -1,0 +1,30 @@
+╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
+│⏺ The oven is hot.                                                                                                    │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                         ╭ Copy ────────────────────────────────────────────────────────────╮                         │
+│                         │ a  Last answer  The oven is hot. Put the loaf in.                │                         │
+│                         │ b  Branch       oven-timer                                       │                         │
+│                         │ f  Folder       /tmp/bakery/oven                                 │                         │
+│                         │ l  Last link    https://example.com/recipes/a-long-one/with/a/l… │                         │
+│                         ╰──────────────────────────────────────────────────────────────────╯                         │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Copy  ⏎ copy · ↑/↓ move · esc close                                                                           InOut Term

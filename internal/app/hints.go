@@ -235,6 +235,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.arrangeHints(), true
 	case modeGrab:
 		return m.grabHints(), true
+	case modeCopyMenu:
+		return copyMenuHints(), true
 	case modeAgentPicker:
 		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:

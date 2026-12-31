@@ -40,7 +40,7 @@ func main() {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "hook", "usage", "plugin-hook", "deliveries": // what Claude's hooks and InOut's mod in it run
+	case "hook", "usage", "plugin-hook", "deliveries", "notification-clicked": // what Claude's hooks and InOut's mod in it run
 		client.GoByTab()
 	}
 	var err error
@@ -111,6 +111,8 @@ func main() {
 		os.Exit(cli.Settings(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "goto":
 		os.Exit(cli.Goto(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "notification-clicked":
+		os.Exit(cli.NotificationClicked(os.Args[2:], os.Stderr))
 	case "notes-path":
 		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "deliveries":

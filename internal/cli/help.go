@@ -169,6 +169,7 @@ var internalCommands = []command{
 	{"forum", "A project's forum, where you read and post (the server starts it in the forum tab)"},
 	{"board", "A project's board of cards (the server starts it in the board tab)"},
 	{"builtin", "Runs a plugin built into InOut"},
+	{"notification-clicked", "Goes to the session a desktop notification was about"},
 	{"deliveries", "Hands deliveries to the Claude session in a tab (run by the mod in each tab)"},
 }
 

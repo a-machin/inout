@@ -93,6 +93,7 @@ type client struct {
 	takesActs    bool      // and that it does what an agent asks of it (act.go)
 	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
+	front        protocol.Front   // how a click on a notification brings it up (clicked.go)
 	views        map[string]*view // the tabs it shows
 	focused      string
 	// searchFrom is the tab A goes back to on leaving search, while it
@@ -388,6 +389,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
+		c.front = frontOf(m.Front)
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
@@ -616,6 +618,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.improve(m)
 	case protocol.TypeRecord:
 		c.record(m)
+	case protocol.TypeToCopy:
+		go c.toCopy(m) // it reads a file
 	case protocol.TypeFind:
 		c.find(m)
 	case protocol.TypeClose:

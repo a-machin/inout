@@ -172,7 +172,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 // too when that's on and it isn't quiet time.
 func (s *Server) tellImprove(text string) {
 	s.toast(text)
-	s.tellDesktop("", text)
+	s.tellDesktop("", "", text)
 }
 
 // untilClosed is a context that ends when the server stops.

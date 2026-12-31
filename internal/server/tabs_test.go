@@ -1217,6 +1217,8 @@ func TestEmojiPicksAreSeededInTests(t *testing.T) {
 	}
 }
 
+// A window is told what a busy shell runs, cut down as what last ran is, and
+// nothing for a shell at its prompt.
 func TestCommandOfBusyShell(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
@@ -1225,38 +1227,17 @@ func TestCommandOfBusyShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	// An idle shell's command is the shell itself.
-	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
-		return ts.Get(id).Command == "/bin/sh -l"
-	})
-	// The comment is the shell's, so sleep's own command line has none.
+	if got := ts.Get(id).Command; got != "" {
+		t.Fatalf("an idle shell's command is %q", got)
+	}
 	tab.Term.Paste("sleep 30 # marker\n")
 	eventually(t, 5*time.Second, "the running command", func() bool {
-		return ts.Get(id).Command == "sleep 30"
+		return ts.Get(id).Command == "sleep …"
 	})
 	msg := listMessage(ts.List(), "")
-	if got := msg.Tabs[0].Command; got != "sleep 30" {
-		t.Fatalf("TabInfo.Command = %q, want sleep 30", got)
+	if got := msg.Tabs[0].Command; got != "sleep …" {
+		t.Fatalf("TabInfo.Command = %q, want sleep …", got)
 	}
-}
-
-// A command line is shown quoted, so copying it runs the same thing.
-func TestCommandIsQuoted(t *testing.T) {
-	setup(t)
-	ts := newTabs(t)
-	tab, err := ts.New("shell", resolved(t), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := tab.Record.ID
-	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
-		return ts.Get(id).Command == "/bin/sh -l"
-	})
-	tab.Term.Paste("sh -c 'sleep 31; true' it\\'s\n")
-	want := `sh -c 'sleep 31; true' 'it'\''s'`
-	eventually(t, 5*time.Second, "the quoted command "+want, func() bool {
-		return ts.Get(id).Command == want
-	})
 }
 
 func TestEmojiSymbolsGivesNewTabsDistinctSlots(t *testing.T) {

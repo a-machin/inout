@@ -80,6 +80,9 @@ const (
 	CopyMode  Action = "copy-mode"
 	// Rewind steps back through what the tab's screen showed.
 	Rewind Action = "rewind"
+	// CopyMenu lists what can be copied of a session by one letter each: its last
+	// answer, branch, folder and last link.
+	CopyMenu Action = "copy-menu"
 	// Grab puts a letter on each link, file, branch, commit and command on
 	// screen, to copy it or type it in.
 	Grab    Action = "grab"
@@ -337,6 +340,7 @@ var labels = map[Action]string{
 	CompareGoes:      "Compare the ways a job was tried",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
+	CopyMenu:         "Copy the last answer, branch or folder",
 	Rewind:           "See what this tab showed earlier",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show both lists",
@@ -502,7 +506,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -620,7 +624,7 @@ var afterPrefix = map[Group][]prefixItem{
 	GroupView: {
 		on("b", "sessions list", FocusList),
 		on("left down up right", "go to an area", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[ h", "copy, by letter", CopyMode, Grab),
+		on("[ h q", "copy, link, menu", CopyMode, Grab, CopyMenu),
 		on("z", "hide the lists", Zoom),
 		on("v ]", "side view, past", SideView, Rewind),
 	},

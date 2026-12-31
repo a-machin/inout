@@ -493,8 +493,11 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	programs *programWatch // how many each tab has (runaway.go)
-	runs     tabRuns       // the terminal sessions their commands have (runs.go)
+	// clickable shows a notification that goes to its session when it's
+	// clicked, and reports false when nothing here can (see clicked.go).
+	clickable func(note) bool
+	programs  *programWatch // how many each tab has (runaway.go)
+	runs      tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -766,6 +769,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		clickable:      macClickable,
 		programs:       newProgramWatch(),
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
 		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
@@ -967,6 +971,7 @@ func (s *Server) registerTabCalls() {
 		}
 		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
+	s.calls["notification-clicked"] = s.notificationClicked
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`

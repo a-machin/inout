@@ -93,6 +93,7 @@ const (
 	modeCard                      // the card about a stuck session has the keys (stuckcard.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 	modeGrab                      // letters are on what can be copied (grab.go)
+	modeCopyMenu                  // the copy menu shows (copymenu.go)
 )
 
 type linkState int
@@ -266,6 +267,7 @@ type Model struct {
 	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
 	grab       *grabbing  // the letters on what can be copied, while they're up
+	copyMenu   *copyMenu  // the copy menu, while it's up
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
 	sentShrink int        // the columns the last show took off the tab for the gutter
@@ -630,7 +632,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.past = pastNo // what's sent from here on was held from before
 	m.prefixDone(msg)
-	m.syncGrab()       // before anything asks what has the keys
+	m.syncGrab() // before anything asks what has the keys
+	m.syncCopyMenu(msg)
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
 		if c := m.themesFollow(); c != nil {
@@ -768,7 +771,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) || m.overOverlay("card", msg.X, msg.Y) {
@@ -823,7 +826,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu:
 			m.notForBox() // a pop-up waits for a key: the paste goes nowhere
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			m.notForBox() // only an answer takes it away, and a paste isn't one

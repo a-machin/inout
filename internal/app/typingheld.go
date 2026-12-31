@@ -206,6 +206,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return // a letter for something on screen, never the program's
 		}
+		if m.mode == modeCopyMenu {
+			if k.String() == "esc" || k.String() == "q" {
+				m.closeCopyMenu()
+			}
+			return // as a letter of prefix h
+		}
 		if m.copy != nil && m.copy.past != nil {
 			switch k := k.String(); {
 			case (k == "esc" || k == "q") && m.copy.past.reading:

@@ -10,7 +10,7 @@
 │ GLOBAL                    PROJECT                SESSION                 VIEW                     │                  │
 │ space   main harness      S    project harness   n p  next, previous     b       sessions list    │                  │
 │ |       global float      e    notes             tab  back to last one   arrows  go to an area    │                  │
-│ N j     notices, card     f    forum             1-9  go to session      [ h     copy, by letter  │                  │
+│ N j     notices, card     f    forum             1-9  go to session      [ h q   copy, link, menu │                  │
 │ w       overview          B V  board, changes    t    new shell          z       hide the lists   │                  │
 │ y       catch me up       .    its settings      c    new Claude         v ]     side view, past  │                  │
 │ g G     needs you, back   \    project float     C    new, pick agent                             │                  │

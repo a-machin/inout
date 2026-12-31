@@ -82,6 +82,7 @@ func (m *Model) View() tea.View {
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
 	layers = m.grabLayers(layers)
+	layers = m.railCardLayers(layers)
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -123,6 +124,12 @@ func (m *Model) View() tea.View {
 		if box, x, y := m.pinsBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
+	}
+	if m.mode == modeCopyMenu {
+		// Over the tab and any toast.
+		box := m.copyMenuBox()
+		x, y := m.centred(box)
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 	}
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
@@ -182,6 +189,9 @@ func (m *Model) cursor() *tea.Cursor {
 			return nil // under the prefix menu
 		}
 	}
+	if _, r := m.railCardAt(); within(r, c.X, c.Y) {
+		return nil // under the rail's card
+	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {
 			return nil // under the toast or the list
@@ -205,7 +215,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu {
 		return nil
 	}
 	return m.typedAt()

@@ -121,7 +121,7 @@ func TestApply(t *testing.T) {
 			name: "tool used after an answer",
 			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
 			e:    Event{Name: "PostToolUse", ToolName: "Bash", ToolSummary: "Run the tests"},
-			want: Session{State: Working, Since: now, LastAction: "Bash Run the tests"},
+			want: Session{State: Working, Since: now, LastAction: "Bash: Run the tests"},
 		},
 		{
 			name: "tool used while working",

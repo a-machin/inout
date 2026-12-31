@@ -383,5 +383,10 @@ func LoadTabs(path string) ([]TabRecord, error) {
 	if err := json.Unmarshal(data, &tabs); err != nil {
 		return nil, err
 	}
+	for _, r := range tabs {
+		if r.Claude != nil {
+			r.Claude.Tool, r.Claude.LastAction = claude.CutDown(r.Claude.Tool), claude.CutDown(r.Claude.LastAction)
+		}
+	}
 	return tabs, nil
 }

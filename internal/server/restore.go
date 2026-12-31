@@ -902,6 +902,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded, c.AtStart = 0, "", time.Time{}, time.Time{}, time.Time{}, false
 	c.Before, c.BeforeAt = "", time.Time{}
 	c.NeedsYou, c.Stopped, c.Lifts, c.Background, c.Rested = "", "", time.Time{}, 0, time.Time{}
+	c = c.NoBox()
 	r.Claude = &c
 }
 
@@ -913,6 +914,7 @@ func stillStopped(r *store.TabRecord, was *claude.Session) {
 		return
 	}
 	is := claude.StartOver(*was) // one that asked something as it came back
+	is = is.BoxGone(time.Now())  // or that had a box up over that
 	if was = &is; was.State != claude.Error && was.State != claude.Paused {
 		return
 	}

@@ -92,6 +92,8 @@ func drawnBoxes(h *harness) []drawnBox {
 		pop = m.offerBox()
 	case modePluginPopup:
 		pop = m.pluginPopupBox()
+	case modeCopyMenu:
+		pop = m.copyMenuBox()
 	case modePins:
 		pop, _, _ = m.pinsBox()
 	case modeTabHistory:
