@@ -30,11 +30,11 @@ And only when you aren't there already:
 
 ## When it goes
 
-- You dismiss it. Nothing is answered: the session goes on showing as needing you, and the same question brings no second card.
+- You dismiss it. Nothing is answered, and the same question brings no second card. A flag you've been to the session about then stops counting as needing you. One you haven't shows until you go there, and a decision until it's settled.
 - You answer: a prompt of your own to a session that flagged, an answer in its question box, enter in a tab whose agent isn't Claude (which tells InOut of no prompt), or the decision being answered in any pane.
 - It's settled some other way: the session clears its flag, the decision stops blocking it, or the session ends.
 
-Going to the session hides it while you're there. Leave with nothing answered and it's back, as the session is still stuck.
+Going to the session hides it while you're there. Leave with nothing answered and it's back, as the session is still stuck. The list, the projects' counts and the top bar's number go on counting it too: a visit only stops it calling out. Before that a visit put a flag out, so the list said "Nothing needs you" beside a card that said it couldn't go on.
 
 It's kept with the tab, so it's there after InOut restarts. A decision's card comes back once the plugin says again that it's blocked, and a dismissed one stays dismissed.
 

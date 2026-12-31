@@ -318,7 +318,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		return lastLines(tab.Term, min(n, maxReadLines)), nil
 	}
-	s.calls["start-session"] = s.startSession
+	s.callsBy["start-session"] = s.startSession
 	s.calls["forum-post"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a forumPostArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -444,7 +444,7 @@ func (s *Server) registerMCPCalls() {
 		if err := s.noDevCopyTyped(caller, pid, a.ID, a.Text, a.Enter); err != nil {
 			return nil, err
 		}
-		noEnter, err := s.sendFor(caller, a.ID, a.Text, a.Enter)
+		noEnter, err := s.sendFor(caller, s.whoseDoing(caller, pid), a.ID, a.Text, a.Enter)
 		if err != nil {
 			return nil, err
 		}
@@ -462,7 +462,7 @@ func (s *Server) registerMCPCalls() {
 // "<key> <title>", or after the role when there's no key. Nothing the
 // caller sends chooses the project, and the harness's role, which may read
 // every tab, is never started here.
-func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
+func (s *Server) startSession(caller string, pid int, raw json.RawMessage) (any, error) {
 	var a startSessionArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
@@ -507,6 +507,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	by := s.whoseDoing(caller, pid) // before git, as the caller may go meanwhile
 	cwd := a.Cwd
 	if a.Worktree != "" {
 		repo := ""
@@ -519,7 +520,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		// Open refuses a caller (or a float's tab) that closed while git ran,
 		// so no session starts that nobody is waiting for.
 	}
-	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true, Choice: &choice})
+	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true, Choice: &choice, PlacedBy: by})
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +762,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			s.setWakeFact(in.id, func(f *wakeFacts) { f.Entered = false })
 			s.tabs.leaveDraft(in.id)
 		}
-		if enter || strings.ContainsAny(text, "\r\n") {
+		if enter || runsALine(text) {
 			s.tabs.sent(in.id, true) // before a shell can start on it
 		}
 		if text != "" {

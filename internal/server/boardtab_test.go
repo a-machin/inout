@@ -79,7 +79,7 @@ func TestBoardTabIsRefusedWhatTheForumIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.moveTab(id, ""); err == nil || !strings.Contains(err.Error(), "a board tab stays with its project") {
+	if _, err := srv.moveTab(id, "", ""); err == nil || !strings.Contains(err.Error(), "a board tab stays with its project") {
 		t.Fatalf("moving the board tab: %v", err)
 	}
 	if r := ts.Get(id).Record; r.ProjectID != forumProject {

@@ -69,28 +69,38 @@ type TabRecord struct {
 	Order         int      `json:"order"`
 	// StuckDone is the ids of what a plugin said the tab was blocked on whose
 	// card the user dismissed, the last few.
-	StuckDone  []string        `json:"stuckDone,omitempty"`
-	Modes      Modes           `json:"modes"`
-	FloatOf    string          `json:"floatOf,omitempty"`
-	PanelOf    string          `json:"panelOf,omitempty"`
-	Claude     *claude.Session `json:"claude,omitempty"`
-	Resume     string          `json:"resume,omitempty"`
-	Emoji      string          `json:"emoji,omitempty"`
-	Group      string          `json:"group,omitempty"`
-	ProjectID  string          `json:"projectId,omitempty"`
-	Role       string          `json:"role,omitempty"`
-	Key        string          `json:"key,omitempty"`
-	Title      string          `json:"title,omitempty"`
-	Parent     string          `json:"parent,omitempty"`
-	OpenedBy   *Opener         `json:"openedBy,omitempty"`
-	Found      []Found         `json:"found,omitempty"`
-	NoteID     string          `json:"noteId,omitempty"`
-	Env        []string        `json:"env,omitempty"`
-	Pins       []Pin           `json:"pins,omitempty"`
-	Pin        string          `json:"pin,omitempty"`
-	AgentNotes *AgentNotes     `json:"agentNotes,omitempty"`
-	LooseEnds  *LooseEnds      `json:"looseEnds,omitempty"`
-	Tour       *Tour           `json:"tour,omitempty"`
+	StuckDone []string `json:"stuckDone,omitempty"`
+	// WhenStuck is how the user hears that this session is stuck, "" for its
+	// project's way.
+	WhenStuck string `json:"whenStuck,omitempty"`
+	// Placed is the agent's session that put the tab where it is, nil when the
+	// user did. Reopened is the closed tab it was brought back from.
+	Placed    *Placed         `json:"placed,omitempty"`
+	Reopened  string          `json:"reopened,omitempty"`
+	Modes     Modes           `json:"modes"`
+	FloatOf   string          `json:"floatOf,omitempty"`
+	PanelOf   string          `json:"panelOf,omitempty"`
+	Claude    *claude.Session `json:"claude,omitempty"`
+	Resume    string          `json:"resume,omitempty"`
+	Emoji     string          `json:"emoji,omitempty"`
+	Group     string          `json:"group,omitempty"`
+	ProjectID string          `json:"projectId,omitempty"`
+	Role      string          `json:"role,omitempty"`
+	Key       string          `json:"key,omitempty"`
+	Title     string          `json:"title,omitempty"`
+	Parent    string          `json:"parent,omitempty"`
+	OpenedBy  *Opener         `json:"openedBy,omitempty"`
+	// OpenedFor is the tab of the agent whose doing the opening was, itself or
+	// from a shell of its own, "" for the user's.
+	OpenedFor  string      `json:"openedFor,omitempty"`
+	Found      []Found     `json:"found,omitempty"`
+	NoteID     string      `json:"noteId,omitempty"`
+	Env        []string    `json:"env,omitempty"`
+	Pins       []Pin       `json:"pins,omitempty"`
+	Pin        string      `json:"pin,omitempty"`
+	AgentNotes *AgentNotes `json:"agentNotes,omitempty"`
+	LooseEnds  *LooseEnds  `json:"looseEnds,omitempty"`
+	Tour       *Tour       `json:"tour,omitempty"`
 	// ClosingAnswers isn't about Closing, the tab closing.
 	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
@@ -145,6 +155,11 @@ type TabRecord struct {
 	// Sent is that the last line entered in the tab was typed by a session or a
 	// plugin, not by A. It is saved, as the line can run on through a restart.
 	Sent bool `json:"sent,omitempty"`
+	// SentBy is the tab of the agent whose doing that line was, while Sent, "" when
+	// it isn't known.
+	SentBy string `json:"sentBy,omitempty"`
+	// Ended is the last Claude that ended here, until another starts.
+	Ended *EndedClaude `json:"ended,omitempty"`
 	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
 	// program only waits, and the conversation is resumed when it is needed.
 	Asleep bool `json:"asleep,omitempty"`
@@ -318,6 +333,29 @@ func (r TabRecord) InBar() bool {
 // InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
 // or a float's own shell or plugin's tab.
 func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell || r.SpaceTab() }
+
+// EndedClaude is a Claude that was said to have ended: its process, and the tab's
+// Sent and SentBy until then. One that goes on after all gets those back.
+type EndedClaude struct {
+	PID    int    `json:"pid"`
+	Sent   bool   `json:"sent,omitempty"`
+	SentBy string `json:"sentBy,omitempty"`
+}
+
+// How an agent put a tab where it is.
+const (
+	PlacedMoved   = "moved"
+	PlacedStarted = "started"
+)
+
+// Placed is an agent having put a tab in its project. A plugin's tab record has
+// it as it is here.
+type Placed struct {
+	How string `json:"how"`
+	By  string `json:"by"`            // the tab of the agent's session
+	Was string `json:"was,omitempty"` // for a move, the project before, "" for the top level
+	At  int64  `json:"at"`            // unix milliseconds, never the same for two moves of a tab
+}
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin. Run is in place of

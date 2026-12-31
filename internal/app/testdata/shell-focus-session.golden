@@ -33,7 +33,7 @@
 │                              ││ beta two · Writer                 ││                                                                                                                                 │
 │                              ││ ✓ finished                        ││                                                                                                                                 │
 │                              ││ No summary yet                    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
+│                              ││ When stuck: card                  ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ open · o record · x close · k back to list · esc back to session                                                                                                            ● 1 needs you ^⇧g go to it
+⏎ open · o record · d what it decides · x close · k back to list · esc back to session                                                                                        ● 1 needs you ^⇧g go to it

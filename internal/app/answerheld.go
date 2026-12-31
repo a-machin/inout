@@ -35,7 +35,7 @@ func (m *Model) boxID() string {
 	case m.mode == modePluginPopup:
 		return "pop-up " + m.pluginPop.id
 	case m.mode == modeConfirm && m.confirm.asked != "":
-		return "ask " + m.confirm.asked
+		return "ask " + m.confirm.asked + m.confirm.stuckTab + m.confirm.stuck
 	}
 	return ""
 }

@@ -27,7 +27,7 @@ func init() {
 		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,
 		protocol.TypeCommand, protocol.TypePanel, protocol.TypeDock, protocol.TypeNotifications, protocol.TypePin, protocol.TypeUnpin,
-		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypeToCopy, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeStuckDismiss, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen, protocol.TypeOpenWhere,
+		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypeToCopy, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeStuckDismiss, protocol.TypeWhenStuck, protocol.TypeDecides, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen, protocol.TypeOpenWhere,
 		protocol.TypeFind, protocol.TypeFinished, protocol.TypeClosedTabs, protocol.TypeSettingsChanged, protocol.TypeProject, protocol.TypeNext,
 		protocol.TypePrevious, protocol.TypeGoToNumber, protocol.TypeMoveTab, protocol.TypeNewProject, protocol.TypeArchiveProject,
 		protocol.TypeRestoreProject, protocol.TypeRepoHome, protocol.TypeRenameProject, protocol.TypeHarness, protocol.TypeForum,

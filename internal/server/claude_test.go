@@ -691,6 +691,15 @@ func look(ts *Tabs, id string) (string, bool) {
 	return tab.Record.Claude.Look, tab.Record.Claude.LookFlagged
 }
 
+// calling is the tab's look line while nobody has been to it since: after that it
+// only counts as needing the user.
+func calling(ts *Tabs, id string) string {
+	if tab := ts.Get(id); tab != nil && tab.Record.Claude != nil && tab.Record.Claude.LookUnseen() {
+		return tab.Record.Claude.Look
+	}
+	return ""
+}
+
 // lookServer is a server with one tab running sleep, and a window showing
 // another tab.
 func lookServer(t *testing.T) (*Server, *Tabs, string, string, *testClient) {
@@ -742,7 +751,7 @@ func TestLookFlagsATabNobodyIsOn(t *testing.T) {
 	if m.Tab != id || m.Text != "Needs your OK to push" {
 		t.Fatalf("note %+v", m)
 	}
-	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+	eventually(t, 5*time.Second, "the look to be seen", func() bool { return calling(ts, id) == "" })
 	if _, flagged := look(ts, id); !flagged {
 		t.Fatal("going to the tab forgot that Claude flagged it this turn")
 	}
@@ -818,7 +827,7 @@ func TestLookFromAFloat(t *testing.T) {
 	if m.Tab != id || m.Text != "From the float" {
 		t.Fatalf("note %+v", m)
 	}
-	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+	eventually(t, 5*time.Second, "the look to be seen", func() bool { return calling(ts, id) == "" })
 
 	// Already there: only the note, for the tab.
 	if got, _ := lookCall(t, srv, f.Record.ID, "Again"); got != "shown" {

@@ -199,6 +199,9 @@ func (m *Model) askKey(k string) tea.Cmd {
 		m.askTyped()
 		return nil
 	}
+	if m.confirm.stuck != "" {
+		return m.stuckBoxKey(k)
+	}
 	switch c := m.confirm; {
 	case k == "y", k == "n", k == "m" && c.main != nil, k == "g" && c.goes != "":
 		if (k == "y" || k == "m") && m.askCut() {
@@ -249,6 +252,9 @@ func (m *Model) askOther() {
 // answerAsk sends k, y or n, as the answer to the question showing. v only
 // shows more of it, and g sets it aside and goes to the session that asked.
 func (m *Model) answerAsk(k string) tea.Cmd {
+	if m.confirm.stuck != "" {
+		return m.answerStuckBox(k)
+	}
 	c := m.confirm
 	switch {
 	case k == "v":
@@ -292,7 +298,7 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 // says, so it can't be agreed to yet.
 func (m *Model) askCut() bool {
 	c := m.confirm
-	if c.asked == "" {
+	if c.asked == "" || c.stuck != "" { // a stuck session's box agrees to nothing
 		return false
 	}
 	_, tabH := m.tabArea()

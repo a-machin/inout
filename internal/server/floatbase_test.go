@@ -192,7 +192,7 @@ func TestShellOfAnotherProjectKeepsTheWindowsProject(t *testing.T) {
 // A shell of the main harness's isn't the harness: its flag stays lit, its
 // offers stay waiting, it doesn't count as on screen, and plugins and
 // anything asking which tab A is on are told the tab under the shell. A
-// harness dropped down is the harness, and puts its flag out.
+// harness dropped down is the harness, and has its flag seen.
 func TestShellOfTheHarnessIsNotTheHarness(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	h := ids["harness"]
@@ -231,7 +231,7 @@ func TestShellOfTheHarnessIsNotTheHarness(t *testing.T) {
 	}
 
 	c.over(srv, h, ids["a2"])
-	eventually(t, 5*time.Second, "the harness's flag to go out", func() bool { line, _ := look(ts, h); return line == "" })
+	eventually(t, 5*time.Second, "the harness's flag to be seen", func() bool { return calling(ts, h) == "" })
 	if !srv.shownInWindow(h) || len(srv.windowsOn(h)) != 1 {
 		t.Error("the harness dropped down doesn't count as on screen")
 	}
@@ -289,10 +289,10 @@ func TestLookInAShellFlagsTheShell(t *testing.T) {
 	}
 	want := func(when, owners, shells string) {
 		t.Helper()
-		if line, _ := look(ts, b1); line != owners {
+		if line := calling(ts, b1); line != owners {
 			t.Errorf("%s: b1's line is %q, want %q", when, line, owners)
 		}
-		if line, _ := look(ts, shell); line != shells {
+		if line := calling(ts, shell); line != shells {
 			t.Errorf("%s: the shell's line is %q, want %q", when, line, shells)
 		}
 	}
@@ -320,7 +320,7 @@ func TestLookInAShellFlagsTheShell(t *testing.T) {
 	c.over(srv, shell, b1)
 	want("shown over its owner", "Which region?", "")
 	c.show(b1, 80, 24, b1)
-	eventually(t, 5*time.Second, "b1's flag to go out", func() bool { line, _ := look(ts, b1); return line == "" })
+	eventually(t, 5*time.Second, "b1's flag to be seen", func() bool { return calling(ts, b1) == "" })
 }
 
 // A shell over the tab A is on isn't A being in another shell of that tab's,

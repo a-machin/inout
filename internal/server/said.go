@@ -536,14 +536,26 @@ func ended(said *store.Said) bool { return said.State == claude.Done || said.Sta
 func (ts *Tabs) sent(id string, bySession bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	changed := e != nil && e.tab.Record.Sent != bySession
+	changed := e != nil && (e.tab.Record.Sent != bySession || !bySession && e.tab.Record.SentBy != "")
 	if changed {
 		e.tab.Record.Sent = bySession
+		if !bySession {
+			e.tab.Record.SentBy = ""
+		}
 	}
 	ts.mu.Unlock()
 	if changed {
 		ts.markDirty()
 	}
+}
+
+// sentBy notes whose doing the line about to be typed into tab id is.
+func (ts *Tabs) sentBy(id, by string) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		was := r.SentBy
+		r.SentBy = by
+		return was != by
+	})
 }
 
 // entered notes Enter being pressed in tab id. At a shell's prompt it's a new

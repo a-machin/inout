@@ -337,6 +337,9 @@ func (c *confirmation) goLabel() string {
 
 // answers is all c's answers, y first when it has one.
 func (c *confirmation) answers() []confirmAnswer {
+	if c.stuck != "" {
+		return []confirmAnswer{{"g", "g", c.yesLabel}, {"x", "x / esc", c.noLabel}}
+	}
 	var all []confirmAnswer
 	if c.yesLabel != "" {
 		all = append(all, confirmAnswer{"y", "y", c.yesLabel})
@@ -388,6 +391,9 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 // to, and v when there's more to it.
 func (m *Model) confirmHints() []Hint {
 	c := m.confirm
+	if c.stuck != "" {
+		return []Hint{{Key: "g", Label: c.yesLabel, Press: "g"}, {Key: "x/esc", Label: c.noLabel, Press: "x"}}
+	}
 	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
 	if c.mainLabel != "" && !m.askCut() {
 		out = slices.Insert(out, 0, Hint{Key: "m", Label: c.mainLabel, Press: "m"})

@@ -39,10 +39,11 @@ type keptFlag struct {
 	at   int64
 }
 
-// keepFlags keeps what a flag said as it goes out, which it does as A opens
-// its session: the Session block goes on saying it until they type there, or
-// its Claude works again, answered some other way, or a session clears the
-// flag as settled. old is the tabs before.
+// keepFlags keeps what a flag said when it goes out as the user opens its session,
+// with nothing left stuck: the Session block goes on saying it until they type
+// there, or its Claude works again, answered some other way, or a session clears
+// the flag as settled. One they had been to already goes out because it's settled
+// or dismissed. old is the tabs before.
 func (m *Model) keepFlags(old []protocol.TabInfo) {
 	kept := map[string]keptFlag{}
 	for _, t := range m.allTabs {
@@ -50,7 +51,7 @@ func (m *Model) keepFlags(old []protocol.TabInfo) {
 			continue // the tab says it itself
 		}
 		f := m.shell.flags[t.ID]
-		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
+		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" && !old[i].LookSeen {
 			f = keptFlag{old[i].Look, old[i].LookAt}
 		}
 		if t.LookCleared != 0 && t.LookCleared >= f.at {
@@ -159,6 +160,7 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 		}
 	}
 	f.WaitedFor = m.waitedFor(t)
+	f.Decides, f.Tells = m.decidesWords(t)
 	return f
 }
 
@@ -234,6 +236,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell && len(f.Tab.Points) > 0 {
 		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
 	}
+	if f.Tells[0] != "" {
+		out = append(out, Hint{Key: decidesKey, Label: "what it decides", Press: decidesKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
@@ -257,6 +262,8 @@ func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if !b.asking {
 		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
 			return true, m.openPoints(f.Tab.ID)
+		} else if ok && k.String() == decidesKey && f.Tells[0] != "" {
+			return true, m.openDecides(f.Tab.ID)
 		}
 		return false, nil
 	}
@@ -346,6 +353,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actWaits:
 		m.unpress()
 		return m.toggleWhoWaits()
+	case actDecides:
+		m.unpress()
+		return m.openDecides(b.tab)
 	case actTokenUse:
 		m.unpress()
 		return m.openTokenUse()

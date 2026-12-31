@@ -84,6 +84,7 @@ type Setting struct {
 const (
 	StuckNotification = "notification"
 	StuckCard         = "card"
+	StuckBox          = "box"
 )
 
 func onOff(on, off string) func() []Choice {
@@ -241,9 +242,10 @@ var list = []Setting{
 		About: "On a Mac with the program terminal-notifier (brew install terminal-notifier). Your terminal comes to the front and InOut goes to the session. Turning this on sends one to try. If you don't see it, allow terminal-notifier in System Settings, under Notifications: until then you'd get none at all. Off, a click goes nowhere useful.",
 		Find:  "click notification open jump go to session banner terminal-notifier ping alert",
 		field: func(s *Settings) any { return &s.Notifications.Click }},
-	{Name: "whenStuck", Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "notification", StuckCard, "card"), Applies: Now,
-		About: "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. A session you prompted in the last 5 minutes has none yet, as you're talking to it. A finished reply or a permission question never brings one.",
-		Find:  "card stuck blocked decision question interrupt popup top left autonomous alert",
+	{Name: "whenStuck", Project: true, Group: "Notifications", Label: "When a session is stuck on you", Kind: Pick, Choices: said(StuckNotification, "notification", StuckCard, "card", StuckBox, "popup box"), Applies: Now,
+		About: "A session working by itself has a question only you can settle, or a decision that blocks it. The card shows at the top left, over anything, until you answer or dismiss it. It never takes the keyboard. The box comes once you stop typing, and is a card until then. A session you prompted in the last 5 minutes has none yet. A finished reply or a permission question never brings one.",
+		Find:  "card stuck blocked decision question interrupt popup box top left autonomous alert",
+		Own:   "How you hear that one of this project's sessions can't go on without you. A session can have its own, which is used instead.",
 		field: func(s *Settings) any { return &s.WhenStuck }},
 	{Name: "memoryNotice", Group: "Notifications", Label: "Warn when memory is short", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "When your computer has been very short of memory for a minute or so, InOut says so in its window. It names what takes the most: sessions you've left idle for two hours, or another program. It closes nothing, and warns you at most every four hours. Quiet hours don't stop it.",

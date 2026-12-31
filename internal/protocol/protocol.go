@@ -196,6 +196,15 @@ const (
 	// TypeStuckDismiss takes down the card about tab Tab being stuck, whose
 	// Stuck.ID is Name, in every window. Nothing is answered by it.
 	TypeStuckDismiss = "stuck-dismiss"
+	// TypeWhenStuck is how the user hears that tab Tab's session is stuck: Text
+	// is what the whenStuck setting can be, "" for its project's way.
+	TypeWhenStuck = "when-stuck"
+	// TypeDecides is how much sessions decide without the user: the server sends
+	// Decides after welcome and whenever it changes, none while no plugin says.
+	// A window asks for tab Tab's, or project Project's with no Tab, to be step
+	// Index, 0 for the project's or the default. It shows the new one once the
+	// server sends it.
+	TypeDecides = "decides"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -787,6 +796,8 @@ type Message struct {
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`
+	// Decides is for the decides message.
+	Decides *Decides `json:"decides,omitempty"`
 
 	// list-rows, list-close, list-chosen: a plugin's list, its rows, and
 	// the row picked with which key.
@@ -1119,6 +1130,9 @@ type TabInfo struct {
 	SameUntold bool `json:"sameUntold,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
+	// LookSeen is set once the user has gone to the tab since: its session is
+	// still stuck, so it goes on counting, and nothing calls out about it.
+	LookSeen bool `json:"lookSeen,omitempty"`
 	// LookCleared is when a session last put the tab's flag out, as it was
 	// settled (unix seconds): not when A went to the tab.
 	LookCleared int64 `json:"lookCleared,omitempty"`
@@ -1165,6 +1179,9 @@ type TabInfo struct {
 	// Stuck is set while the tab's session, working by itself, can't go on without
 	// the user and they haven't dismissed the card that says so.
 	Stuck *Stuck `json:"stuck,omitempty"`
+	// WhenStuck is the session's own way of saying it's stuck, "" for its
+	// project's.
+	WhenStuck string `json:"whenStuck,omitempty"`
 	// Runaway is set while the tab has, or may have, far too many programs,
 	// which the window warns of.
 	Runaway *Runaway `json:"runaway,omitempty"`
@@ -1597,6 +1614,24 @@ type Decoration struct {
 	Style  string `json:"style"`
 	// Command is the plugin command a click on a "topbar" item runs, if any.
 	Command string `json:"command,omitempty"`
+}
+
+// The steps of how much a session decides without the user.
+const (
+	DecidesNothing = 1 + iota
+	DecidesEasy
+	DecidesMost // all but what's hard to undo
+	DecidesAll  // all that stays on this computer
+)
+
+// Decides is the step of each project and tab that has its own, and of all the
+// others. Kept is the tabs whose own step came from an agent having moved
+// ("moved") or started ("started") them, and not from the user.
+type Decides struct {
+	Projects map[string]int    `json:"projects,omitempty"`
+	Tabs     map[string]int    `json:"tabs,omitempty"`
+	Default  int               `json:"default"`
+	Kept     map[string]string `json:"kept,omitempty"`
 }
 
 // Stuck is what a session can't go on past: Decision, a decision's title, with

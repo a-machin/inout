@@ -131,11 +131,12 @@ func isFolder(path string) bool {
 func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
-	return s.ensureMainLocked(p, e)
+	return s.ensureMainLocked(p, e, "")
 }
 
-// ensureMainLocked is ensureMain with s.mainMu held.
-func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (string, error) {
+// ensureMainLocked is ensureMain with s.mainMu held, as the doing of the agent
+// in tab by, "" for none.
+func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject, by string) (string, error) {
 	if s.tabs.mainID(p.ID) != "" {
 		return "", nil
 	}
@@ -152,7 +153,7 @@ func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (s
 	}
 	s.tidyRepoMemory(p)
 	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: s.firstMessage(e.Prompt), Key: "main", Title: p.Name,
-		Project: p.ID, Root: true, Unowned: true})
+		Project: p.ID, Root: true, Unowned: true, PlacedBy: by})
 	if err != nil {
 		return "", err
 	}

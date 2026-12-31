@@ -70,6 +70,9 @@ type pluginTab struct {
 
 	Shown  bool     `json:"shown"`
 	Spaces []string `json:"spaces"`
+
+	Placed   *store.Placed `json:"placed,omitempty"`
+	Reopened string        `json:"reopened,omitempty"`
 }
 
 // pluginRecord is r as plugin is told it, numbered number. A tab
@@ -80,7 +83,8 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
 		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
-		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID)}
+		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID),
+		Placed: r.Placed, Reopened: r.Reopened}
 	for _, tab := range list {
 		if tab.Record.FloatOf != r.ID {
 			continue
@@ -467,10 +471,23 @@ func (s *Server) registerPluginCalls() {
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
+		stand := ""
 		if rec.InFloat() {
 			// Plugins know a float as its tab. With none, what the plugin
 			// answers or delivers later would have nowhere to go.
-			if call.Tab = s.standIn(rec); call.Tab == "" {
+			stand = s.standIn(rec)
+			call.Tab = stand
+		}
+		// An agent another one typed into a shell, which no plugin is told of, is the
+		// doing of that one, whose step it goes by.
+		started := !rec.FloatShell && rec.Placed != nil && rec.Placed.How == store.PlacedStarted
+		if by := s.whoseDoing(rec.ID, 0); by != "" && by != rec.ID && !started && (rec.FloatShell || !rec.InFloat()) {
+			if call.Tab = by; s.tabs.Get(by) == nil {
+				return nil, errors.New("the session that started this one has closed, so a plugin can't tell whose step to go by: ask from another session instead")
+			}
+		}
+		if rec.InFloat() {
+			if call.Tab == "" {
 				if rec.ProjectID == "" {
 					return nil, errors.New("the main harness isn't open, so a plugin's answer couldn't get back to you: ask from a session instead")
 				}
@@ -479,6 +496,15 @@ func (s *Server) registerPluginCalls() {
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID
+		}
+		if from := s.tabs.Get(call.Tab); from != nil && call.Tab != rec.ID && call.Tab != stand {
+			// The call is all that session's: a step goes by the tab, and an answer by
+			// the session. A stand-in only lends its tab, so text for the float's own
+			// session is handed back.
+			call.Session = from.Record.ClaudeSession
+			if c := from.Record.Claude; c != nil && c.ID != "" {
+				call.Session = c.ID
+			}
 		}
 		res, err := s.host.CallTool(context.Background(), call)
 		if err != nil {
@@ -640,6 +666,8 @@ type tabParam struct {
 // host checks each caller's permission first, and serves log itself.
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
+	s.registerDecides()
+	s.loadSteps()
 	s.registerListMethods()
 	s.registerInputMethods()
 	s.registerPanelMethods()

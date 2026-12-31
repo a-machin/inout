@@ -228,8 +228,8 @@ func TestAFlagWaitsUntilAIsBackInInOut(t *testing.T) {
 	if m := c.next("the line", isType(protocol.TypeNote)); m.Text != "Which region?" {
 		t.Fatalf("the window was told %q", m.Text)
 	}
-	if r := ts.Get(id).Record; r.Claude.Look != "" {
-		t.Fatal("still lit up")
+	if calling(ts, id) != "" {
+		t.Fatal("still calling out")
 	}
 }
 

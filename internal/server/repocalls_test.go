@@ -51,7 +51,7 @@ func TestRepoHomeCreate(t *testing.T) {
 	if tab == nil {
 		t.Fatalf("no tab %q", got.Tab)
 	}
-	if r := tab.Record; r.Role != "repo" || r.Key != "main" || r.Cwd != repo || r.ProjectID != p.ID || r.OpenedBy != nil || p.Main != r.ID {
+	if r := tab.Record; r.Role != "repo" || r.Key != "main" || r.Cwd != repo || r.ProjectID != p.ID || r.OpenedBy != nil || r.Placed == nil || r.Placed.By != ids["harness"] || p.Main != r.ID {
 		t.Fatalf("main agent %+v, project %+v", r, p)
 	}
 	if !strings.Contains(memoryOf(p.ID), "## For good") {
@@ -63,7 +63,7 @@ func TestRepoHomeCreate(t *testing.T) {
 	}
 	closeAndWait(t, ts, got.Tab)
 	opAnswer(t, srv, "repo-home-create", ids["harness"], map[string]any{"repo": repo, "project": p.ID}, &again)
-	if again.Project != p.ID || again.Tab == got.Tab || ts.Get(again.Tab) == nil {
+	if again.Project != p.ID || again.Tab == got.Tab || ts.Get(again.Tab) == nil || ts.Get(again.Tab).Record.Placed == nil {
 		t.Fatalf("after closing it answered %+v", again)
 	}
 	if n := len(srv.work.List()); n != 1 {

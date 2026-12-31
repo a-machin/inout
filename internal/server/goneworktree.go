@@ -228,7 +228,7 @@ func strandedRecord(r store.TabRecord, session string) store.TabRecord {
 		}
 		_, told := c.Flags()
 		c.SetFlags(goneLook, told)
-		c.LookFlagged, c.LookAt = true, time.Now()
+		c.LookFlagged, c.LookSeen, c.LookAt = true, false, time.Now()
 		r.Claude = &c
 	}
 	r.Argv, r.Modes, r.Asleep, r.Waking = strandedArgv, store.Modes{}, true, false
@@ -243,7 +243,7 @@ func (s *Server) keptAsleep(id string) {
 	}
 	told := false
 	s.setWakeFact(id, func(f *wakeFacts) { told, f.ToldGone = f.ToldGone, true })
-	if t := s.tabs.Get(id); told || t == nil || t.Record.Claude != nil && t.Record.Claude.Look != "" {
+	if t := s.tabs.Get(id); told || t == nil || t.Record.Claude != nil && t.Record.Claude.LookUnseen() {
 		return
 	}
 	if _, err := s.look(id, goneLook, false); err != nil {

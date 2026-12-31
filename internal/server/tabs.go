@@ -4,6 +4,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -498,6 +499,9 @@ type Opening struct {
 	// Choice, when set, is the agent and model to start, whatever Kind says:
 	// chooseAgent's (Open only). A Claude tab without it runs claudeChoice's.
 	Choice *agent.Choice
+	// PlacedBy is the tab of the agent whose doing it is, where the tab it's
+	// opened from doesn't say (see whoseDoing).
+	PlacedBy string
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -539,6 +543,11 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	rec.Group, rec.Server = o.Group, o.Server
 	if place == nil {
 		rec.ProjectID = o.Project
+		if o.PlacedBy != "" {
+			if rec.OpenedFor = o.PlacedBy; o.Server == "" {
+				rec.Placed = placedBy(o.PlacedBy)
+			}
+		}
 		return ts.addFirst(rec, first, "", false)
 	}
 	rec.ProjectID = place.Record.ProjectID
@@ -553,11 +562,48 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		rec.Parent = place.Record.ID
 	}
 	// A Claude tab counts before its first hook too, and without any set up.
-	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
+	rec.ByAgent = holdsAgent(from.Record)
+	by := cmp.Or(o.PlacedBy, ts.record.Now(agentBehind(from)))
+	if by == from.Record.ID {
+		by = place.Record.ID
+	}
+	if by != "" {
+		rec.Placed = placedBy(by)
+	}
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
+		rec.OpenedFor = by
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// holdsAgent reports whether r's tab has an agent in it, or had.
+func holdsAgent(r store.TabRecord) bool {
+	return r.Kind == agentKind || r.Kind == "claude" || r.Claude != nil
+}
+
+// agentBehind is the tab of the agent whose doing a call from tab is, "" for the
+// user's own. A shell an agent opened, or last typed a line in, is the agent's: it
+// could otherwise do there as the user what it can't as itself. usersShell, which
+// says who may answer for the user, is stricter: a shell opened from another of
+// the user's is still theirs here.
+func agentBehind(tab *Tab) string {
+	r := tab.Record
+	switch {
+	case holdsAgent(r) && !r.FloatShell: // no plugin knows of one in a float's own shell
+		return r.ID
+	case r.Sent && r.SentBy != "":
+		return r.SentBy
+	case r.OpenedFor != "":
+		return r.OpenedFor
+	case r.OpenedBy != nil && r.OpenedBy.Plugin != "", holdsAgent(r):
+		return r.ID
+	case r.OpenedBy != nil && (r.ByAgent || r.OpenedBy.Session != "" || r.OpenedBy.Run != ""): // from before OpenedFor was kept
+		return r.OpenedBy.Tab
+	case r.ByAgent || r.Sent || r.Server != "" || r.PluginsOwn() || otherAgent(tab):
+		return r.ID
+	}
+	return ""
 }
 
 // openerFor is r's session as a tab it opens notes it.
@@ -629,7 +675,21 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec.Group = o.Group
 	rec.First = o.First
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
+	if o.Resume != "" {
+		rec.Reopened = ts.lastWith(o.Resume)
+	}
 	return ts.add(rec, after, false)
+}
+
+// lastWith is the tab that last had Claude session, "" for none InOut knows of. The
+// one that resumes it carries on what was kept for that one.
+func (ts *Tabs) lastWith(session string) string {
+	for _, e := range ts.record.Conversations() {
+		if e.Record.Conversation() == session {
+			return e.Record.ID
+		}
+	}
+	return ""
 }
 
 // sessionRole is the role of a tab InOut knows of that runs or ran Claude
@@ -695,12 +755,12 @@ func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
-	return ts.newFloatShell(project, cwd, nil)
+	return ts.newFloatShell(project, cwd, nil, "")
 }
 
 // newFloatShell is NewFloatShell for one a session opens: by, nil when it's
-// Ash, may type in it and close it.
-func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, error) {
+// Ash, may type in it and close it, and it's agent's doing.
+func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener, agent string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -708,7 +768,7 @@ func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, erro
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true, OpenedBy: by}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by, OpenedFor: agent}, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -1231,8 +1291,9 @@ func (ts *Tabs) Move(id string, to int) {
 // (see family), in project ("" is the top level), and returns the ids moved
 // (none if there is no such tab). The tab keeps its parent, so one moved
 // out of its parent's project sits at the root of its new one (see
-// treeOrder) and goes back under its parent if it returns.
-func (ts *Tabs) MoveToProject(id, project string) []string {
+// treeOrder) and goes back under its parent if it returns. by is the tab of
+// the agent that moves them, "" for the user.
+func (ts *Tabs) MoveToProject(id, project, by string) []string {
 	ts.mu.Lock()
 	if ts.tabs[id] == nil && !ts.comingLocked(id) {
 		ts.mu.Unlock()
@@ -1254,10 +1315,18 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 		if !moving[r.ID] || r.ProjectID == project {
 			continue
 		}
+		// With the project, so whoever is told of one is told of both.
+		var placed *store.Placed
+		if by != "" {
+			placed = &store.Placed{How: store.PlacedMoved, By: by, Was: r.ProjectID, At: time.Now().UnixMilli()}
+			if r.Placed != nil {
+				placed.At = max(placed.At, r.Placed.At+1)
+			}
+		}
 		if e := ts.tabs[r.ID]; e != nil {
-			e.tab.Record.ProjectID = project
+			e.tab.Record.ProjectID, e.tab.Record.Placed = project, placed
 		} else {
-			r.ProjectID = project
+			r.ProjectID, r.Placed = project, placed
 			ts.pending[r.ID] = r
 		}
 		moved = append(moved, r.ID)
