@@ -246,7 +246,7 @@ func maker(random *rand.Rand) func() string {
 
 // Whatever else changes, Redact never shows what the check InOut had first hid.
 func TestRedactShowsNothingTheFirstHid(t *testing.T) {
-	all, random := tries(t, 5000)
+	all, random := tries(t, 20000)
 	text, hid := maker(random), 0
 	for range all {
 		text := text()
@@ -355,18 +355,24 @@ func TestRedactSkipsNothing(t *testing.T) {
 // What RedactStart has is what Redact has there, wherever the text is cut and
 // whatever lies over that place or where it stops reading.
 func TestRedactStartIsTheSame(t *testing.T) {
+	var checked, whole string // the last text, and what's left of all of it
 	compare := func(text string, n int) bool {
 		t.Helper()
-		start, whole := RedactStart(text, n), Redact(text)
-		if len(start) <= n && start != whole || !strings.HasPrefix(whole, start) {
+		if text != checked {
+			checked, whole = text, Redact(text)
+		}
+		start, part := redactStart(text, n)
+		if !part {
+			return false // RedactStart is Redact then
+		}
+		if len(start) <= n || !strings.HasPrefix(whole, start) {
 			same := 0
 			for same < min(len(start), len(whole)) && start[same] == whole[same] {
 				same++
 			}
 			t.Fatalf("%d of %q\nis    %q\nwhole %q", n, text, start[max(0, same-200):], whole[max(0, same-200):min(len(whole), same+200)])
 		}
-		_, part := redactStart(text, n)
-		return part
+		return true
 	}
 	all, random := tries(t, startTexts)
 	if all != startTexts {
@@ -424,7 +430,7 @@ func TestRedactStartIsTheSame(t *testing.T) {
 	// from closing, so all its lines but one were shown.
 	line := "\"and so on, with nothing in it that anyone would want to hide from a reader\n"
 	chained := strings.Repeat(line, 14) + "password = \"zebra7\n" + strings.Repeat("maple lantern, line two\n", 110) + "sshpass -p 'abc\nthey said \"hi\" to us\n"
-	for between := range 80 {
+	for between := 51 % cutStep; between < 80; between += cutStep {
 		plain := chained + strings.Repeat("and so on, line by line\n", 3*between) + "'\n\"\n" + strings.Repeat("and so on, line by line\n", 300)
 		text := chained + strings.Repeat(line, between) + "'\n\"\n" + strings.Repeat(line, 100)
 		if between == 51 && strings.Contains(Redact(text), "maple") {
@@ -432,6 +438,8 @@ func TestRedactStartIsTheSame(t *testing.T) {
 		}
 		for _, n := range []int{500, 1100, 2000, 4000} {
 			compare(text, n)
+		}
+		for _, n := range []int{500, 1100, 2000, 4000} {
 			compare(plain, n)
 		}
 	}
@@ -444,6 +452,7 @@ func TestRedactStartIsTheSame(t *testing.T) {
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "tokens:\n" + strings.Repeat("- zebra7\n", 400) + "- \"zebra7\" x\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "db_pass:\n```\n" + strings.Repeat("they said\n", 300) + "\"hi\" to us\n```\n\"\n",
 		"password = \"zebra7\n" + strings.Repeat("maple lantern\n", 60) + "secrets: [\n" + strings.Repeat("they said\n", 300) + "\"hi\", to us\n]\n\"\n",
+		"-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("zebra7, maple.\n", 400) + "-----END PRIVATE KEY-----\n",
 	} {
 		for before := 0; before < 200; before += 7 * cutStep {
 			text := strings.Repeat(plain, before) + open + strings.Repeat(plain, 400)

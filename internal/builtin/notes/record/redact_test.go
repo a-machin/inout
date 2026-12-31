@@ -204,7 +204,8 @@ func TestRedactKnowsKeysByTheirStart(t *testing.T) {
 func TestRedactTakesTheWordAfter(t *testing.T) {
 	for text, word := range map[string]string{
 		`secrets (prod): \string} none\"`: "none",
-		"Secret=;Password : swordfish":    "swordfish",
+		"DB_PASS=;login: zebra7":          "zebra7",
+		"Secret:&pin : \"4821\"":          "4821",
 	} {
 		if got := Redact(text); strings.Contains(got, word) {
 			t.Errorf("%q leaves %q", text, got)
