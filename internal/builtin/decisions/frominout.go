@@ -58,7 +58,7 @@ type process struct {
 func heldByInOut(pid, serve int, look func(pid int) (process, bool)) (tab string, ok bool) {
 	p, ok := look(pid)
 	own, mine := look(serve)
-	if !ok || !mine || p.file == "" || p.file != own.file || !isPane(p.args) {
+	if !ok || !mine || p.file == "" || startedFrom(p) != startedFrom(own) || !isPane(p.args) {
 		return "", false
 	}
 	holder, ok := look(p.parent)
@@ -77,6 +77,10 @@ func heldByInOut(pid, serve int, look func(pid int) (process, bool)) (tab string
 	}
 	return holder.args[id+1], true
 }
+
+// startedFrom is the path p was started from. Linux adds " (deleted)" once an
+// update has put another file there, which a pane that was open then still runs.
+func startedFrom(p process) string { return strings.TrimSuffix(p.file, " (deleted)") }
 
 // isPane is whether args are a pane's or the decisions tab's, as InOut runs them.
 func isPane(args []string) bool {

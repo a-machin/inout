@@ -52,6 +52,30 @@ func TestAPaneIsInOutsOnlyWhenInOutHoldsIt(t *testing.T) {
 	}
 }
 
+// InOut's update puts a new file in place of the one the open decisions tab runs
+// from, which Linux then gives as "<path> (deleted)". serve is on the new one.
+func TestAPaneFromBeforeAnUpdateIsStillInOuts(t *testing.T) {
+	const bin, gone = "/home/bin/inout", "/home/bin/inout (deleted)"
+	tab := []string{bin, "builtin", "decisions", "tab"}
+	look := func(serve, pane string) func(int) (process, bool) {
+		procs := map[int]process{
+			10: {file: serve, args: []string{bin, "server"}, parent: 1},
+			20: {file: serve, args: []string{bin, "builtin", "decisions"}, parent: 10},
+			30: {file: gone, args: append([]string{bin, "hold", "--id", "x", "--"}, tab...), parent: 1},
+			31: {file: pane, args: tab, parent: 30},
+		}
+		return func(pid int) (process, bool) { p, ok := procs[pid]; return p, ok }
+	}
+	for _, c := range []struct {
+		serve, pane string
+		want        bool
+	}{{bin, gone, true}, {gone, bin, true}, {gone, gone, true}, {bin, "/tmp/inout (deleted)", false}} {
+		if _, ok := heldByInOut(31, 20, look(c.serve, c.pane)); ok != c.want {
+			t.Errorf("serve on %q, the tab on %q: %v, want %v", c.serve, c.pane, ok, c.want)
+		}
+	}
+}
+
 // A session can open a tab that runs the decisions tab, and type into it. InOut
 // has that one in the bar, and its own panes nowhere.
 func TestAPaneInATabOfTheBarIsntInOuts(t *testing.T) {
