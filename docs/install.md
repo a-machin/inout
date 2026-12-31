@@ -12,7 +12,40 @@ git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.lo
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see [Updates](#updates)). If `go` isn't found it stops before building and says how to get it (`brew install go`).
 
-InOut's own yes/no questions (quitting, updating a tab, closing one from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. One that an agent's command asks takes a key only once you've typed nothing for a second, and says so until then, so the `y` of a word you were typing isn't a yes. An answer then waits just over half a second, with the other answers faded, and another key in that time takes it back, so nor is the `y` of a word you've just started. Esc says no at once. What you type meanwhile goes nowhere, and a paste never answers. A click on either answer gives it, and one outside the box says no.
+### inout setup
+
+`inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
+
+- finds Claude Code and adds InOut's hooks and MCP server to it (see [Claude in a tab](sessions.md#claude-in-a-tab)), moving them if InOut has moved. With no Claude Code, it leaves Claude's settings alone and says which other agents it found, such as Codex, and how to start one. Install Claude Code later and run it again to connect it. With no agent at all, it says how to install one and exits 1.
+- offers to add `~/.local/bin` to `PATH` in your shell's rc file when it isn't there.
+- says whether this build updates itself, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/inout").
+- on Linux, checks for a colour emoji font and offers to write a fontconfig file that makes it every font's fallback, then says which way copying works (`wl-copy`, `xclip`, `xsel`, or OSC 52 through the terminal).
+
+`inout setup --uninstall` takes the Claude Code wiring out, and nothing else (see [Taking InOut out](#taking-inout-out)). `inout setup --undo-emoji-font` removes the fontconfig file InOut wrote. Separately, when the server starts it checks that Claude Code's hooks and MCP server still point at an InOut that exists, and repairs them if not, with a toast ("Moved Claude Code's InOut hooks to ~/.local/bin/inout"). A path that exists and is a different InOut build is left alone. It does nothing when `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` is set.
+
+### Updates
+
+A build updates itself when its version is exactly a release tag (`v0.4.0`, not `v0.4.0-3-gabc123`), it was built from the clone in `~/.local/share/inout/source`, and it's running from `~/.local/bin/inout`. The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`. It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute, no plugin's pop-up is open and InOut isn't waiting for an answer from you. Tabs keep running. A toast says "InOut updated to v0.4.1", or "InOut v0.4.1 didn't build, so this one stays" and which log says why if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs stay on the old build until you update them, with the prefix then `L`. What happened is in `update.log` and `update.json` in the state folder. With "Install updates automatically" off in Settings, none of this happens by itself, and a release already installed waits for it to be on again, or for `inout restart`. Turned on again, InOut looks at its next six-hourly check.
+
+`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on your own build it asks y/n first when there's a clone to update from, and otherwise says how to make one.
+
+### Taking InOut out
+
+This deletes your projects, notes and settings in InOut. Your repos and your Claude conversations aren't touched.
+
+1. In InOut, press the prefix then `Q`. It asks, then stops InOut and every tab.
+2. Run `inout setup --uninstall`, which takes InOut's hooks and MCP server out of Claude Code. On Linux, `inout setup --undo-emoji-font` takes out the font setting if you had it added.
+3. Delete `~/.local/bin/inout`, and `inout.old` beside it if it's there.
+4. Delete `~/.local/share/inout` and `~/.config/inout`.
+5. If setup added `~/.local/bin` to your shell's file and nothing else uses it, take that line out. Delete `.nvim/fterm` in the repos you used.
+
+### Linux
+
+InOut runs on Linux. Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (`wl-clipboard` is the package that has `wl-copy`), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing the terminal doesn't stop the tabs. Updates are on, as on the Mac.
+
+If emoji draw badly, `inout setup` offers the fontconfig fix, or set "Icons in notifications and history" to shapes in Settings.
+
+## Updating tabs
 
 Updating a tab moves it to the new build. Press the prefix then `L`, take "Update tab to the newest InOut" or "Update all tabs to the newest InOut" in the palette, or ask an agent to. It always asks first.
 
@@ -24,13 +57,7 @@ Updating a tab moves it to the new build. Press the prefix then `L`, take "Updat
 - **A Claude tab whose program starts again** uses `claude --resume`, carrying on with the same conversation, only when its session id is known. Otherwise it starts with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way.
 - **A program that ignores being hung up** is stopped after 5 s.
 
-While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something, or when no session is open. InOut says so when it drops something. `ctrl+c` leaves.
-
-When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Once the window is open, going to a tab that isn't back yet moves it to the front, and everything you type for it, enter included, is kept until it is.
-
-A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once. So does one reopened from Closed tabs.
-
-What moves to a new build by itself, after an update, `make install`, or `inout restart` once another build is in `~/.local/bin`:
+What moves to a new build by itself, after an update, or `inout restart` once another build is in `~/.local/bin`:
 
 | What | Moves to the new build |
 |---|---|
@@ -44,25 +71,10 @@ What moves to a new build by itself, after an update, `make install`, or `inout 
 
 To start one view again by hand, go to it and press the prefix then `L`: a forum, a board, notes, or a plugin's tab in a float. A forum or board with something half written is left, and says so. InOut can't see into a plugin's tab, so the question warns you. It goes by the installed file and not only the version, so two builds of the same commit (`-dirty`) count as different.
 
-### inout setup
+## While InOut starts
 
-`inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
+While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something, or when no session is open. InOut says so when it drops something. `ctrl+c` leaves.
 
-- finds Claude Code and adds InOut's hooks and MCP server to it (see [Claude in a tab](sessions.md#claude-in-a-tab)), moving them if InOut has moved. With no Claude Code, it leaves Claude's settings alone and says which other agents it found, such as Codex, and how to start one. Install Claude Code later and run it again to connect it. With no agent at all, it says how to install one and exits 1.
-- offers to add `~/.local/bin` to `PATH` in your shell's rc file when it isn't there.
-- says whether this build updates itself, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/inout").
-- on Linux, checks for a colour emoji font and offers to write a fontconfig file that makes it every font's fallback, then says which way copying works (`wl-copy`, `xclip`, `xsel`, or OSC 52 through the terminal).
+When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Once the window is open, going to a tab that isn't back yet moves it to the front, and everything you type for it, enter included, is kept until it is.
 
-`inout setup --uninstall` takes the Claude Code wiring out. `inout setup --undo-emoji-font` removes the fontconfig file InOut wrote. Separately, when the server starts it checks that Claude Code's hooks and MCP server still point at an InOut that exists, and repairs them if not, with a toast ("Moved Claude Code's InOut hooks to ~/.local/bin/inout"). A path that exists and is a different InOut build is left alone. It does nothing when `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` is set.
-
-### Updates
-
-A build updates itself when its version is exactly a release tag (`v0.4.0`, not `v0.4.0-3-gabc123`), it was built from the clone in `~/.local/share/inout/source`, and it's running from `~/.local/bin/inout`. The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`. It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute, no plugin's pop-up is open and InOut isn't waiting for an answer from you. Tabs keep running. A toast says "InOut updated to v0.4.1", or "InOut v0.4.1 didn't build, so this one stays" and which log says why if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs stay on the old build until you update them, with the prefix then `L`. What happened is in `update.log` and `update.json` in the state folder. With "Install updates automatically" off in Settings, none of this happens by itself, and a release already installed waits for it to be on again, or for `inout restart`. Turned on again, InOut looks at its next six-hourly check.
-
-`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on your own build it asks y/n first when there's a clone to update from, and otherwise says how to make one.
-
-### Linux
-
-InOut runs on Linux. Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (`wl-clipboard` is the package that has `wl-copy`), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing the terminal doesn't stop the tabs. Updates are on, as on the Mac.
-
-If emoji draw badly, `inout setup` offers the fontconfig fix, or set "Icons in notifications and history" to shapes in Settings.
+A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once. So does one reopened from Closed tabs.

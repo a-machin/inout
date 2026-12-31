@@ -78,6 +78,8 @@ With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the c
 
 When two colours are hard to tell apart, or one can't be read, the list of colours says so and `f` uses the nearest that works. In a window too small for the list, the theme you had shows until there's room again.
 
+### Themes
+
 `theme` in `settings.json` names one of the themes InOut comes with, or one of your own:
 
 | Dark | Light |
