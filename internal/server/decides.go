@@ -11,12 +11,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -57,11 +61,9 @@ func (s *Server) registerDecides() {
 		not := func(_ string, n int) bool { return !step(n) }
 		maps.DeleteFunc(p.Projects, not)
 		maps.DeleteFunc(p.Tabs, not)
-		back := map[string]string{} // the tabs reopened, and which each was
-		for id := range p.Tabs {
-			if r, ok := s.tabs.listedRecord(id); ok && r.Reopened != "" {
-				back[id] = r.Reopened
-			}
+		open := map[string]string{} // each tab there is, with the one it was reopened from
+		for _, t := range s.tabs.Listed() {
+			open[t.Record.ID] = t.Record.Reopened
 		}
 		s.plugMu.Lock()
 		if !s.running(c.Plugin) {
@@ -71,9 +73,10 @@ func (s *Server) registerDecides() {
 		was := s.decidesWas
 		s.decides, s.decidesWas = &p, &p
 		if was != nil {
-			was = s.withReopened(was, &p, back)
+			was = s.withReopened(was, &p, open)
 		}
 		s.plugMu.Unlock()
+		s.saveSteps()
 		s.sendDecides(s.windows())
 		s.sayRaised(was, &p)
 		return nil, nil
@@ -92,32 +95,75 @@ func stepIn(d *protocol.Decides, tab, project string) int {
 }
 
 // withReopened is was with the steps of the tabs reopened since, which had them
-// under another id: one that comes back on its own hasn't gone up. Each counts
-// once. back is each of those with the id it had. s.plugMu is held.
-func (s *Server) withReopened(was, now *protocol.Decides, back map[string]string) *protocol.Decides {
+// under another id as they closed: one that comes back on its own hasn't gone up.
+// Each counts once. open is each tab there is, with the one it was reopened from.
+// s.plugMu is held.
+func (s *Server) withReopened(was, now *protocol.Decides, open map[string]string) *protocol.Decides {
 	if s.stepsGone == nil {
 		s.stepsGone = map[string]int{}
 	}
 	for id, n := range was.Tabs {
-		if _, still := now.Tabs[id]; !still {
+		if _, there := open[id]; !there {
 			s.stepsGone[id] = n
 		}
 	}
 	out := *was
 	out.Tabs = either(was.Tabs, nil)
-	for id, old := range back {
-		_, has := was.Tabs[id]
-		if _, had := s.stepsGone[id]; has || had {
-			continue // it has had its own since it came back
+	for id, old := range open {
+		n, gone := s.stepsGone[old]
+		if !gone {
+			continue
 		}
-		if n, gone := s.stepsGone[old]; gone {
-			out.Tabs[id] = n
-			delete(s.stepsGone, old)
-		} else if n, open := was.Tabs[old]; open {
-			out.Tabs[id] = n
+		delete(s.stepsGone, old)
+		if _, had := was.Tabs[id]; !had {
+			if _, has := now.Tabs[id]; has {
+				out.Tabs[id] = n
+			}
 		}
 	}
 	return &out
+}
+
+// savedSteps is what's kept of the steps over a restart.
+type savedSteps struct {
+	Last *protocol.Decides `json:"last"`
+	Gone map[string]int    `json:"gone,omitempty"` // as stepsGone
+}
+
+// loadSteps has the first steps the plugin says compared with the last ones the
+// server before this heard. Without them there's nothing to compare with.
+func (s *Server) loadSteps() {
+	data, err := os.ReadFile(paths.StepsSaid())
+	var was savedSteps
+	if err == nil {
+		err = json.Unmarshal(data, &was)
+	}
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("server: how much sessions decided before can't be read, so a step that went up meanwhile isn't said: %v", err)
+		}
+		return
+	}
+	if was.Last == nil || !step(was.Last.Default) {
+		return
+	}
+	s.plugMu.Lock()
+	s.decidesWas, s.stepsGone = was.Last, was.Gone
+	s.plugMu.Unlock()
+}
+
+func (s *Server) saveSteps() {
+	s.stepsFile.Lock() // so the newest is written last
+	defer s.stepsFile.Unlock()
+	s.plugMu.Lock()
+	data, err := json.Marshal(savedSteps{Last: s.decidesWas, Gone: s.stepsGone})
+	s.plugMu.Unlock()
+	if err == nil {
+		err = store.WriteFile(paths.StepsSaid(), data)
+	}
+	if err != nil {
+		log.Printf("server: how much sessions decide can't be kept: %v", err)
+	}
 }
 
 // sayRaised tells the user of what decides more in now than in was, whoever
@@ -125,7 +171,7 @@ func (s *Server) withReopened(was, now *protocol.Decides, back map[string]string
 // follows its project isn't said apart from it.
 func (s *Server) sayRaised(was, now *protocol.Decides) {
 	if was == nil {
-		return // the first since InOut started, so there's nothing to compare it with
+		return // the first ever, so there's nothing to compare it with
 	}
 	var lines []raisedLine
 	if was.Default < now.Default {

@@ -251,10 +251,13 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			en.promptedAt = now
 			e.Own = en.ownLocked(e.Prompt)
 		}
-		typed := en.tab.Record.Kind != "claude"
+		typed, before := en.tab.Record.Kind != "claude", en.tab.Record.Ended
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if r := &en.tab.Record; typed && r.Kind == "claude" {
+			r.Ended = nil
 			switch {
+			case before != nil && before.PID == pid: // it never ended, so nobody has started one
+				r.Sent, r.SentBy = before.Sent, before.SentBy
 			case r.Sent && r.SentBy == r.ID: // started by what the last one left, so placed as that was
 			case r.Sent && r.SentBy != "":
 				r.Placed = placedBy(r.SentBy) // an agent that types claude in a shell has started that session
@@ -430,6 +433,9 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 // one A didn't end is resumed by the next restore.
 func endClaude(r *store.TabRecord, id string, byUser bool) {
 	sentBy := r.SentBy
+	if r.Claude != nil && r.Claude.PID > 0 {
+		r.Ended = &store.EndedClaude{PID: r.Claude.PID, Sent: r.Sent, SentBy: r.SentBy}
+	}
 	r.Kind = "shell"
 	r.Claude = nil
 	r.ClaudeSession = ""

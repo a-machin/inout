@@ -667,6 +667,7 @@ type tabParam struct {
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
 	s.registerDecides()
+	s.loadSteps()
 	s.registerListMethods()
 	s.registerInputMethods()
 	s.registerPanelMethods()

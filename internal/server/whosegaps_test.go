@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -47,6 +48,7 @@ func TestTheUsersClaudeWhereAnAgentsWas(t *testing.T) {
 		ts.Hook(id, pid, claude.Event{Name: "SessionStart", SessionID: session})
 		p := ts.Get(id).Record.Placed
 		ts.Hook(id, pid, claude.Event{Name: "SessionEnd", SessionID: session, Reason: "prompt_input_exit"})
+		ts.update(id, func(r *store.TabRecord) bool { r.Ended = &store.EndedClaude{PID: 1}; return true }) // the next is another process
 		return p
 	}
 	ts.sentBy(id, one)
@@ -217,11 +219,11 @@ func TestAReopenedStepIsntSaid(t *testing.T) {
 		}
 		return n
 	}
-	back, _ := sessionTab(t, ts, ts.Get(one).Record.Cwd, "1C1", claude.Working)
-	ts.update(back, func(r *store.TabRecord) bool { r.ProjectID, r.Reopened = project, "old"; return true })
 	steps(map[string]int{"old": 4})
 	was := n()
 	steps(nil)
+	back, _ := sessionTab(t, ts, ts.Get(one).Record.Cwd, "1C1", claude.Working)
+	ts.update(back, func(r *store.TabRecord) bool { r.ProjectID, r.Reopened = project, "old"; return true })
 	steps(map[string]int{back: 4})
 	if n() != was {
 		t.Error("reopened on its own step, it was said to have gone up")
@@ -242,5 +244,115 @@ func TestACommandThatHasGoneIsntTheUsers(t *testing.T) {
 	}
 	if srv.usersOwn(noPID, id, nil) {
 		t.Error("one that has gone is")
+	}
+}
+
+// A Claude said to have ended that goes on sending hooks never did, so what the
+// user types in it changes nothing about who started it.
+func TestAClaudeThatNeverEndedStaysItsStarters(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	id := usersShellIn(t, srv, one, project)
+	pid := ts.Get(id).Term.ProgramPID()
+	hook := func(name string) { ts.Hook(id, pid, claude.Event{Name: name, SessionID: "s1", Reason: "other"}) }
+	ts.sentBy(id, one)
+	ts.sent(id, true)
+	hook("SessionStart")
+	hook("SessionEnd")
+	ts.sent(id, false) // what the user types into it, as InOut takes it for a shell
+	hook("UserPromptSubmit")
+	r := ts.Get(id).Record
+	if r.Placed == nil || r.Placed.By != one {
+		t.Errorf("it's placed %+v, want it by %q still", r.Placed, one)
+	}
+	if !r.Sent || r.SentBy != one {
+		t.Errorf("the line that started it is by %q (sent %v), want %q", r.SentBy, r.Sent, one)
+	}
+}
+
+// What follows a Claude on a line an agent sent is that line's still, so an answer
+// typed into it isn't a line of the user's own.
+func TestAnAnswerToWhatFollowsAnAgentsClaude(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	for _, agents := range []bool{true, false} {
+		id := usersShellIn(t, srv, one, project)
+		pid := ts.Get(id).Term.ProgramPID()
+		if agents {
+			ts.sentBy(id, one)
+			ts.sent(id, true)
+		}
+		ts.Hook(id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+		ts.Hook(id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "prompt_input_exit"})
+		eventually(t, busy, "the prompt", func() bool { return shellAtPrompt(ts.Get(id).Record, ts.Get(id).Term) })
+		ts.Get(id).Term.Paste("sleep 60")
+		ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter})
+		eventually(t, busy, "the next command", func() bool {
+			front := proc.Args(proc.Front(pid))
+			return len(front) > 0 && front[0] == "sleep"
+		})
+		ts.update(id, func(r *store.TabRecord) bool { r.Draft = true; return true })
+		if entersOwn(ts.Get(id)) == agents {
+			t.Errorf("after a line that was an agent's (%v), an answer is taken for the user's own line: %v", agents, !agents)
+		}
+	}
+}
+
+func decidesSaid(srv *Server) (out []string) {
+	for _, n := range srv.history.list() {
+		if strings.Contains(n.Text, "now decides") {
+			out = append(out, n.Name+" "+n.Text)
+		}
+	}
+	return out
+}
+
+// Only the step a session had as it closed is what it comes back on.
+func TestAReopenedSessionRaisedLaterIsSaid(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	steps := func(tabs map[string]int) {
+		saySteps(t, srv, map[string]any{"projects": map[string]int{project: 2}, "tabs": tabs, "default": 1})
+	}
+	steps(map[string]int{one: 4})
+	was := len(decidesSaid(srv))
+	steps(nil) // on its project's again, and still open
+	back, _ := sessionTab(t, ts, ts.Get(one).Record.Cwd, "1C1", claude.Working)
+	ts.Close(one)
+	eventually(t, busy, "it to close", func() bool { return ts.Get(one) == nil })
+	ts.update(back, func(r *store.TabRecord) bool { r.ProjectID, r.Reopened = project, one; return true })
+	steps(nil)
+	steps(map[string]int{back: 4})
+	if got := decidesSaid(srv); len(got) != was+1 {
+		t.Errorf("raised once it was back, the notifications say %q", got)
+	}
+}
+
+// A step that's higher than the last InOut knew is said once, and one that's as it
+// was isn't, also for a session that comes back later.
+func TestAStepThatWentUpWhileInOutWasDown(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	saySteps(t, srv, map[string]any{"projects": map[string]int{project: 2}, "tabs": map[string]int{one: 3, "closed": 4}, "default": 1})
+	saySteps(t, srv, map[string]any{"projects": map[string]int{project: 2}, "tabs": map[string]int{one: 3}, "default": 1})
+	was := len(decidesSaid(srv))
+	again := func() { // as another server would start
+		srv.plugMu.Lock()
+		srv.decides, srv.decidesWas, srv.stepsGone = nil, nil, nil
+		srv.plugMu.Unlock()
+		srv.loadSteps()
+	}
+	again()
+	ts.update(one, func(r *store.TabRecord) bool { r.Reopened = "another"; return true })
+	back, _ := sessionTab(t, ts, ts.Get(one).Record.Cwd, "1C1", claude.Working)
+	ts.update(back, func(r *store.TabRecord) bool { r.ProjectID, r.Reopened = project, "closed"; return true })
+	same := map[string]any{"projects": map[string]int{project: 2}, "tabs": map[string]int{one: 3, back: 4}, "default": 1}
+	saySteps(t, srv, same)
+	if got := decidesSaid(srv); len(got) != was {
+		t.Fatalf("nothing went up, and the notifications say %q", got)
+	}
+	again()
+	higher := map[string]any{"projects": map[string]int{project: 2}, "tabs": map[string]int{one: 4, back: 4}, "default": 1}
+	saySteps(t, srv, higher)
+	again()
+	saySteps(t, srv, higher)
+	if got := decidesSaid(srv); len(got) != was+1 {
+		t.Errorf("gone up while InOut was down, the notifications say %q", got)
 	}
 }

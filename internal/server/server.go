@@ -539,7 +539,8 @@ type Server struct {
 	attention   map[string]map[string]pluginCall // by tab, then plugin id
 	decides     *protocol.Decides                // what the Decisions plugin last said, nil while it hasn't
 	decidesWas  *protocol.Decides                // the same, kept while the plugin is off
-	stepsGone   map[string]int                   // the step of each tab that had its own and is no longer in it
+	stepsGone   map[string]int                   // the step each closed tab had of its own
+	stepsFile   sync.Mutex                       // held while they're saved
 	stuckAgain  stuckAgain
 	callTimes   callTimes
 	popups      map[string]*popup

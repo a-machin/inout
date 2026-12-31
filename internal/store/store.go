@@ -156,6 +156,8 @@ type TabRecord struct {
 	// SentBy is the tab of the agent whose doing that line was, while Sent, "" when
 	// it isn't known.
 	SentBy string `json:"sentBy,omitempty"`
+	// Ended is the last Claude that ended here, until another starts.
+	Ended *EndedClaude `json:"ended,omitempty"`
 	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
 	// program only waits, and the conversation is resumed when it is needed.
 	Asleep bool `json:"asleep,omitempty"`
@@ -318,6 +320,14 @@ func (r TabRecord) InBar() bool {
 // InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
 // or a float's own shell or plugin's tab.
 func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell || r.SpaceTab() }
+
+// EndedClaude is a Claude that was said to have ended: its process, and the tab's
+// Sent and SentBy until then. One that goes on after all gets those back.
+type EndedClaude struct {
+	PID    int    `json:"pid"`
+	Sent   bool   `json:"sent,omitempty"`
+	SentBy string `json:"sentBy,omitempty"`
+}
 
 // How an agent put a tab where it is.
 const (
