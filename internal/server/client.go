@@ -447,6 +447,7 @@ func (c *client) handle(m protocol.Message) bool {
 				return
 			}
 			c.srv.tabs.keyed(id)
+			c.srv.tabs.userIn(id, true)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
@@ -463,6 +464,7 @@ func (c *client) handle(m protocol.Message) bool {
 			}
 			if m.Text != "" {
 				c.srv.drafting(id, true)
+				c.srv.tabs.userIn(id, true)
 			}
 			tm.Paste(m.Text)
 		})
@@ -488,7 +490,12 @@ func (c *client) handle(m protocol.Message) bool {
 			})
 			return true
 		}
-		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
+		c.inputIn(m, "a mouse event", func(id string, tm *term.Term) {
+			if m.Mouse.Kind == protocol.MousePress && len(tm.Modes().Mouse) > 0 {
+				c.srv.tabs.userIn(id, true)
+			}
+			tm.Mouse(*m.Mouse)
+		})
 	case protocol.TypeHistory:
 		// A window left scrolled back on a busy tab asks for history on
 		// every screen, so asking isn't a sign A is there. What A does to

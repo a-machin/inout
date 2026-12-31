@@ -15,7 +15,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -459,14 +458,7 @@ func underAnAgent(pid int, tab *Tab) bool {
 	if tab.Term == nil {
 		return false
 	}
-	lib := agent.Open(paths.Agents())
-	list, _ := lib.Agents()
-	var programs []string
-	for _, a := range list {
-		if d, _, err := lib.Get(a.ID); err == nil && !slices.Contains(shells, d.Program()) && !slices.Contains(runners, d.Program()) {
-			programs = append(programs, d.Program())
-		}
-	}
+	programs := knownAgents()
 	top, there := tab.Term.ProgramPID(), proc.Session(pid)
 	for ; pid > 1; pid = proc.Parent(pid) {
 		args := proc.Args(pid)

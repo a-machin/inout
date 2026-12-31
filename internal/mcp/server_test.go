@@ -282,6 +282,16 @@ func TestOpErrorsAreToolErrors(t *testing.T) {
 	}
 }
 
+func TestKeysGoAsTheyAre(t *testing.T) {
+	f := startFake(t)
+	if got, isErr := callTool(t, connect(t, "tab1"), "send_to_tab", map[string]any{"id": "x", "keys": []string{"escape", ":"}}); isErr {
+		t.Fatalf("send_to_tab gave %q", got)
+	}
+	if calls := f.got(); len(calls) != 1 || string(calls[0].Args) != `{"id":"x","keys":["escape",":"]}` {
+		t.Fatalf("the server got %+v", calls)
+	}
+}
+
 // offer_file waits for A's pick like inout offer, and gives a relative
 // path as a full one.
 func TestOfferFileWaits(t *testing.T) {

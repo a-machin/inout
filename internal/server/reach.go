@@ -108,6 +108,9 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 	if err := sentHides(s.tabs.Get(id), text); err != nil {
 		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
 	}
+	if err := pasteTakesKeys(s.tabs.Get(id), text); err != nil {
+		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
+	}
 	return s.queueText(id, by, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
 			return err
@@ -125,6 +128,12 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		}
 		if why != nil {
 			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
+		}
+		if err := pasteTakesKeys(tab, text); err != nil { // its program may have turned that on since
+			return fmt.Errorf("%s %w", s.calledTab(id), err)
+		}
+		if (enter || runsALine(text)) && openedBy(from, tab.Record) && !(tab.Record.Draft && !tab.Record.DraftLeft) && shellAtPrompt(tab.Record, tab.Term) {
+			s.tabs.userIn(id, false) // what runs next is the session's own
 		}
 		return nil
 	}, func() { s.acted(caller, id, "typed", "") })()

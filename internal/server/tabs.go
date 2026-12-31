@@ -1815,6 +1815,21 @@ func (ts *Tabs) keyed(id string) {
 	}
 }
 
+// userIn keeps whether the user has pressed a key in tab id since a session last ran
+// something there (pressHeld).
+func (ts *Tabs) userIn(id string, on bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	changed := e != nil && e.tab.Record.UserIn != on
+	if changed {
+		e.tab.Record.UserIn = on
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
+	}
+}
+
 // watch follows one tab's Term until stop is closed or the tab goes.
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
