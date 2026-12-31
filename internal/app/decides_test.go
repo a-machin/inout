@@ -134,7 +134,7 @@ func TestASessionGoesBackToItsProjects(t *testing.T) {
 	if m := h.srv.last(t, protocol.TypeDecides); m.Tab != "b" || m.Index != 0 {
 		t.Errorf("u sent %+v", m)
 	}
-	if !strings.Contains(h.plain(), "u use the project's") || !strings.Contains(h.plain(), "tab the whole project") {
+	if !strings.Contains(h.plain(), "u use the project's for what it decides") || !strings.Contains(h.plain(), "tab the whole project") {
 		t.Errorf("at 80 columns it doesn't say how:\n%s", h.plain())
 	}
 	h = slidersOn(t, 80, 24, "a")
