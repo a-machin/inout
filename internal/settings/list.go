@@ -16,9 +16,9 @@ import (
 )
 
 // This file is the one list of settings. The settings page, the checks on
-// settings.json, its schema and the test of the README's table come from it.
+// settings.json, its schema and the test of the guide's table come from it.
 // A new setting is a field in Settings, its default, an entry here and a row
-// in the README: the tests fail until all four agree.
+// in the guide: the tests fail until all four agree.
 
 // Kind is what a setting holds, which says how it's shown and changed.
 type Kind string
@@ -48,7 +48,7 @@ type Choice struct {
 	Label string
 }
 
-// Setting is one setting: what the page, the checks and the README say of it.
+// Setting is one setting: what the page, the checks and the guide say of it.
 type Setting struct {
 	Name  string   // as in settings.json, dotted inside an object
 	Old   []string // names it had before, still read
@@ -69,7 +69,7 @@ type Setting struct {
 	Unset          string // what an empty one is shown as: what is used then
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
-	DefaultIs      string // the default in the README's words, when it depends on the computer
+	DefaultIs      string // the default in the guide's words, when it depends on the computer
 	Costs          bool   // it has InOut spend the user's plan by itself, so it's only changed where About shows whole
 	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
@@ -203,7 +203,7 @@ var list = []Setting{
 		Find:  "key popup delay milliseconds hotkey timeout menu faster",
 		field: func(s *Settings) any { return &s.KeyPopup.DelayMs }},
 	{Name: "keys", Group: "Keys", Label: "Your own shortcuts", Kind: Table, Unit: "changed", Unset: "nothing changed", Applies: Now,
-		About: "Change the key for anything InOut does. For example, \"keys\": {\"forum\": \"prefix F\"} opens the forum with the first key of a shortcut, then F. InOut's README lists the names.",
+		About: "Change the key for anything InOut does. For example, \"keys\": {\"forum\": \"prefix F\"} opens the forum with the first key of a shortcut, then F. InOut's docs list the names.",
 		Find:  "your own keys keyboard hotkey rebind remap bindings",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
 	{Name: "wheelLines", Group: "Keys", Label: "Mouse wheel speed", Kind: Number, Min: 1, Max: MaxWheelLines, Step: 1,

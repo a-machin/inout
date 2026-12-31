@@ -1,8 +1,8 @@
 #!/bin/sh
 # A throwaway InOut, to try something by hand without touching your own. Use
-# this rather than a script that sets up and stops one itself: on 24 December
-# one of those opened a tab in the real InOut, as INOUT_SOCKET was still set, and
-# on 30 December one with an empty folder variable stopped every program there was.
+# this rather than a script that sets up and stops one itself, as
+# those can reach your real InOut: one opened a tab in it, as INOUT_SOCKET was
+# still set, and one with an empty folder variable stopped every program there was.
 #
 #   scripts/throwaway new                      builds this checkout, and prints the new folder
 #   scripts/throwaway run <folder> inout       its window, in this terminal

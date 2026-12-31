@@ -2,13 +2,14 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// Every inout command the README and the docs name is one it has, with its
+// Every inout command the guide and the docs name is one it has, with its
 // subcommand and flags, so one renamed or taken out fails here. Those that
 // aren't run by hand need only be there.
 func TestEveryCommandTheDocsNameExists(t *testing.T) {
@@ -17,7 +18,11 @@ func TestEveryCommandTheDocsNameExists(t *testing.T) {
 		internal = append(internal, c.name)
 	}
 	seen := 0
-	for _, file := range []string{"../../README.md", "../../docs/plugins.md", "../../docs/agents.md", "../../docs/design-guidelines.md"} {
+	files, err := filepath.Glob("../../docs/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range append(files, "../../README.md", "../../CONTRIBUTING.md") {
 		text, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

@@ -975,15 +975,15 @@ func TestCtrlSpaceAfterPrefix(t *testing.T) {
 	}
 }
 
-// The README lists every action the keys setting can name, and no others.
+// docs/settings.md lists every action the keys setting can name, and no others.
 func TestReadmeNamesEveryAction(t *testing.T) {
-	b, err := os.ReadFile("../../README.md")
+	b, err := os.ReadFile("../../docs/settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, list, ok := strings.Cut(string(b), " The names are `new-tab`")
 	if list, _, _ = strings.Cut(list, ". "); !ok {
-		t.Fatal("the README has no list of action names")
+		t.Fatal("the settings page of the docs has no list of action names")
 	}
 	named := map[Action]bool{NewTab: true} // in the words cut away
 	for i, name := range strings.Split(list, "`") {
@@ -996,12 +996,12 @@ func TestReadmeNamesEveryAction(t *testing.T) {
 			continue // go-to-tab-1 to go-to-tab-9
 		}
 		if !named[a] {
-			t.Errorf("the README's action names leave out %s", a)
+			t.Errorf("the settings page of the docs's action names leave out %s", a)
 		}
 		delete(named, a)
 	}
 	for a := range named {
-		t.Errorf("the README names %s, which isn't an action", a)
+		t.Errorf("the settings page of the docs names %s, which isn't an action", a)
 	}
 }
 

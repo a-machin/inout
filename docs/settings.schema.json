@@ -180,7 +180,7 @@
         "type": "string"
       },
       "default": {},
-      "description": "Change the key for anything InOut does. For example, \"keys\": {\"forum\": \"prefix F\"} opens the forum with the first key of a shortcut, then F. InOut's README lists the names.",
+      "description": "Change the key for anything InOut does. For example, \"keys\": {\"forum\": \"prefix F\"} opens the forum with the first key of a shortcut, then F. InOut's docs list the names.",
       "title": "Your own shortcuts",
       "type": "object"
     },

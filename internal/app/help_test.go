@@ -150,7 +150,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	if l := helpLine(t, h, "g"); !strings.Contains(l, "needs you") {
 		t.Errorf("what needs you doesn't show its prefix key: %q", l)
 	}
-	// Joined with spaces, as the README's paragraphs are wrapped to the width.
+	// Joined with spaces, as the guide's paragraphs are wrapped to the width.
 	page := strings.Join(strings.Fields(strings.Join(h.m.helpLines().plain, " ")), " ")
 	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout setup", "goes to the toast's session",
 		"other than the one you're on", "editorMode"} {
@@ -159,10 +159,10 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 		}
 	}
 	// The Install and Keys sections the page leaves out.
-	readme := strings.Join(strings.Fields(inout.Readme), " ")
+	readme := strings.Join(strings.Fields(inout.Guide), " ")
 	for _, want := range []string{"only when its session id is known", "the floats' shells included", "| `g` | Go to what needs you |"} {
 		if !strings.Contains(readme, want) {
-			t.Errorf("the README lacks %q", want)
+			t.Errorf("the guide lacks %q", want)
 		}
 	}
 }
@@ -446,12 +446,12 @@ func TestHelpThenReadme(t *testing.T) {
 	h := start(t, testSettings(t), 120, 60, threeTabs)
 	h.press("ctrl+shift+?")
 	plain := h.m.helpLines().plain
-	at := slices.IndexFunc(plain, func(l string) bool { return strings.TrimSpace(l) == "…then the README" })
+	at := slices.IndexFunc(plain, func(l string) bool { return strings.TrimSpace(l) == "…then the guide" })
 	if at < 0 {
-		t.Fatalf("no …then the README line:\n%s", strings.Join(plain, "\n"))
+		t.Fatalf("no …then the guide line:\n%s", strings.Join(plain, "\n"))
 	}
 	var first string
-	for _, l := range strings.Split(inout.Readme, "\n") {
+	for _, l := range strings.Split(inout.Guide, "\n") {
 		if name, ok := strings.CutPrefix(l, "## "); ok && !helpSkips[name] {
 			first = name
 			break
@@ -459,7 +459,7 @@ func TestHelpThenReadme(t *testing.T) {
 	}
 	next := slices.IndexFunc(plain[at+1:], func(l string) bool { return strings.TrimSpace(l) != "" })
 	if next < 0 || strings.TrimSpace(plain[at+1+next]) != first {
-		t.Errorf("after the README line comes %q, want %q", plain[at+1+next], first)
+		t.Errorf("after the guide line comes %q, want %q", plain[at+1+next], first)
 	}
 	if bottom := strings.Split(h.plain(), "\n"); strings.Contains(strings.Join(bottom, "\n"), "d dock") {
 		t.Error("the stale d dock footer is back")
@@ -542,7 +542,7 @@ func TestHelpVimOff(t *testing.T) {
 	h := start(t, s, 200, 60, threeTabs)
 	h.press("ctrl+shift+?")
 	page := strings.Join(h.m.helpLines().plain, "\n")
-	keyList, _, _ := strings.Cut(page, "…then the README")
+	keyList, _, _ := strings.Cut(page, "…then the guide")
 	if strings.Contains(keyList, "za") || strings.Contains(keyList, "j k / arrows") {
 		t.Errorf("help lists vim's keys with vim off:\n%s", keyList)
 	}
@@ -678,11 +678,11 @@ func TestHelpBackground(t *testing.T) {
 	}
 }
 
-// The README under the key list is read with vim off too, so a paragraph
+// The guide under the key list is read with vim off too, so a paragraph
 // that names j or k says they're vim's.
 func TestHelpReadmeNamesVimKeysOnlyAsVims(t *testing.T) {
 	plain := lipgloss.NewStyle()
-	for _, l := range readmeLines(inout.Readme, plain, plain, plain) {
+	for _, l := range readmeLines(inout.Guide, plain, plain, plain) {
 		l = ansi.Strip(l)
 		typed := strings.Contains(l, "goes into the query") // j and k there are letters typed
 		if regexp.MustCompile(`\bj and k\b|\bj/k\b|\bor j\b|\bj, k\b`).MatchString(l) && !typed && !strings.Contains(strings.ToLower(l), "vim") {
@@ -705,7 +705,7 @@ func TestHelpNamesTheStripsKeys(t *testing.T) {
 	}
 }
 
-// Every key that does something in a list is in help and in the README, after
+// Every key that does something in a list is in help and in the guide, after
 // the key table itself and not a copy of it.
 func TestHelpHasEveryListKey(t *testing.T) {
 	km := keys.Resolve(testSettings(t))
@@ -729,7 +729,7 @@ func TestHelpHasEveryListKey(t *testing.T) {
 	}
 }
 
-// The README under the key list names the keys that are set, however it
+// The guide under the key list names the keys that are set, however it
 // writes them, and leaves a key that's still the default as it is.
 func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
 	was := keys.Resolve(testSettings(t))
@@ -768,13 +768,13 @@ func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
 		name, k, _ := strings.Cut(own, "=")
 		s := testSettings(t)
 		s.Keys = map[string]string{name: k}
-		got := readmeWithKeys(inout.Readme, was, keys.Resolve(s), keys.Action.Label)
+		got := readmeWithKeys(inout.Guide, was, keys.Resolve(s), keys.Action.Label)
 		if !slices.ContainsFunc(wants, func(want string) bool { return strings.Contains(got, want) }) {
 			t.Errorf("%s: help has none of %q", own, wants)
 		}
 	}
-	if got := readmeWithKeys(inout.Readme, was, was, keys.Action.Label); got != inout.Readme {
-		t.Error("with nothing changed the README isn't as it's written")
+	if got := readmeWithKeys(inout.Guide, was, was, keys.Action.Label); got != inout.Guide {
+		t.Error("with nothing changed the guide isn't as it's written")
 	}
 }
 
@@ -793,7 +793,7 @@ func TestHelpsReadmeNamesAPluginsKey(t *testing.T) {
 	}
 }
 
-// Help draws the README's markdown, so none of its marks show.
+// Help draws the guide's markdown, so none of its marks show.
 func TestHelpDrawsTheReadmesMarks(t *testing.T) {
 	plain := lipgloss.NewStyle()
 	draw := func(md string) string {
@@ -804,15 +804,15 @@ func TestHelpDrawsTheReadmesMarks(t *testing.T) {
 		t.Errorf("drew\n%s\nwant\n%s", got, want)
 	}
 	fenced := false
-	for _, l := range strings.Split(inout.Readme, "\n") {
+	for _, l := range strings.Split(inout.Guide, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "```") {
 			fenced = !fenced
 		}
 	}
 	if fenced {
-		t.Error("the README has a fenced block that isn't closed")
+		t.Error("the guide has a fenced block that isn't closed")
 	}
-	for _, l := range strings.Split(draw(inout.Readme), "\n") {
+	for _, l := range strings.Split(draw(inout.Guide), "\n") {
 		if strings.HasPrefix(l, "#") || strings.Contains(l, "](") || strings.Contains(l, "**") {
 			t.Errorf("a mark shows: %s", l)
 		}

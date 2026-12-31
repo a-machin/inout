@@ -39,7 +39,7 @@ func TestHistoryRecordsEachKindNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := ts.Get(id).Record.Cwd
-	if _, err := srv.offer(id, filepath.Join(cwd, "docs", "roadmap.md"), 0); err != nil {
+	if _, err := srv.offer(id, filepath.Join(cwd, "docs", "menu.md"), 0); err != nil {
 		t.Fatal(err)
 	}
 	srv.history.add(protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "built"})
@@ -60,7 +60,7 @@ func TestHistoryRecordsEachKindNewestFirst(t *testing.T) {
 	if got[3].Text != "ship it" {
 		t.Errorf("done says %q, want the prompt that started the turn", got[3].Text)
 	}
-	if got[4].Text != "which distro is home?" || got[2].Text != "check the README" || got[1].Text != "docs/roadmap.md" {
+	if got[4].Text != "which distro is home?" || got[2].Text != "check the README" || got[1].Text != "docs/menu.md" {
 		t.Errorf("texts %q, %q, %q", got[4].Text, got[2].Text, got[1].Text)
 	}
 	if got[0].Plugin != "Tally" {

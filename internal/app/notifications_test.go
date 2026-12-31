@@ -300,7 +300,7 @@ func TestListWordingByKind(t *testing.T) {
 		{noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Decisions revamp"}, "# 3 forum posts · Decisions revamp"},
 		{noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 1}, "# 1 forum post"},
 		{noteRow{Glyph: "·", Kind: protocol.NotifyStopped, Who: "5J1", What: "its program exited"}, "· 5J1 stopped: its program exited"},
-		{noteRow{Glyph: "·", Kind: protocol.NotifyOffer, Who: "5J1", What: "docs/roadmap.md"}, "· 5J1 offered docs/roadmap.md"},
+		{noteRow{Glyph: "·", Kind: protocol.NotifyOffer, Who: "5J1", What: "docs/menu.md"}, "· 5J1 offered docs/menu.md"},
 		{noteRow{Glyph: "◆", Kind: protocol.NotifyPlugin, Who: "Decisions", What: "2 to answer"}, "◆ Decisions 2 to answer"},
 	}
 	for _, c := range rows {
