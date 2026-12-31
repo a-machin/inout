@@ -24,12 +24,12 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 | `down` / `ctrl+n` / `ctrl+j` | Next result |
 | `up` / `ctrl+p` / `ctrl+k` | Previous result |
 | `tab` / `shift+tab` | The first result of the next / previous group (going round) |
-| `enter` | Go to the highlighted result and close search: into the sessions list for a project, the terminal for a session, the project's forum for a post (a click does the same) |
+| `enter` | Go to the highlighted result and close search: into what it opens for a project, the terminal for a session, the project's forum for a post (a click does the same) |
 | `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new shell opened with `ctrl+t`, for example) |
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Before you type, the sessions you were on last come first (RECENT), then a few things you can do with what's open, each with its key: THIS SESSION has its changes, its timeline, split, rename and close, and on a shell, a project's harness or the top level it has what fits there. Type to search, and it lists matches in five groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below), ACTIONS, each with its key beside it, and SETTINGS (below). A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board", its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s project settings". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Before you type, the sessions you were on last come first (RECENT), then a few things you can do with what's open, each with its key: THIS SESSION has its changes, its timeline, split, rename and close, and on a shell, a project's harness or the top level it has what fits there. Type to search, and it lists matches in five groups: PROJECTS (go into one, and type in what it opens), SESSIONS of every project (open one), HISTORY (below), ACTIONS, each with its key beside it, and SETTINGS (below). A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board", its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s project settings". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |

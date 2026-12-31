@@ -54,7 +54,7 @@ func (m *Model) noteProject() {
 
 // lastProject switches the window to the project it was in most recently
 // other than this one, passing over any archived or deleted since. It lands
-// as SelectProject does, on the session last open there, or on the main
+// as picking it does, on the session last open there, or on the main
 // harness when that was open at the top level. With none, the bottom bar says
 // so and nothing moves.
 func (m *Model) lastProject() tea.Cmd {
@@ -64,7 +64,7 @@ func (m *Model) lastProject() tea.Cmd {
 		case id == "" && m.shell.visits.harness && m.topHarnessID() != "":
 			return m.GoToFixed("", "harness")
 		default:
-			return m.SelectProject(id)
+			return m.intoProject(id)
 		}
 	}
 	m.notice = noLastProject

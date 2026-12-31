@@ -137,10 +137,9 @@ func partWay(r store.TabRecord) bool {
 	return r.Claude != nil && (r.Claude.State == claude.Paused || r.Claude.State == claude.Error)
 }
 
-// askTour asks tab's session for a tour, as the user did. An error is why not,
-// to follow "it".
-func (s *Server) askTour(tab string) error {
-	t := s.tabs.Get(tab)
+// tourRefused is why tab's session can't be asked for a tour, to follow "it", as
+// far as its record says.
+func (s *Server) tourRefused(t *Tab) error {
 	if t == nil {
 		return errors.New("has closed")
 	}
@@ -149,6 +148,34 @@ func (s *Server) askTour(tab string) error {
 	}
 	if partWay(t.Record) {
 		return errors.New("stopped part way through its work: it can write one once it has finished")
+	}
+	return nil
+}
+
+// tourWouldFail is tourRefused and what typeResting would find, so that the user
+// isn't asked to say yes to what can't be done. typeResting still looks again.
+func (s *Server) tourWouldFail(tab string) error {
+	t := s.tabs.Get(tab)
+	if err := s.tourRefused(t); err != nil {
+		return err
+	}
+	switch {
+	case s.up(tab) && mayBeBusy(t.Record):
+		return errNotKnownIdle
+	case !s.up(tab) || !claudeAtPrompt(t):
+		return errNoPrompt
+	case s.wakeFactsOf(tab).Draft:
+		return errHeldDraft
+	}
+	return nil
+}
+
+// askTour asks tab's session for a tour, as the user did. An error is why not,
+// to follow "it".
+func (s *Server) askTour(tab string) error {
+	t := s.tabs.Get(tab)
+	if err := s.tourRefused(t); err != nil {
+		return err
 	}
 	permit, err := s.spend.Asked(context.Background(), spend.Tour)
 	if err != nil {
@@ -175,18 +202,30 @@ func (s *Server) askTour(tab string) error {
 	return nil
 }
 
+// noTour is what the user is told of err, after what.
+func (s *Server) noTour(tab, what string, err error) string {
+	if t := s.tabs.Get(tab); t != nil && t.Record.Asleep {
+		return what + ": it's asleep. Open it, then ask again"
+	}
+	return what + ": it " + strings.TrimSuffix(err.Error(), ".")
+}
+
 // tour answers a window: with Tab's stops and the code as it is now, or, for
-// TourAsk, by asking its session for a tour. It reads files, so never on the
-// window's reader.
+// TourAsk, by asking its session for a tour, or for TourCan, with whether that
+// would work. It reads files, so never on the window's reader.
 func (c *client) tour(m protocol.Message) {
 	if m.Name == protocol.TourAsk {
 		if err := c.srv.askTour(m.Tab); err != nil {
-			said := "No tour was asked for: it " + strings.TrimSuffix(err.Error(), ".")
-			if t := c.srv.tabs.Get(m.Tab); t != nil && t.Record.Asleep {
-				said = "No tour was asked for: it's asleep. Open it, then ask again"
-			}
-			c.send(protocol.Message{Type: protocol.TypeInfo, Text: said})
+			c.send(protocol.Message{Type: protocol.TypeInfo, Text: c.srv.noTour(m.Tab, "No tour was asked for", err)})
 		}
+		return
+	}
+	if m.Name == protocol.TourCan {
+		reply := protocol.Message{Type: protocol.TypeTour, ID: m.ID, Tab: m.Tab, Name: m.Name}
+		if err := c.srv.tourWouldFail(m.Tab); err != nil {
+			reply.Text = c.srv.noTour(m.Tab, "It can't be asked for a tour now", err)
+		}
+		c.send(reply)
 		return
 	}
 	reply := protocol.Message{Type: protocol.TypeTour, ID: m.ID, Tab: m.Tab}

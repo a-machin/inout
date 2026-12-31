@@ -44,6 +44,7 @@ make test
 The first runs one package. The second runs the tests with either word in their name: keep the brackets round the whole pattern, and check that the count it ends with isn't 0. The third runs everything, which takes a long time, as `internal/server` alone can take 25 minutes on a busy machine.
 
 - `scripts/test -base ./internal/app -run '^TestName$'` runs one test without your change, to see whether it failed before it.
+- Twice a day, when nothing is building, it deletes what Go's build cache on your computer hasn't used for 12 hours, other projects' files too. `INOUT_TEST_TRIM=off` stops that.
 - `make lint` runs `go vet`.
 - `make test-linux` runs the tests in a Linux container, and needs Docker.
 - Many tests in `internal/app` compare a whole screen with a file in `testdata`. When you change how something looks, read the difference first, then write the file again with `scripts/test ./internal/app -run '^TestName$' -update`.

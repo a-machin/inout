@@ -42,23 +42,24 @@ var errUsersToOpen = errors.New("its worktree has gone, so only the user can ope
 
 // worktreeOf is the git worktree folder cwd is in, when that isn't its repo's
 // main folder, nil when it is or cwd is in no repo.
-func worktreeOf(cwd string) *store.Worktree {
-	top, gitdir := gitDirOf(cwd)
-	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
+func worktreeOf(cwd string) *store.Worktree { return gitPlaceOf(cwd).worktree() }
+
+// worktree is worktreeOf, of the folder p is for.
+func (p gitPlace) worktree() *store.Worktree {
+	if filepath.Base(filepath.Dir(p.gitdir)) != "worktrees" {
 		return nil
 	}
-	w := &store.Worktree{Dir: top}
-	if branch := headOf(gitdir); !shortCommit(branch) {
-		w.Branch = branch
+	w := &store.Worktree{Dir: p.top}
+	if !shortCommit(p.branch) {
+		w.Branch = p.branch
 	}
 	return w
 }
 
-// keepTree notes in tab id's record the worktree its folder cwd is in, which
+// keepTree notes in tab id's record tree, the worktree its folder cwd is in, which
 // can't be asked once that has gone. One being removed loses its files before
 // its folder, so a worktree isn't forgotten while the tab is where it was.
-func (ts *Tabs) keepTree(id, cwd string) {
-	tree := worktreeOf(cwd)
+func (ts *Tabs) keepTree(id, cwd string, tree *store.Worktree) {
 	if tree == nil && !isFolder(cwd) {
 		return
 	}

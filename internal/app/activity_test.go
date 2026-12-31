@@ -57,7 +57,7 @@ func loadActivity(h *harness, cmd tea.Cmd) {
 		for _, c := range msg {
 			loadActivity(h, c)
 		}
-	case changesGit: // the next checkout is asked once this one has answered
+	case changesGit, changesRead: // the next checkout or session is read once this one has been
 		loadActivity(h, h.update(msg))
 	default:
 		h.update(msg)

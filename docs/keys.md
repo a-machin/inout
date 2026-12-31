@@ -33,11 +33,15 @@ Six areas can have the keys: Everything and Projects (the projects list), the se
 | `esc` / `q` | In a list, back to the session |
 | `ctrl+shift+b` | Go to the sessions list. In a window too narrow for the columns, slide the projects list out over the terminal, and again to put it away |
 
+**Going to a project.** Pick one in the palette, the project picker or search, click it in the projects list, or press the last project key, and the keys go to what it opens: the session you were on there, or its forum if that's what comes up. So you can type straight away. The bottom bar shows the key for its sessions list until you do: `ctrl+shift+b`, or `ctrl+shift+h` in a window too narrow to show the list (with the lists hidden by `ctrl+b` then `z`, press that first). A project with nothing open puts the keys in its sessions list.
+
+In the projects list itself, the moves and `1`-`9` keep the keys there, and `enter` goes on to the sessions list. Where the window has no room for the sessions list, a click on a project brings it out, with the keys in it.
+
 ### In the projects and sessions lists
 
 | Key | Action |
 | --- | --- |
-| `enter` | On a project, go into the sessions list; on a session, go to it in the terminal; on a repo's heading, go into its own project, or add one; on any other heading, fold it. A click does the same, but on a repo's arrow it folds |
+| `enter` | On a project, go on to the sessions list; on a session, go to it in the terminal; on a repo's heading, go into its own project, or add one; on any other heading, fold it. A click does the same, but on a repo's arrow it folds, and on a project it gives the keys to what opens (see "Going to a project" above) |
 | `1`-`9` | Go to the row with that number. In the projects list, `1` is the main harness and `2` to `9` are projects. In the sessions list they're sessions |
 | `space` | Fold or unfold a repo or a group (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (it opens in the projects list, see [Moving around](window.md#moving-around)) |

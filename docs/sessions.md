@@ -388,7 +388,7 @@ Press `ctrl+b` then `Y` for the timeline of the session you're on. For the edits
 
 Changes is a page in the session panel, with the columns and the bottom bar still showing. The timeline is a float, with a track along its bottom to click for an earlier or later event.
 
-In Changes, edits are grouped by session, newest first, with its branch:
+In Changes, edits are grouped by session, with its branch. The session you're on is first, then the one with the newest edit:
 
 - `enter` or a click opens one edit's patch in place, and again folds it.
 - The arrows move, and scroll a long patch. With vim keys on, `j`/`k` do too.
@@ -399,7 +399,7 @@ In Changes, edits are grouped by session, newest first, with its branch:
 
 The search, the open edit and side by side are kept for each project while the window is up. Next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) never open Changes, and from it they go to the tab after or before the one it was opened over.
 
-Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors. The edits show at once and git's part follows. If git hasn't answered for a checkout in 30 seconds the page says so, and `r` asks again. In a checkout that is your home folder, new files aren't listed, as finding them takes git a minute.
+Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors. Each session's edits show as they're read, the session you're on first, and the line at the top says how many have been read. Git's part follows once they all are. InOut keeps what it has read in memory, so opening Changes again shows it at once and reads only the sessions that have done something since. If git hasn't answered for a checkout in 30 seconds the page says so, and `r` asks again. In a checkout that is your home folder, new files aren't listed, as finding them takes git a minute.
 
 In the timeline, use the arrows to move, Enter for details, `/` to search, `r` to read again and Esc to go back. In an event's details, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
 

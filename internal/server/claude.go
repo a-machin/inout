@@ -196,12 +196,18 @@ func startedAsClaude(argv []string) bool {
 // tab's program, or, in a tab not started as claude, a child of it (a claude
 // typed in a shell). A claude -p that Claude runs is further down, so isn't.
 // A program the user said is in the tab counts as the tab's program does.
-func (o claudeOwner) startedIn(pid int) bool {
+func (o claudeOwner) startedIn(pid int) bool { return o.startedInBy(pid, proc.Parent) }
+
+// startedInBy is startedIn, asking parentOf for a process's parent.
+func (o claudeOwner) startedInBy(pid int, parentOf func(int) int) bool {
 	if o.other || pid <= 0 || o.program == 0 || !proc.Alive(pid) {
 		return false
 	}
-	parent := proc.Parent(pid)
-	return pid == o.program || (!o.asClaude && parent == o.program) ||
+	if pid == o.program {
+		return true // whatever started it: every tab's Claude is asked about every few seconds
+	}
+	parent := parentOf(pid)
+	return !o.asClaude && parent == o.program ||
 		o.tab != "" && (o.apart.tab(pid) == o.tab || o.apart.tab(parent) == o.tab)
 }
 

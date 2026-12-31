@@ -241,6 +241,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
 		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group, or peek at a session"},
 		helpRow{Keys: numbered, What: "go to the row with that number"},
+		helpRow{Keys: "pick a project", What: "your keys go to what it opens"},
 		helpRow{Keys: list(keys.Search), What: "search"},
 		helpRow{Keys: list(keys.NewProject), What: "new project (projects list)"},
 		helpRow{Keys: list(keys.ProjectSettings), What: "the project's settings"},

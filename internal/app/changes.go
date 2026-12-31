@@ -24,7 +24,6 @@ import (
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/perflog"
-	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
@@ -38,13 +37,6 @@ const (
 // gitWait is how long git may take over the status of a checkout.
 // The page shows the edits meanwhile. A test gives it less.
 var gitWait = 30 * time.Second
-
-// changeEntry is one recorded edit.
-type changeEntry struct {
-	activity.Event
-	session, tab, who, branch string
-	short                     string // Path from the checkout it's in
-}
 
 // editKey says which edit an event is, the same from the timeline's shorter
 // excerpts as from the page's.
@@ -63,37 +55,39 @@ type changesFloat struct {
 	project     string
 	from        *catchupBehind // where esc goes back to, nil for what's under it
 	cancel      context.CancelFunc
-	busy        bool
+	about       string // the session it was opened for, "" for none
+	first       string // the session listed first, "" for none
+	sources     []*changeSource
+	read        int  // how many of sources have been read
+	reading     bool // the rest are still being
+	others      bool // the project has sessions with another agent
 	unavailable bool
 	status      string
-	entries     []changeEntry
-	recorded    map[string]bool // the files entries are of
+	listed      shownList
+	recorded    map[string]bool // the files the edits are of, once all are read
 	git         gitAnswer
 	unrecorded  []string // git's files no edit is of, as they're listed
 	filter      *Input
 	top         int
 	moved       bool // the highlight moved, so it has to be in view
+	wheeled     bool // the user scrolled, so an edit that comes doesn't move the page to it
 }
 
-type changesLoaded struct {
-	f           *changesFloat
-	ctx         context.Context
-	entries     []changeEntry
-	recorded    map[string]bool
-	status      string
-	unavailable bool
+// shownList is the edits listed for a search, kept from one drawing to the
+// next until the edits change.
+type shownList struct {
+	is    bool
+	query string
+	edits []shownEdit
 }
 
-func (msg changesLoaded) apply() {
-	if msg.ctx.Err() != nil {
-		return
-	}
-	f := msg.f
-	f.busy, f.unavailable, f.status, f.entries = false, msg.unavailable, msg.status, msg.entries
-	f.recorded = msg.recorded
-	f.settle()
-	f.moved = true
+// anyEdits is whether there's an edit to list, whatever the search.
+func (f *changesFloat) anyEdits() bool {
+	return slices.ContainsFunc(f.sources, func(s *changeSource) bool { return s.edits != nil && len(s.edits.entries) > 0 })
 }
+
+// busy is whether there's nothing to show yet.
+func (f *changesFloat) busy() bool { return f.reading && !f.anyEdits() }
 
 // gitFile is a file git says has changed: its code, its path, its path from
 // its checkout, and the checkout.
@@ -127,8 +121,13 @@ func (msg changesGit) apply() tea.Cmd {
 	return msg.next
 }
 
-// settle works out git's part of the list from the edits and git's files.
+// settle works out git's part of the list from the edits and git's files. Until
+// every session is read it's empty: a file could be one a session changed.
 func (f *changesFloat) settle() {
+	f.unrecorded = nil
+	if f.reading {
+		return
+	}
 	var files []gitFile
 	names := map[string]map[string]bool{} // the checkouts by folder name
 	for _, g := range f.git.files {
@@ -145,7 +144,6 @@ func (f *changesFloat) settle() {
 		}
 		names[base][g.root] = true
 	}
-	f.unrecorded = nil
 	for _, g := range files {
 		line := fmt.Sprintf("%2s %s", g.code, cleanWhole(g.short))
 		base := filepath.Base(g.root)
@@ -167,13 +165,18 @@ func (m *Model) openChanges(project string) tea.Cmd {
 }
 
 // goToChanges goes to project and shows its Changes page, so column 2 lists
-// that project. A already there stays on the session they're on.
-func (m *Model) goToChanges(project string) tea.Cmd {
-	cmd := m.openChanges(project)
+// that project. A already there stays on the session they're on. session is the one it's
+// opened for, listed first, "" for the one they're on.
+func (m *Model) goToChanges(project, session string) tea.Cmd {
+	f := &changesFloat{project: project, about: session}
+	cmd := m.OpenFloat(f)
 	if project != m.viewed() || m.shell.scope != ScopeProject {
 		m.beneath(func() { cmd = tea.Batch(cmd, m.toProject(project)) })
 	}
-	return cmd
+	if m.shell.float != Float(f) {
+		return cmd
+	}
+	return tea.Batch(cmd, f.load(m)) // after the move, which says what session they're on
 }
 
 // catchupBehind is Catch me up as Changes was opened from it: the page, and the
@@ -222,15 +225,16 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 		f.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	f.cancel, f.busy = cancel, true
-	var sources []changeEntry
+	f.cancel, f.unavailable, f.others = cancel, false, false
+	f.wheeled = f.wheeled && f.reading // r part way through leaves them where they are
+	var sources []*changeSource
 	var dirs []string
-	seen, others := map[string]bool{}, false
+	seen := map[string]bool{}
 	for _, t := range m.allTabs {
 		if t.ProjectID != f.project {
 			continue
 		}
-		others = others || otherAgent(t)
+		f.others = f.others || otherAgent(t)
 		dir := t.Cwd
 		if dir == "" {
 			dir = t.Repo
@@ -240,77 +244,16 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 		}
 		if t.ClaudeSession != "" && !seen[t.ClaudeSession] {
 			seen[t.ClaudeSession] = true
-			sources = append(sources, changeEntry{session: t.ClaudeSession, tab: t.ID,
+			sources = append(sources, &changeSource{session: t.ClaudeSession, tab: t.ID,
 				who: cleanWhole(sessionName(m.projects, t)), branch: cleanWhole(t.Branch)})
 		}
 	}
 	home := m.home
-	f.git = gitAnswer{asking: len(dirs) > 0}
+	f.git, f.unrecorded = gitAnswer{asking: len(dirs) > 0}, nil
 	git = func() tea.Msg {
 		return f.askGit(m, ctx, checkouts(dirs), realPath(home))
 	}
-	edits = func() tea.Msg {
-		msg := changesLoaded{f: f, ctx: ctx, recorded: map[string]bool{}}
-		partial, missing := false, 0
-		for _, s := range sources {
-			if ctx.Err() != nil {
-				return nil
-			}
-			if home == "" {
-				missing++
-				continue
-			}
-			result, err := activity.ReadEdits(ctx, readers.Claude(home), s.session)
-			if err != nil {
-				missing++
-				continue
-			}
-			partial = partial || result.Partial
-			for _, e := range result.Events {
-				entry := s
-				entry.Event = e
-				msg.entries = append(msg.entries, entry)
-			}
-		}
-		slices.SortStableFunc(msg.entries, func(a, b changeEntry) int { return b.At.Compare(a.At) })
-		roots := checkouts(dirs)
-		// An entry's path is drawn from the checkout it's in.
-		for i := range msg.entries {
-			e := &msg.entries[i]
-			e.short = e.Path
-			// The file, and the link to it when the edit went through one.
-			msg.recorded[realPath(e.Path)] = true
-			msg.recorded[filepath.Join(realPath(filepath.Dir(e.Path)), filepath.Base(e.Path))] = true
-			for _, root := range roots {
-				if rel, ok := relTo(e.Path, root); ok {
-					e.short = rel
-					break
-				} else if rel, ok := relTo(realPath(e.Path), root); ok {
-					e.short = rel
-					break
-				}
-			}
-		}
-		msg.status = "Claude sessions in open tabs"
-		if others {
-			msg.status = "Edits are listed for Claude sessions only"
-		}
-		if partial {
-			msg.status += " · some is missing"
-		}
-		switch {
-		case len(sources) == 0 && others:
-			msg.unavailable, msg.status = true, "Edits are listed for Claude sessions only"
-		case len(sources) == 0:
-			msg.unavailable, msg.status = true, "There's no Claude session here"
-		case missing == len(sources):
-			msg.unavailable, msg.status = true, "Can't read the sessions' history · r tries again"
-		case missing > 0:
-			msg.status += fmt.Sprintf(" · %d couldn't be read", missing)
-		}
-		return msg
-	}
-	return edits, git
+	return f.readSessions(m, ctx, sources, dirs), git
 }
 
 // Left is called once the window's program has ended. The git a Changes page
@@ -430,6 +373,8 @@ func (f *changesFloat) askGit(m *Model, ctx context.Context, roots []string, hom
 func (f *changesFloat) gitNotes() (notes []string) {
 	if f.git.asking {
 		notes = append(notes, "Asking git…")
+	} else if f.reading && len(f.git.files) > 0 {
+		notes = append(notes, "Listed once every session's edits are read")
 	}
 	if len(f.git.failed) > 0 {
 		notes = append(notes, "git didn't answer for "+strings.Join(f.git.failed, ", ")+" · r tries again")
@@ -440,46 +385,71 @@ func (f *changesFloat) gitNotes() (notes []string) {
 	return notes
 }
 
-// shown is the entries the filter leaves, a session's together, the session
-// with the newest edit first.
-func (f *changesFloat) shown(m *Model) []changeEntry {
+// shown is the edits the filter leaves, a session's together: the session the
+// user is on first, then the one with the newest edit.
+func (f *changesFloat) shown(m *Model) []shownEdit {
 	q := f.state(m).query
 	if f.filter != nil {
 		q = f.filter.Value()
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
-	var order []string
-	bySession := map[string][]changeEntry{}
-	for _, e := range f.entries {
-		if !strings.Contains(strings.ToLower(e.short+" "+e.who+" "+e.branch), q) {
+	if f.listed.is && f.listed.query == q {
+		return f.listed.edits
+	}
+	var groups [][]shownEdit
+	n := 0
+	for _, s := range f.sources {
+		if s.edits == nil {
 			continue
 		}
-		if bySession[e.session] == nil {
-			order = append(order, e.session)
+		var group []shownEdit
+		for i := range s.edits.entries {
+			e := &s.edits.entries[i]
+			if q == "" || strings.Contains(strings.ToLower(e.short+" "+s.who+" "+s.branch), q) {
+				group = append(group, shownEdit{e, s})
+			}
 		}
-		bySession[e.session] = append(bySession[e.session], e)
+		if len(group) > 0 {
+			groups, n = append(groups, group), n+len(group)
+		}
 	}
-	var out []changeEntry
-	for _, s := range order {
-		out = append(out, bySession[s]...)
+	slices.SortStableFunc(groups, func(a, b []shownEdit) int {
+		switch f.first {
+		case a[0].session:
+			return -1
+		case b[0].session:
+			return 1
+		}
+		return b[0].At.Compare(a[0].At)
+	})
+	out := make([]shownEdit, 0, n)
+	for _, g := range groups {
+		out = append(out, g...)
 	}
+	f.listed = shownList{true, q, out}
 	return out
 }
 
-// picked is the highlighted entry's place in shown.
-func (f *changesFloat) picked(m *Model, shown []changeEntry) int {
+// picked is the highlighted entry's place in shown: the first while the one
+// that was is still to be read.
+func (f *changesFloat) picked(m *Model, shown []shownEdit) int {
 	s := f.state(m)
-	at := slices.IndexFunc(shown, func(e changeEntry) bool { return editKey(e.Event) == s.pick })
+	at := slices.IndexFunc(shown, func(e shownEdit) bool { return e.key == s.pick })
 	if at < 0 && len(shown) > 0 {
-		at, s.pick = 0, editKey(shown[0].Event)
+		at = 0
+		if !f.reading {
+			s.pick = shown[0].key
+		}
 	}
 	return at
 }
 
 // changeLine is a line of the list: of entry, -1 for none, its first one
-// head.
+// head. An edit's own line, and its session's, are worked out by draw, only
+// when they're in view: there can be thousands.
 type changeLine struct {
 	text  string
+	draw  func() string
 	entry int
 	head  bool
 }
@@ -493,66 +463,72 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 	at := f.picked(m, shown)
 	var out []changeLine
 	plain := func(text string) { out = append(out, changeLine{text: text, entry: -1}) }
+	today := fmt.Sprint(m.now().Date())
 	session := ""
 	for i, e := range shown {
 		if e.session != session {
 			session = e.session
-			name := e.who
-			if e.branch != "" {
-				name += " · " + e.branch
-			}
-			stamp := ""
-			if !e.At.IsZero() {
-				stamp = timetext.Time(e.At.Local())
-				if y, mo, d := e.At.Local().Date(); fmt.Sprint(y, mo, d) != fmt.Sprint(m.now().Date()) {
-					stamp = timetext.DayTime(e.At.Local())
+			out = append(out, changeLine{entry: -1, draw: func() string {
+				name := e.who
+				if e.branch != "" {
+					name += " · " + e.branch
 				}
+				stamp := ""
+				if !e.At.IsZero() {
+					stamp = timetext.Time(e.At.Local())
+					if y, mo, d := e.At.Local().Date(); fmt.Sprint(y, mo, d) != today {
+						stamp = timetext.DayTime(e.At.Local())
+					}
+				}
+				name = ansi.Truncate(name, max(w-len(stamp)-3, 1), "…")
+				return " " + bold.Render(name) + strings.Repeat(" ", max(w-ansi.StringWidth(name)-len(stamp)-2, 1)) + muted.Render(stamp)
+			}})
+		}
+		open := s.open == e.key
+		out = append(out, changeLine{entry: i, head: true, draw: func() string {
+			mark := "▸"
+			if open {
+				mark = "▾"
 			}
-			name = ansi.Truncate(name, max(w-len(stamp)-3, 1), "…")
-			plain(" " + bold.Render(name) + strings.Repeat(" ", max(w-ansi.StringWidth(name)-len(stamp)-2, 1)) + muted.Render(stamp))
-		}
-		p := patchOf(e.Before, e.After)
-		open := s.open == editKey(e.Event)
-		mark := "▸"
-		if open {
-			mark = "▾"
-		}
-		plus := "+" + strconv.Itoa(len(p.added))
-		if e.Clipped {
-			plus += "…"
-		}
-		counts := plus + " −" + strconv.Itoa(len(p.removed))
-		note := ""
-		if e.Written {
-			counts, note = plus, "written"
-		}
-		if e.Sub {
-			note = strings.TrimPrefix(note+" · subagent", " · ")
-		}
-		if note != "" {
-			note += "   "
-		}
-		path := ansi.Truncate(e.short, max(w-ansi.StringWidth(note+counts)-7, 8), "…")
-		gap := strings.Repeat(" ", max(w-5-ansi.StringWidth(path)-ansi.StringWidth(note+counts), 1))
-		base, text := lipgloss.NewStyle(), lipgloss.NewStyle().Foreground(m.theme.Text)
-		if i == at {
-			base, text = base.Background(m.theme.Selected), text.Background(m.theme.Selected).Bold(true)
-		}
-		out = append(out, changeLine{entry: i, head: true,
-			text: base.Render("  ") + text.Render(mark+" "+path+gap) + muted.Background(base.GetBackground()).Render(note+counts) + base.Render(" ")})
+			plus := "+" + strconv.Itoa(e.plus)
+			if e.Clipped {
+				plus += "…"
+			}
+			counts := plus + " −" + strconv.Itoa(e.minus)
+			note := ""
+			if e.Written {
+				counts, note = plus, "written"
+			}
+			if e.Sub {
+				note = strings.TrimPrefix(note+" · subagent", " · ")
+			}
+			if note != "" {
+				note += "   "
+			}
+			path := ansi.Truncate(e.short, max(w-ansi.StringWidth(note+counts)-7, 8), "…")
+			gap := strings.Repeat(" ", max(w-5-ansi.StringWidth(path)-ansi.StringWidth(note+counts), 1))
+			base, text := lipgloss.NewStyle(), lipgloss.NewStyle().Foreground(m.theme.Text)
+			if i == at {
+				base, text = base.Background(m.theme.Selected), text.Background(m.theme.Selected).Bold(true)
+			}
+			return base.Render("  ") + text.Render(mark+" "+path+gap) + muted.Background(base.GetBackground()).Render(note+counts) + base.Render(" ")
+		}})
 		if open {
 			if e.Written {
 				out = append(out, changeLine{text: "  " + muted.Render("written whole, so there's no before to show"), entry: i})
 			}
-			for _, l := range p.lines(m, w, s.split && w+2 >= splitFrom) {
+			for _, l := range patchOf(e.Before, e.After).lines(m, w, s.split && w+2 >= splitFrom) {
 				out = append(out, changeLine{text: l, entry: i})
 			}
 		}
 	}
 	if len(shown) == 0 && !f.unavailable {
 		empty := "No edits yet"
-		if len(f.entries) > 0 {
+		if f.anyEdits() {
 			empty = "No matches · / to change the search"
+			if f.reading {
+				empty = "No matches yet · still reading"
+			}
 		}
 		plain("")
 		plain("  " + muted.Render(empty))
@@ -600,7 +576,8 @@ func (f *changesFloat) Hints(m *Model) []Hint {
 		return []Hint{{Key: "⏎", Label: "find", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
 	open, again, leave := "open", "read again", "close"
-	if s := f.state(m); s.open != "" && s.open == s.pick {
+	shown := f.shown(m)
+	if at := f.picked(m, shown); at >= 0 && f.state(m).open == shown[at].key {
 		open = "fold"
 	}
 	if f.unavailable || len(f.git.failed) > 0 {
@@ -609,7 +586,7 @@ func (f *changesFloat) Hints(m *Model) []Hint {
 	if f.from != nil {
 		leave = "back"
 	}
-	any := len(f.shown(m)) > 0
+	any := len(shown) > 0
 	var hints []Hint
 	if any {
 		hints = append(hints, Hint{Key: "⏎", Label: open, Press: "enter"})
@@ -647,10 +624,10 @@ func (f *changesFloat) step(m *Model, n int) {
 	}
 	switch {
 	case n > 0 && last >= f.top+page && last-first >= page/2:
-		f.top += n
+		f.top, f.wheeled = f.top+n, true
 		return
 	case n < 0 && first < f.top:
-		f.top = max(f.top+n, first)
+		f.top, f.wheeled = max(f.top+n, first), true
 		return
 	}
 	to := max(min(at+n, len(shown)-1), 0)
@@ -662,15 +639,18 @@ func (f *changesFloat) step(m *Model, n int) {
 		f.top = max(f.top+n, 0)
 		return
 	}
-	f.state(m).pick, f.moved = editKey(shown[to].Event), true
+	f.state(m).pick, f.moved = shown[to].key, true
 }
 
 // toggle opens or folds the highlighted edit's patch.
 func (f *changesFloat) toggle(m *Model) {
 	s := f.state(m)
-	if f.picked(m, f.shown(m)) < 0 {
+	shown := f.shown(m)
+	at := f.picked(m, shown)
+	if at < 0 {
 		return
 	}
+	s.pick = shown[at].key // it isn't kept yet while sessions are being read
 	if s.open == s.pick {
 		s.open = ""
 	} else {
@@ -746,12 +726,12 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		f.Wheel(m, -n*max(page/2, 1))
 	case keys.Top:
 		if len(shown) > 0 {
-			s.pick = editKey(shown[0].Event)
+			s.pick = shown[0].key
 		}
 		f.top = 0
 	case keys.Bottom:
 		if len(shown) > 0 {
-			s.pick = editKey(shown[len(shown)-1].Event)
+			s.pick = shown[len(shown)-1].key
 		}
 		f.top = len(f.list(m, w)) // git's part is after the last edit
 	default:
@@ -769,7 +749,7 @@ func (f *changesFloat) Paste(m *Model, text string) bool {
 }
 
 func (f *changesFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
-	if e.Kind != MousePress || e.Button != tea.MouseLeft || f.busy {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft || f.busy() {
 		return nil
 	}
 	if e.Y == 1 {
@@ -781,19 +761,21 @@ func (f *changesFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	w, page := f.size(m)
 	lines := f.list(m, w)
 	i := f.top + e.Y - 2
-	if e.Y < 2 || e.Y-2 >= page || i >= len(lines) || !lines[i].head {
+	if e.Y < 2 || e.Y-2 >= page || i < 0 || i >= len(lines) || !lines[i].head {
 		return nil
 	}
 	if f.filter != nil {
 		f.state(m).query = f.filter.Value()
 		f.filter = nil
 	}
-	f.state(m).pick = editKey(f.shown(m)[lines[i].entry].Event)
+	f.state(m).pick = f.shown(m)[lines[i].entry].key
 	f.toggle(m)
 	return nil
 }
 
-func (f *changesFloat) Wheel(_ *Model, delta int) { f.top, f.moved = max(f.top+delta, 0), false }
+func (f *changesFloat) Wheel(_ *Model, delta int) {
+	f.top, f.moved, f.wheeled = max(f.top+delta, 0), false, true
+}
 
 func (f *changesFloat) View(m *Model, w, h int) string {
 	if w < 3 || h < 4 {
@@ -804,11 +786,14 @@ func (f *changesFloat) View(m *Model, w, h int) string {
 	inner, page := w-2, max(h-3, 1)
 	s := f.state(m)
 	title := "Changes · " + cleanWhole(m.projectName(f.project))
-	if f.busy {
+	if f.busy() {
 		return m.frameBox(title, "", w, h, " "+muted.Render("Reading what the sessions did…"), true)
 	}
 	count := " " + plural(len(f.shown(m)), "edit") + " "
 	status := f.status
+	if f.reading {
+		status = fmt.Sprintf("Read %d of %d sessions…", f.read, len(f.sources))
+	}
 	if len(f.git.failed) > 0 {
 		status = "git didn't answer · " + status // its own line is below the edits
 	}
@@ -841,6 +826,9 @@ func (f *changesFloat) View(m *Model, w, h int) string {
 	}
 	f.top = max(min(f.top, len(lines)-page), 0)
 	for _, l := range lines[f.top:min(f.top+page, len(lines))] {
+		if l.draw != nil {
+			l.text = l.draw()
+		}
 		body = append(body, l.text)
 	}
 	return m.frameBox(title, "", w, h, strings.Join(body, "\n"), true)

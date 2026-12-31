@@ -65,10 +65,12 @@ func agentNotesOf(r store.TabRecord) (notes []string, at int64) {
 	return slices.Clone(n.Notes), n.At
 }
 
-// saidBefore is whether said has n in it, whatever InOut said was taken out of each.
+// saidBefore is whether said has n in it, whatever was hidden in either. One stored
+// before InOut took that out still has it.
 func saidBefore(said []string, n string) bool {
-	n = unseen.Unnoted(n)
-	return slices.ContainsFunc(said, func(s string) bool { return unseen.Unnoted(s) == n })
+	words := func(s string) string { return claude.OneLineWhole(unseen.Unnoted(unseen.Out(s))) }
+	n = words(n)
+	return slices.ContainsFunc(said, func(s string) bool { return words(s) == n })
 }
 
 // applyAgentNotes is what setting notes on r does, and the answer to the
@@ -100,7 +102,7 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 		own := claude.OneLineWhole(unseen.Out(n)) // what InOut says of it isn't too long
 		n = claude.OneLineWhole(unseen.Said(n))
 		switch {
-		case n == "", slices.Contains(kept, n):
+		case own == "", saidBefore(kept, n):
 		case saidBefore(cleared, n):
 			left++
 		default:
@@ -129,7 +131,7 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	var dropped string
 	shown, _ := agentNotesOf(r)
 	for _, n := range shown {
-		if !slices.Contains(kept, n) {
+		if !saidBefore(kept, n) {
 			if dropped != "" {
 				dropped += ", "
 			}
