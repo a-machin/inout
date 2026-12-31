@@ -2510,6 +2510,34 @@ func TestStrayPerWindowPanelsClose(t *testing.T) {
 	c.none("the window's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
 }
 
+// A per-window panel still running another program than its plugin's, as after
+// the plugin has become a built-in, is closed though its window is open. One
+// that windows share is left until its program next starts.
+func TestAPanelRunningAnotherProgramCloses(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	window := srv.clientsNow()[0].name
+	old, err := ts.OpenPanel("fake/fake@"+window, dir, []string{"sleep", "59"}, nil, "Fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.closeStrayPanels()
+	eventually(t, 5*time.Second, "the panel running the old program to close", func() bool { return ts.Get(old.Record.ID) == nil })
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	own := c.panelMessage("fake", true).Tab
+	srv.closeStrayPanels()
+	time.Sleep(300 * time.Millisecond)
+	if ts.Get(own) == nil {
+		t.Error("the one running the plugin's own program closed")
+	}
+}
+
 // TestSharedPanelUnchanged: a panel without perWindow still runs once,
 // shared by every window, and stays when a window closes.
 func TestSharedPanelUnchanged(t *testing.T) {
