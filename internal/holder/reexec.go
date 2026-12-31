@@ -41,6 +41,7 @@ type carried struct {
 	Drafts    bool      `json:"drafts,omitempty"`
 	StartedBy string    `json:"startedBy,omitempty"`
 	Widths    []Width   `json:"widths,omitempty"` // At as in the holder's
+	SizeAgain bool      `json:"sizeAgain,omitempty"`
 }
 
 // canResume checks that the binary at path can take over a running holder,
@@ -104,7 +105,7 @@ func (h *holder) reexec(c *client) error {
 	}
 	ptyFD := int(h.ptmx.Fd())
 	st := carried{PTY: ptyFD, Listener: lnFD, PID: h.pid, Started: h.hello.Started,
-		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts, StartedBy: h.hello.StartedBy, Widths: h.widths}
+		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts, StartedBy: h.hello.StartedBy, Widths: h.widths, SizeAgain: h.sizeAgain != nil}
 	path, err := writeCarried(filepath.Dir(h.socketPath()), st)
 	if err != nil {
 		return err
@@ -218,6 +219,9 @@ func resume(o Options) error {
 	h.widths = st.Widths
 	if sz, err := pty.GetsizeFull(ptmx); err == nil {
 		h.noteWidth(int(sz.Cols)) // a build from before widths were kept hands on none
+	}
+	if st.SizeAgain {
+		h.sizeAgain = time.AfterFunc(sizeAgainAfter, h.tellSize) // one may have been due as the holder before it went
 	}
 	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts, StartedBy: st.StartedBy}
 	log.Printf("holder: took over tab %s's program (pid %d) as build %s", o.ID, st.PID, version.Version)

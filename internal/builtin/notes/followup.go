@@ -1,5 +1,7 @@
 package notes
 
+import "errors"
+
 // recordSource is notes.ask's source when the question was picked in an
 // Ask's own record: it's asked in that Ask, not in a new one.
 const recordSource = "record"
@@ -18,7 +20,12 @@ func (p *plugin) followUp(id, text string) {
 	default:
 		if err := p.c.call("tab/send", map[string]any{"tab": id, "text": text, "enter": true, "as": "A quick question"}, nil); err != nil {
 			p.log.Printf("asking a follow-up in tab %s: %v", id, err)
-			p.say(id, "Couldn't type into the quick question's tab")
+			why := "Couldn't type into the quick question's tab"
+			var refused *rpcError
+			if errors.As(err, &refused) && refused.Code == codeRefused {
+				why = "Nothing was typed: " + refused.Message
+			}
+			p.say(id, why)
 		}
 	}
 }

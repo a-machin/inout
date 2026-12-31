@@ -2,6 +2,7 @@ package holder
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,15 +65,19 @@ type running struct {
 // start runs a holder in this process and stops its program when the test ends.
 func start(t *testing.T, cwd string, argv ...string) *running {
 	t.Helper()
+	return startWith(t, func(o *Options) { o.Argv, o.Cwd = argv, cmp.Or(cwd, o.Cwd) })
+}
+
+// startWith is start with set having changed the options.
+func startWith(t *testing.T, set func(*Options)) *running {
+	t.Helper()
 	dir := shortDir(t)
-	if cwd == "" {
-		cwd = dir
-	}
 	o := Options{
-		ID: "t1", Argv: argv, Cwd: cwd, Env: baseEnv(dir), Cols: 80, Rows: 24,
+		ID: "t1", Cwd: dir, Env: baseEnv(dir), Cols: 80, Rows: 24,
 		Socket: filepath.Join(dir, "h.sock"), ServerSocket: filepath.Join(dir, "server.sock"),
 		ExitFile: filepath.Join(dir, "h.exit"), Inout: os.Args[0],
 	}
+	set(&o)
 	r := &running{opts: o, finished: make(chan struct{})}
 	go func() { r.err = Run(o); close(r.finished) }()
 	waitFor(t, func() bool {
@@ -821,5 +826,42 @@ func TestWidthsGoWithTheOutputTheyWereFor(t *testing.T) {
 	h.noteWidth(40)
 	if len(h.widths) != 3 {
 		t.Fatalf("the holder still has %v", h.widths)
+	}
+}
+
+// A program that starts to listen for its size just after it was changed has
+// missed that. One that asks to be told again is, once, a moment after the
+// last change.
+func TestSizeAgain(t *testing.T) {
+	was := sizeAgainAfter
+	sizeAgainAfter = 1500 * time.Millisecond
+	t.Cleanup(func() { sizeAgainAfter = was })
+	for _, again := range []bool{true, false} {
+		r := startWith(t, func(o *Options) {
+			o.SizeAgain = again
+			o.Argv = []string{"sh", "-c", `read x; trap 'echo told $(stty size)' WINCH; echo listening; while :; do sleep 0.05; done`}
+		})
+		c := dial(t, r.opts.Socket)
+		for _, size := range []string{`{"cols":70,"rows":20}`, `{"cols":68,"rows":20}`} {
+			if err := c.Send(Resize, []byte(size)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := c.Send(Input, []byte("go\r")); err != nil {
+			t.Fatal(err)
+		}
+		readUntil(t, c, map[bool]string{true: "told 20 68", false: "listening"}[again])
+		// Nothing more comes after that, or at all when it isn't asked for.
+		time.Sleep(2 * sizeAgainAfter)
+		c.Close()
+		r2 := dial(t, r.opts.Socket)
+		all := string(nextOutput(t, r2))
+		want := 0
+		if again {
+			want = 1
+		}
+		if n := strings.Count(all, "told "); n != want {
+			t.Errorf("told %d times with SizeAgain %v, want %d:\n%s", n, again, want, all)
+		}
 	}
 }

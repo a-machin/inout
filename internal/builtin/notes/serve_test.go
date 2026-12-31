@@ -171,7 +171,11 @@ func (h *fakeHost) serve(out io.Reader) {
 		}
 		reply := map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result}
 		if err != "" {
-			reply = map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32002, "message": err}}
+			code := -32002
+			if m.Method == "tab/send" {
+				code = codeRefused
+			}
+			reply = map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": code, "message": err}}
 		}
 		// From a goroutine of its own, so this loop keeps reading while
 		// Main waits to take it.
@@ -252,7 +256,7 @@ func (h *fakeHost) answer(method string, params map[string]any) (any, string) {
 		return nil, ""
 	case "tab/send":
 		if h.sendFails {
-			return nil, "not taking input"
+			return nil, "tab 3 has something typed and not sent"
 		}
 		return nil, ""
 	case "input/show", "popup/show":
