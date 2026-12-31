@@ -280,7 +280,7 @@ func secretBlocks(text string) (blocks []span) {
 				continue
 			}
 		}
-		start, end, next := f.after, -1, 0
+		start, end, next := f.after, len(text), -1
 		for _, other := range fences[i+1:] {
 			if f.endsAt(other) {
 				end, next = max(start, other.line-1), other.after
@@ -290,21 +290,26 @@ func secretBlocks(text string) (blocks []span) {
 				break
 			}
 		}
-		if end < 0 {
-			// It never closes, so only its first line that isn't empty is taken.
+		for start < end && emptyLine(text[start:lineEnd(text, start)]) {
+			start = lineAfter(text, start)
+		}
+		if next < 0 { // it never closes, so only its first line that isn't empty is taken
 			ranOut.Add(1)
 			end = lineEnd(text, start)
-			for start < len(text) && emptyLine(text[start:end]) {
-				start = lineAfter(text, start)
-				end = lineEnd(text, start)
-			}
 			next = end
 		}
-		// Its start says enough, and blocks can be inside one another.
-		it, left := inBlock(text[start:min(end, start+5*weakLine)], f)
-		if left == "" {
-			it, left = inBlock(text[start:end], f)
+		if start >= end {
+			continue
 		}
+		it := text[start:min(end, start+5*weakLine)] // that says enough, and blocks can be inside one another
+		if f.quotes > 0 {
+			it = quoteMarks().ReplaceAllString(it, "")
+		}
+		it = strings.TrimLeft(it, " \t")
+		if start > f.after {
+			it = "\n" + it // one under an empty line isn't just a path or a variable
+		}
+		left := strings.TrimSpace(strings.ReplaceAll(it, redacted, "")) // it may have been through here before
 		if left == "" || isPlaceholder(left) || sure && !hasSecret(name, it, false) || !sure && !weakGives(name, it, !isKey, false) {
 			continue
 		}
@@ -312,16 +317,6 @@ func secretBlocks(text string) (blocks []span) {
 		from = next
 	}
 	return blocks
-}
-
-// inBlock is text, which is in the block that f opens, without the marks of a quote,
-// and what's left of that but for what was taken out before it came here.
-func inBlock(text string, f fence) (it, left string) {
-	if it = text; f.quotes > 0 {
-		it = quoteMarks().ReplaceAllString(it, "")
-	}
-	it = strings.TrimLeft(it, " \t")
-	return it, strings.TrimSpace(strings.ReplaceAll(it, redacted, ""))
 }
 
 // quoteMarks are what Markdown puts before each line of a quote.
@@ -366,8 +361,8 @@ var beforeFence = onUse(`^[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+[ \t>]*)*$`)
 // open a block, and is in one, says that text started inside another, and that those
 // before it were read the wrong way round.
 func fencesIn(text string) (fences []fence, balanced bool) {
-	var last fence // the one that opened the block, when open
-	open, wrong := false, false
+	var last, inner fence // the ones that opened the block, and the one in it
+	open, inside, wrong := false, false, false
 	for from := 0; ; {
 		n := strings.Index(text[from:], "```")
 		if n < 0 {
@@ -405,11 +400,19 @@ func fencesIn(text string) (fences []fence, balanced bool) {
 		switch {
 		case !open:
 			open, last = true, f
-		case f.ticks < last.ticks: // it's part of what's in the block
+		case f.ticks < last.ticks: // ``` in a block that opened with ````
+			switch {
+			case !inside || f.opens:
+				wrong = wrong || inside
+				inside, inner = true, f
+			case inner.endsAt(f):
+				inside, f.closes = false, true
+			}
 		case f.opens:
-			wrong, last = true, f
+			wrong, last, inside = true, f, false
 		case last.endsAt(f):
-			open, f.closes = false, true
+			wrong = wrong || inside
+			open, inside, f.closes = false, false, true
 		}
 		fences = append(fences, f)
 	}
