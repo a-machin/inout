@@ -47,10 +47,10 @@ func TestATabWithNoNumberIsCalledByItsName(t *testing.T) {
 			}
 		}
 		pid := aProgramApart(t)
-		says("the refusal", srv.placeCaller(pid, id).Error(), "running in the tab "+c.called+",")
+		says("the refusal", srv.placeCaller(pid, id, "forum-read").Error(), "running in the tab "+c.called+",")
 		q := answerApart(t, win, "n")
-		says("the question's title", q.Name, "Is this program in the tab "+c.called+"?")
-		says("the question", q.Text, "It says it runs in "+c.called+" at the top level, and")
+		says("the question's title", q.Name, "Let a program act as "+c.called+"?")
+		says("the question", q.Text, "It says it's part of "+c.called+" at the top level, and")
 		says("who asks", srv.whoAsks(ts.Get(id).Term.ProgramPID()), c.called)
 		says("one of several", srv.whichTab(r), c.called)
 		says("a tab that isn't the caller's", srv.mayTouchNow("close-tab", store.TabRecord{ID: "other"}, r).Error(), "the tab "+c.called+" ")

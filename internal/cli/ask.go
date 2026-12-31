@@ -5,9 +5,9 @@ import (
 	"errors"
 	"io"
 	"os"
-	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // question is something only the person may decide, put to them in InOut's
@@ -26,7 +26,7 @@ type question struct {
 }
 
 // answerWait is the longest a command waits: a little over InOut's own wait.
-const answerWait = 11 * time.Minute
+const answerWait = protocol.AskCallWait
 
 var (
 	errNobodyToAsk = errors.New("InOut has to be open, as only the person using it can say yes to this, in its window")

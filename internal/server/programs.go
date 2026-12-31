@@ -164,6 +164,9 @@ func (s *Server) leftBy(pid int) bool {
 		if s.tabs.programs.session(p) {
 			return true
 		}
+		if in := s.runs.tab(proc.Session(p)); in != "" && s.tabs.Get(in) == nil {
+			return true
+		}
 		if apartFrom(p) { // after the session, as a program can call itself what it likes
 			break
 		}

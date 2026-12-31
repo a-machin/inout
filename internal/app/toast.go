@@ -408,6 +408,9 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 	if r, ok := m.runaway(); ok && r.next(here) != "" {
 		return m.goToWaitingTab(r.next(here))
 	}
+	if m.wantAside(here) {
+		return nil
+	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
@@ -481,6 +484,9 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
+	if id == m.here() {
+		m.wantAside(id)
+	}
 	var cmd tea.Cmd
 	switch {
 	case id == m.topHarnessID():

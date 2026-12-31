@@ -378,7 +378,10 @@ const (
 	// Text (its body), Whole (its body with what Text leaves out, for the key v,
 	// "" when it leaves nothing out) and Choices (y's and n's labels), with Open true to show
 	// it, in any tab, and false to take it away. A window answers with ID and
-	// Choice, "y" or "n". The first answer wins.
+	// Choice, "y" or "n". The first answer wins. Tab is the session that asked,
+	// "" when none did. With that a window can also send the Choice AskAside,
+	// for the user who has gone to that session before answering: the question
+	// waits, and every window is sent it with the same Choice.
 	TypeAsk = "ask"
 	// TypePopup is a plugin's popup for a window on Tab: ID (the popup),
 	// Name (its title), Text (its body) and Choices, with Open true to show
@@ -1529,6 +1532,22 @@ type Runaway struct {
 	// they could be from has the same one.
 	Folder string `json:"folder,omitempty"`
 }
+
+// AskAside is a TypeAsk's Choice that answers nothing: see there.
+const AskAside = "aside"
+
+// AskWait is how long the user has to answer a question of InOut's own, and
+// AskAsideWait how long once they've gone to its session first. AskCallWait is what
+// a call that may ask one gives the server.
+const (
+	AskWait      = 10 * time.Minute
+	AskAsideWait = time.Hour
+	AskCallWait  = AskWait + AskAsideWait + time.Minute
+)
+
+// AttentionAsks is the Source of an Attention that is a question of InOut's own,
+// from the session in the tab (see TypeAsk).
+const AttentionAsks = "asks"
 
 // Attention is one source's call for A on a tab, with a line saying why.
 type Attention struct {

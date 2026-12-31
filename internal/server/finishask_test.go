@@ -49,7 +49,7 @@ func TestAnAgentFinishingUpAsksFirst(t *testing.T) {
 			t.Fatalf("a no to carrying on gave %q", fail)
 		}
 		_, asked, fail = yesCall(t, srv, "act", ids[by], askYes, undo)
-		askedOnce(t, asked, "Let the sessions asked to finish up carry on?", "would start: 0.", "bell", "eggs")
+		askedOnce(t, asked, "Let the sessions that were told to finish up carry on?", "would start: 0.", "bell", "eggs")
 		if fail != "" || srv.finishMessage().Finish != nil {
 			t.Errorf("a yes to carrying on gave %q, and left %+v", fail, srv.finishMessage().Finish)
 		}
@@ -75,7 +75,7 @@ func TestAnAgentLettingThemCarryOnSaysWhichBudgetsLift(t *testing.T) {
 		t.Fatalf("a budget reached meanwhile gave %q, asked %+v", fail, asked)
 	}
 	_, asked, fail = yesCall(t, srv, "act", two, askYes, undo)
-	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", "The usage budget that stopped "+srv.projectWords(project)+" is lifted")
+	askedOnce(t, asked, "Let the sessions that were told to finish up carry on?", "The usage budget that stopped "+srv.projectWords(project)+" is lifted")
 	if fail != "" || srv.budgetStopped(project) {
 		t.Errorf("a yes gave %q, and stopped is %v", fail, srv.budgetStopped(project))
 	}
@@ -131,7 +131,7 @@ func TestAnAgentLettingThemCarryOnCountsWhatStarts(t *testing.T) {
 		t.Fatal("the harness wasn't only left a note")
 	}
 	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up-undo"})
-	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", "would start: 1.")
+	askedOnce(t, asked, "Let the sessions that were told to finish up carry on?", "would start: 1.")
 }
 
 // A session already asked is still working, so the question doesn't say that
@@ -165,5 +165,5 @@ func TestAnAgentLettingThemCarryOnTellsNamesApart(t *testing.T) {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.Name = "Login page"; return true })
 	}
 	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up-undo"})
-	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", srv.whichTab(ts.Get(ids["bell"]).Record), srv.whichTab(ts.Get(ids["eggs"]).Record))
+	askedOnce(t, asked, "Let the sessions that were told to finish up carry on?", srv.whichTab(ts.Get(ids["bell"]).Record), srv.whichTab(ts.Get(ids["eggs"]).Record))
 }

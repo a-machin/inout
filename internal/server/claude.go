@@ -94,6 +94,9 @@ func (s *Server) registerClaudeCalls() {
 		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
 			time.Sleep(10 * time.Millisecond)
 		}
+		if a.Event.Name == "PostToolUse" || a.Event.Name == "PostToolUseFailure" {
+			go s.noteRuns() // a command the tool has left in the background still has its shell
+		}
 		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil

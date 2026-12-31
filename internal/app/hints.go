@@ -31,7 +31,7 @@ func (m *Model) barHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
 	_, moded := m.modeHints()
 	if !moded {
-		if red := m.runawayHints(); len(red) > 0 {
+		if red := m.firstHints(); len(red) > 0 {
 			if !m.set.KeyHints && !m.ownHints() && len(m.programHints()) == 0 {
 				return red
 			}
@@ -58,6 +58,10 @@ func (m *Model) barHints() []Hint {
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
 }
+
+// firstHints are those that come before all the others, with keyHints off too: the
+// red line's, and how to answer what was asked here.
+func (m *Model) firstHints() []Hint { return append(m.runawayHints(), m.asideHints()...) }
 
 // escTwice is hs saying esc esc for the way out of a text field with vim's
 // keys while A types in it: the first esc only ends the typing. A click on it
@@ -250,7 +254,7 @@ func fieldHints(do string) []Hint {
 // program's, which says them nowhere else.
 func (m *Model) hintsShown() bool {
 	_, instead := m.barText()
-	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.runawayHints()) > 0)
+	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.firstHints()) > 0)
 }
 
 // ownHints reports whether the hints are those of something A has opened to
@@ -337,7 +341,7 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
 			keep = []Hint{firm[0], firm[n-1]}
 		}
-		if _, moded := m.modeHints(); !moded && len(m.runawayHints()) > 0 {
+		if _, moded := m.modeHints(); !moded && len(m.firstHints()) > 0 {
 			keep = firm
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
@@ -487,8 +491,7 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 	}
 	if h.Press != "" {
 		if m.mode == modeConfirm && m.confirm.asked != "" {
-			m.answerAsk(h.Press) // as on its box
-			return nil
+			return m.answerAsk(h.Press) // as on its box
 		}
 		return m.pressHint(h.Press)
 	}
