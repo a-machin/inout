@@ -142,8 +142,24 @@ func TestReleaseRefuses(t *testing.T) {
 			r.git("commit", "-qm", "Merge")
 			r.git("push", "-q", "origin", "main")
 		}, "p_abc"},
-		"one past a stray byte":          {func(r repo) { r.commit("a.txt", strings.Repeat("till\n", 2000)+"\x00\ncaf\xe9 gh"+"p_abc") }, "p_abc"},
-		"one beside something fine":      {func(r repo) { r.commit("a.txt", "sam@example.com EXAMPLE_KEY=gh"+"p_abc") }, "p_abc"},
+		"one past a stray byte":     {func(r repo) { r.commit("a.txt", strings.Repeat("till\n", 2000)+"\x00\ncaf\xe9 gh"+"p_abc") }, "p_abc"},
+		"one beside something fine": {func(r repo) { r.commit("a.txt", "sam@example.com EXAMPLE_KEY=gh"+"p_abc") }, "p_abc"},
+		"one in a name, only renamed": {func(r repo) {
+			r.commit("a.txt", "till")
+			r.git("push", "-q", "github", "main")
+			r.git("mv", "a.txt", "gh"+"p_abc.txt")
+			r.git("commit", "-qm", "More")
+			r.git("push", "-q", "origin", "main")
+		}, "p_abc"},
+		"one in the name of an empty file": {func(r repo) { r.commit("gh"+"p_abc.txt", "") }, "p_abc"},
+		"one in a name, only its mode": {func(r repo) {
+			r.commit("gh"+"p_abc.txt", "till")
+			r.git("push", "-q", "github", "main")
+			r.git("update-index", "--chmod=-x", "gh"+"p_abc.txt")
+			r.git("commit", "-qm", "More")
+			r.git("reset", "-q", "--hard")
+			r.git("push", "-q", "origin", "main")
+		}, "p_abc"},
 		"a host that starts like github": {func(r repo) { r.commit("a.txt", "git"+"@github.com.till.co:sam/till") }, "till.co"},
 		"an author github doesn't have": {func(r repo) {
 			r.git("commit", "-q", "--allow-empty", "--author", "Kim <kim@till.example>", "-m", "More")

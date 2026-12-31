@@ -1,7 +1,7 @@
 #!/bin/sh
 # Looks through every commit github doesn't have yet for what shouldn't be made
 # public: anything like a credential, an email address, a work host or an
-# address inside a network, in the changes and in the messages, and any author's
+# address inside a network, in the changes, files' names and messages, and any author's
 # address github doesn't have. github is public, and what goes up can't be taken
 # back. scripts/release runs it first. It only knows the shapes below, so it
 # doesn't replace reading what you push.
@@ -30,13 +30,17 @@ trap 'rm -rf "$at"' EXIT
 # --cc has what a merge changed itself, which -p leaves out.
 git -c log.showRoot=true log -p --cc --no-color --no-ext-diff --no-textconv --format='%x01%h' "$new" >"$at/changes"
 git log --no-color --format='%x01%h%n%B' "$new" >"$at/messages"
-for f in changes messages; do
+# The changes have no lines for a file that's empty, or only renamed or given
+# another mode, so names are read by themselves.
+git -c log.showRoot=true -c core.quotePath=false log --cc --name-only --no-color --format='%x01%h' "$new" >"$at/names"
+for f in changes messages names; do
 	tr -d '\000' <"$at/$f" >"$at/$f.text"
 done
 awk '/^\001/ { commit = substr($0, 2); file = ""; next }
 	/^\+\+\+ / { file = substr($0, 5) }
 	/^\+|^Binary files / { print commit " " file ": " $0 }' "$at/changes.text" >"$at/lines"
 awk '/^\001/ { commit = substr($0, 2); next } { print commit " message: " $0 }' "$at/messages.text" >>"$at/lines"
+awk '/^\001/ { commit = substr($0, 2); next } NF { print commit " a file named: " $0 }' "$at/names.text" >>"$at/lines"
 # Every address github has already is out there, so only new ones are said.
 : >"$at/there"
 [ "$new" = HEAD ] || git log --format='%ae%n%ce' refs/remotes/github/main | sort -u >"$at/there"
