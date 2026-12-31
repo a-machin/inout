@@ -142,7 +142,7 @@ func TestAQuestionInChatNeedsTheUserUntilAPromptComes(t *testing.T) {
 	c.says("Done, on 8080.")
 	c.becomes("done", "")
 	c.told("has finished")
-	// Asked the same again after a prompt, it needs him again.
+	// Asked the same again after a prompt, it needs the user again.
 	c.prompt("and the other till")
 	c.says("The till is built.\n\n**Which port should it use?**")
 	c.becomes("needs_you", "Which port should it use?")
@@ -477,13 +477,13 @@ func TestAQuestionInChatOutlastsWhatInOutTypes(t *testing.T) {
 		c.told()
 	}
 	c.srv.tabs.typedByInOut(c.id, "a post has come")
-	c.prompt("8080\na post has come") // sent with what he had typed
+	c.prompt("8080\na post has come") // sent with what they had typed
 	c.becomes("working", "")
 
 	c.says("Which host?")
 	c.becomes("needs_you", "Which host?")
-	c.srv.tabs.typedFor(c.id, "The test one, he says.")
-	c.prompt("The test one, he says.")
+	c.srv.tabs.typedFor(c.id, "The test one, they say.")
+	c.prompt("The test one, they say.")
 	c.becomes("working", "")
 }
 
@@ -564,5 +564,26 @@ func knownAsInOuts(t *testing.T, ts *Tabs, id, text string) {
 	defer ts.mu.Unlock()
 	if !slices.ContainsFunc(ts.tabs[id].byInOut, func(s string) bool { return strings.HasPrefix(s, oneSpace(text)) }) {
 		t.Errorf("a prompt of %q would be taken for an answer", text)
+	}
+}
+
+// A built-in's Stop hook is waited for as any plugin's is.
+func TestABuiltInsStopHookIsWaitedFor(t *testing.T) {
+	setup(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "pane", Manifest: []byte(`schema = 1
+id = "pane"
+name = "Pane"
+version = "0.1.0"
+api = 1
+permissions = ["claude.hooks"]
+[[claudeHooks]]
+event = "Stop"
+command = ["hook"]
+timeout = 1
+`)})
+	t.Cleanup(func() { plugin.ForgetBuiltin("pane") })
+	c := chatServer(t)
+	if got, want := c.srv.stopHooksFor(), time.Second+stopHooksWait; got != want {
+		t.Errorf("waits %v for it, want %v", got, want)
 	}
 }

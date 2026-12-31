@@ -2,7 +2,7 @@ package keys
 
 import "testing"
 
-// Ash's keys under the old build's action names still work on the actions that
+// The user's keys under the old build's action names still work on the actions that
 // took their place.
 func TestOldActionNamesCarryTheirKeys(t *testing.T) {
 	for old, now := range map[string]Action{"tab-bar": FocusList, "notes.open": Notes, "notes.record": RecordFloat} {

@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// A change to lines where Ash rejected one before is only accepted on its own.
+// A change to lines where the user rejected one before is only accepted on its own.
 func TestRejectedBeforeIsLeftOut(t *testing.T) {
 	x := open(t, 137, 40)
 	x.im.diffs[week].Files[0].Hunks[1].RejectedBefore = true

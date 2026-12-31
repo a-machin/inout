@@ -336,7 +336,7 @@ func TestQuiet(t *testing.T) {
 			t.Fatalf("%+v", r)
 		}
 	})
-	t.Run("waiting on Ash", func(t *testing.T) {
+	t.Run("waiting on the user", func(t *testing.T) {
 		w := started(t)
 		w.tab.Working, w.tab.Waiting = false, true
 		w.pass(5 * time.Hour)

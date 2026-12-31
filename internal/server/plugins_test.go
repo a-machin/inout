@@ -430,7 +430,7 @@ func TestPluginTabRecordHasProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.work = ws
-	p, err := ws.Create("AB-616 Sign-in", "AB-616", time.Now())
+	p, err := ws.Create("AB-642 Sign-in", "AB-642", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2510,6 +2510,34 @@ func TestStrayPerWindowPanelsClose(t *testing.T) {
 	c.none("the window's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
 }
 
+// A per-window panel still running another program than its plugin's, as after
+// the plugin has become a built-in, is closed though its window is open. One
+// that windows share is left until its program next starts.
+func TestAPanelRunningAnotherProgramCloses(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	window := srv.clientsNow()[0].name
+	old, err := ts.OpenPanel("fake/fake@"+window, dir, []string{"sleep", "59"}, nil, "Fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.closeStrayPanels()
+	eventually(t, 5*time.Second, "the panel running the old program to close", func() bool { return ts.Get(old.Record.ID) == nil })
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	own := c.panelMessage("fake", true).Tab
+	srv.closeStrayPanels()
+	time.Sleep(300 * time.Millisecond)
+	if ts.Get(own) == nil {
+		t.Error("the one running the plugin's own program closed")
+	}
+}
+
 // TestSharedPanelUnchanged: a panel without perWindow still runs once,
 // shared by every window, and stays when a window closes.
 func TestSharedPanelUnchanged(t *testing.T) {
@@ -2847,7 +2875,7 @@ func TestTabNotesMakesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := ts.Get(id).Record.NoteID
-	if want := filepath.Join(dir, ".nvim", "fterm", "notes", note+".md"); note == "" || got.Path != want {
+	if want := filepath.Join(paths.Notes(dir), note+".md"); note == "" || got.Path != want {
 		t.Fatalf("path %q, want %q", got.Path, want)
 	}
 	if b, err := os.ReadFile(got.Path); err != nil || string(b) != "# fixing the build\n" {
@@ -3481,7 +3509,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	for i, tab := range barTabs(srv.tabs.List()) {
 		order[tab.Record.ID] = i + 1
 	}
-	wantProject := map[string]string{ids["main"]: "AB-616", ids["a2"]: "AB-616", ids["b1"]: "AB-700", ids["b2"]: "AB-700"}
+	wantProject := map[string]string{ids["main"]: "AB-642", ids["a2"]: "AB-642", ids["b1"]: "AB-700", ids["b2"]: "AB-700"}
 	for _, p := range list {
 		if p.Number != want[p.ID] {
 			t.Errorf("tabs/list numbers %s %d, list_tabs %d", p.ID, p.Number, want[p.ID])

@@ -559,7 +559,7 @@ func (h *history) step(rnd *rand.Rand) {
 	}
 }
 
-// Ash's condition: no session is ever shown further on than it is. Too early is
+// The user's condition: no session is ever shown further on than it is. Too early is
 // allowed, and counted.
 func TestNeverFurtherThanTheEvidence(t *testing.T) {
 	const histories, steps = 40, 30

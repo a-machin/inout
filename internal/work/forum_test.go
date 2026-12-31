@@ -189,7 +189,7 @@ func TestTornLastLineIsSkipped(t *testing.T) {
 // written before they had tags (Tab, Key, Title) still reads.
 func TestFromFieldsLowercaseOldStillRead(t *testing.T) {
 	dir := t.TempDir()
-	old := `{"id":"p1","at":1,"from":{"Tab":"t1","Key":"1C1","Title":"Session policy"},"kind":"note","text":"a"}` + "\n"
+	old := `{"id":"p1","at":1,"from":{"Tab":"t1","Key":"1C1","Title":"Picnic weekend"},"kind":"note","text":"a"}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "forum.jsonl"), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestFromFieldsLowercaseOldStillRead(t *testing.T) {
 	if err != nil || len(posts) != 2 {
 		t.Fatalf("posts = %+v, %v", posts, err)
 	}
-	if want := (From{Tab: "t1", Key: "1C1", Title: "Session policy"}); posts[0].From != want {
+	if want := (From{Tab: "t1", Key: "1C1", Title: "Picnic weekend"}); posts[0].From != want {
 		t.Fatalf("the old line's from read as %+v, want %+v", posts[0].From, want)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "forum.jsonl"))
@@ -228,7 +228,7 @@ func TestFromName(t *testing.T) {
 		{From{Tab: "t1", Key: "A"}, "session A"},
 		{From{Tab: "t1", Title: "a"}, "session a"},
 		{From{Tab: "t1", Title: " A "}, "session A"},
-		{From{Tab: "t1", Key: "1C1", Title: "Session policy"}, "1C1 Session policy"},
+		{From{Tab: "t1", Key: "1C1", Title: "Picnic weekend"}, "1C1 Picnic weekend"},
 		{From{Key: "InOut"}, "InOut"},
 		{From{}, "someone"},
 	} {

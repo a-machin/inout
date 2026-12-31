@@ -8,7 +8,7 @@ state_dir=${INOUT_STATE_DIR:-$HOME/.local/share/inout}
 bin_dir=${INOUT_BIN_DIR:-$HOME/.local/bin}
 
 if ! command -v git >/dev/null 2>&1; then
-	echo "git isn't installed. Install it with: brew install git"
+	echo "git isn't installed. Install it with your package manager (brew install git on a Mac)"
 	exit 1
 fi
 
@@ -42,7 +42,9 @@ trap - EXIT
 echo "Installed to $bin_dir/inout"
 
 "$bin_dir/inout" restart
-echo "Restarted any running server"
 
-"$bin_dir/inout" setup
-echo "Set up InOut"
+if ! "$bin_dir/inout" setup; then
+	echo "InOut is installed, but setup needs the above first. Until then, open it with: $bin_dir/inout"
+	exit 1
+fi
+echo "Done. Open it with: inout (or $bin_dir/inout, if your shell can't find that yet)"

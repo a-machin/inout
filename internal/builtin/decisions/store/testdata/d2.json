@@ -1,0 +1,189 @@
+{
+  "group": "Made-up group 23",
+  "kind": "choice",
+  "title": "Made-up title 24",
+  "scenario": "Made-up scenario 25",
+  "options": [
+    {
+      "id": 1,
+      "label": "Made-up label 26",
+      "changes": "Made-up changes 27",
+      "pros": [
+        "Made-up pro 28",
+        "Made-up pro 29",
+        "Made-up pro 30"
+      ],
+      "cons": [
+        "Made-up con 31",
+        "Made-up con 32"
+      ]
+    },
+    {
+      "id": 2,
+      "label": "Made-up label 33",
+      "changes": "Made-up changes 34",
+      "pros": [
+        "Made-up pro 35",
+        "Made-up pro 36"
+      ],
+      "cons": [
+        "Made-up con 37",
+        "Made-up con 38",
+        "Made-up con 39"
+      ],
+      "notChosen": "Made-up notChosen 40"
+    },
+    {
+      "id": 3,
+      "label": "Made-up label 41",
+      "changes": "Made-up changes 42",
+      "pros": [
+        "Made-up pro 43",
+        "Made-up pro 44"
+      ],
+      "cons": [
+        "Made-up con 45",
+        "Made-up con 46"
+      ],
+      "notChosen": "Made-up notChosen 47"
+    },
+    {
+      "id": 4,
+      "label": "Made-up label 48",
+      "changes": "Made-up changes 49",
+      "pros": [
+        "Made-up pro 50",
+        "Made-up pro 51",
+        "Made-up pro 52"
+      ],
+      "cons": [
+        "Made-up con 53",
+        "Made-up con 54"
+      ],
+      "fromDiscussion": true
+    }
+  ],
+  "recommendation": {
+    "option": 4,
+    "reason": "Made-up reason 55"
+  },
+  "sources": [],
+  "dependsOn": [],
+  "blocks": "Made-up blocks 56",
+  "session": "11111111-2222-3333-4444-555555555555",
+  "version": 1,
+  "id": "d2",
+  "number": 2,
+  "section": "needs-you",
+  "state": "sent",
+  "thread": [
+    {
+      "who": "person",
+      "text": "Made-up text 57",
+      "at": "2026-12-03T09:01:00.000Z",
+      "seenByMain": true
+    },
+    {
+      "who": "claude",
+      "text": "Made-up text 58",
+      "at": "2026-12-03T09:03:00.000Z",
+      "revision": 0,
+      "seenByMain": true
+    },
+    {
+      "who": "claude",
+      "text": "Made-up text 59",
+      "at": "2026-12-03T09:04:00.000Z",
+      "seenByMain": true
+    },
+    {
+      "who": "receipt",
+      "text": "Made-up text 60",
+      "at": "2026-12-03T09:07:00.000Z",
+      "seenByMain": true
+    }
+  ],
+  "revisions": [
+    {
+      "at": "2026-12-03T09:03:00.000Z",
+      "summary": "Made-up summary 61",
+      "before": {
+        "group": "Made-up group 62",
+        "kind": "choice",
+        "title": "Made-up title 63",
+        "scenario": "Made-up scenario 64",
+        "options": [
+          {
+            "id": 1,
+            "label": "Made-up label 65",
+            "changes": "Made-up changes 66",
+            "pros": [
+              "Made-up pro 67",
+              "Made-up pro 68",
+              "Made-up pro 69"
+            ],
+            "cons": [
+              "Made-up con 70",
+              "Made-up con 71"
+            ]
+          },
+          {
+            "id": 2,
+            "label": "Made-up label 72",
+            "changes": "Made-up changes 73",
+            "pros": [
+              "Made-up pro 74",
+              "Made-up pro 75"
+            ],
+            "cons": [
+              "Made-up con 76",
+              "Made-up con 77",
+              "Made-up con 78"
+            ],
+            "notChosen": "Made-up notChosen 79"
+          },
+          {
+            "id": 3,
+            "label": "Made-up label 80",
+            "changes": "Made-up changes 81",
+            "pros": [
+              "Made-up pro 82",
+              "Made-up pro 83"
+            ],
+            "cons": [
+              "Made-up con 84",
+              "Made-up con 85"
+            ],
+            "notChosen": "Made-up notChosen 86"
+          }
+        ],
+        "recommendation": {
+          "option": 1,
+          "reason": "Made-up reason 87"
+        },
+        "sources": [],
+        "dependsOn": [],
+        "blocks": "Made-up blocks 88",
+        "session": "11111111-2222-3333-4444-555555555555",
+        "version": 1,
+        "id": "d2",
+        "number": 2,
+        "section": "needs-you",
+        "state": "live",
+        "createdAt": "2026-12-03T09:00:00.000Z",
+        "updatedAt": "2026-12-03T09:02:00.000Z",
+        "problem": "Made-up problem 89",
+        "problemBy": "model"
+      }
+    }
+  ],
+  "createdAt": "2026-12-03T09:00:00.000Z",
+  "updatedAt": "2026-12-03T09:08:00.000Z",
+  "problem": "Made-up problem 90",
+  "problemBy": "model",
+  "answer": {
+    "option": 4,
+    "answeredAt": "2026-12-03T09:05:00.000Z"
+  },
+  "sentAt": "2026-12-03T09:06:00.000Z"
+}

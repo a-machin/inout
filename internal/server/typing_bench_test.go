@@ -57,7 +57,7 @@ func BenchmarkTyping(b *testing.B) {
 			})
 		}
 	}
-	// The other pane stays where Ash was reading while its session prints on.
+	// The other pane stays where the user was reading while its session prints on.
 	b.Run("streaming/panes=2/scrolledback", func(b *testing.B) {
 		benchTyping(b, scene{beside: 1, back: true, script: `$|=1; print "earlier line $_\r\n" for 1..200; ` + streaming})
 	})

@@ -794,7 +794,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 }
 
 // newFloatShell is NewFloatShell for one a session opens: by, nil when it's
-// Ash, may type in it and close it, and it's agent's doing.
+// the user, may type in it and close it, and it's agent's doing.
 func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener, agent string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
@@ -1966,7 +1966,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	e := ts.tabs[id]
 	changed := false
 	if e != nil && !e.typedIn && (e.tab.Record.LastRan == "" || e.tab.Record.RanBefore != "") {
-		ran = "" // what a shell runs as it starts isn't Ash's
+		ran = "" // what a shell runs as it starts isn't the user's
 	}
 	if e != nil && e.tab.Term == tm {
 		if args == nil {
@@ -2010,9 +2010,9 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	go ts.refreshFacts(id, false)
 }
 
-// factsBranch is how refreshFacts reads a folder's branch: branchOf, unless
-// a test holds the refresh there.
-var factsBranch = branchOf
+// factsPlace is how refreshFacts looks for a folder's checkout: gitPlaceOf,
+// unless a test holds the refresh there.
+var factsPlace = gitPlaceOf
 
 // recordLookEvery is how often a tab with no record file found yet has the
 // decisions folder searched for one.
@@ -2060,8 +2060,9 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		}
 	}()
 
-	branch := factsBranch(cwd)
-	ts.keepTree(id, cwd)
+	place := factsPlace(cwd)
+	branch := place.branch
+	ts.keepTree(id, cwd, place.worktree())
 	auto = auto.refresh(ts.autoPath(r))
 	shown := auto.shownFor(session)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {

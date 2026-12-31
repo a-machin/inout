@@ -13,7 +13,7 @@ import (
 )
 
 // walkTabs is the spec's worked example in the server's tree order: the
-// harness, two loose tabs, InOut (forum, main, 1A1 under main) and AB-616
+// harness, two loose tabs, InOut (forum, main, 1A1 under main) and AB-642
 // (forum, main).
 var walkTabs = []protocol.TabInfo{
 	{ID: "h", Name: "harness", Kind: "claude", Cwd: "/home/me", Role: "harness", Order: 0},
@@ -26,7 +26,7 @@ var walkTabs = []protocol.TabInfo{
 	{ID: "sdm", Name: "main", Kind: "claude", Cwd: "/home/me", ProjectID: "sd", Key: "main", Order: 7},
 }
 
-var walkProjects = []protocol.ProjectInfo{{ID: "in", Name: "InOut", Main: "inm"}, {ID: "sd", Name: "AB-616", Main: "sdm"}}
+var walkProjects = []protocol.ProjectInfo{{ID: "in", Name: "InOut", Main: "inm"}, {ID: "sd", Name: "AB-642", Main: "sdm"}}
 
 // walkWindow is a window on tab on, in that tab's project.
 func walkWindow(t *testing.T, on string) *harness {
@@ -182,26 +182,26 @@ func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
 }
 
 // treeTabs is every tab, in the tree order the server sends: the
-// top level's (the harness first), then AB-616's (its main agent, 1B1
+// top level's (the harness first), then AB-642's (its main agent, 1B1
 // under it with a shell under that, and 1C1), then a tab in AB-700.
 var treeTabs = []protocol.TabInfo{
 	{ID: "h", Name: "harness", Kind: "claude", Cwd: "/home/me", Role: "harness", RoleLabel: "Harness", Order: 0},
 	{ID: "loose", Name: "zsh", Kind: "shell", Cwd: "/home/me", Order: 1},
-	{ID: "main", Name: "main AB-616", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6",
-		ProjectID: "ab-616", Role: "planner", RoleLabel: "Planner", Key: "main", State: "done", Order: 2},
+	{ID: "main", Name: "main AB-642", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "ab-642", Role: "planner", RoleLabel: "Planner", Key: "main", State: "done", Order: 2},
 	{ID: "1b1", Name: "1B1 Expired sign-in", Kind: "claude", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
-		ProjectID: "ab-616", Role: "builder", RoleLabel: "Builder", RoleLine: "Builder: Opus, all tools", Key: "1B1", Title: "Expired sign-in",
+		ProjectID: "ab-642", Role: "builder", RoleLabel: "Builder", RoleLine: "Builder: Opus, all tools", Key: "1B1", Title: "Expired sign-in",
 		Parent: "main", Depth: 1, State: "working", Order: 3},
 	{ID: "sh", Name: "zsh", Kind: "shell", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
-		ProjectID: "ab-616", Parent: "1b1", Depth: 2, Order: 4},
-	{ID: "1c1", Name: "1C1 Session policy", Kind: "claude", Cwd: "/home/me/inout-1c", Repo: "/home/me/inout", Colour: "#ff7eb6",
-		ProjectID: "ab-616", Role: "builder", RoleLabel: "Builder", Key: "1C1", Title: "Session policy",
+		ProjectID: "ab-642", Parent: "1b1", Depth: 2, Order: 4},
+	{ID: "1c1", Name: "1C1 Picnic weekend", Kind: "claude", Cwd: "/home/me/inout-1c", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "ab-642", Role: "builder", RoleLabel: "Builder", Key: "1C1", Title: "Picnic weekend",
 		Parent: "main", Depth: 1, State: "needs_you", Order: 5},
 	{ID: "other", Name: "AB-700 main", Kind: "claude", Cwd: "/home/me", ProjectID: "ab-700", Role: "planner", RoleLabel: "Planner", Key: "main", Order: 6},
 }
 
 var treeProjects = []protocol.ProjectInfo{
-	{ID: "ab-616", Name: "AB-616", Main: "main", Waiting: 1},
+	{ID: "ab-642", Name: "AB-642", Main: "main", Waiting: 1},
 	{ID: "ab-700", Name: "AB-700", Main: "other"},
 }
 

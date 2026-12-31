@@ -1,6 +1,6 @@
 package app
 
-// These tests are about a key Ash presses only ever reaching what's on screen
+// These tests are about a key the user presses only ever reaching what's on screen
 // with the keys, and what happens to one that can't: it's held, the bottom bar
 // shows it, and it never goes to another program (typing.go, typingheld.go).
 
@@ -65,7 +65,7 @@ func TestWhatComesAfterEnterWaitsASecond(t *testing.T) {
 	}
 }
 
-// What opens by itself has the keys only once Ash can have seen it: a key in
+// What opens by itself has the keys only once the user can have seen it: a key in
 // the moment after goes nowhere.
 func TestAKeyJustAsSomethingOpensIsntItsOwn(t *testing.T) {
 	for _, name := range []string{"a panel", "a space", "an input", "space-open"} {
@@ -94,7 +94,7 @@ func TestAKeyJustAsSomethingOpensIsntItsOwn(t *testing.T) {
 	h.server(selfOpened["an input"].come)
 	typeText(h, "x")
 	if got := h.m.plugInput.input.Value(); got != "x" {
-		t.Errorf("with Ash not typing the input has %q", got)
+		t.Errorf("with the user not typing the input has %q", got)
 	}
 }
 
@@ -188,7 +188,7 @@ var draftFloats = map[string]struct {
 }
 
 // An agent's goto never closes a float with a line half typed in it, however
-// long Ash has stopped to think.
+// long the user has stopped to think.
 func TestAGotoLeavesAFloatWithALineHalfTyped(t *testing.T) {
 	for in, f := range draftFloats {
 		t.Run(in, func(t *testing.T) {
@@ -214,13 +214,13 @@ func TestAGotoLeavesAFloatWithALineHalfTyped(t *testing.T) {
 	}
 }
 
-// Sent, or Ash moving the window themselves, and the float closes as ever.
+// Sent, or the user moving the window themselves, and the float closes as ever.
 func TestAFloatWithNothingHalfTypedCloses(t *testing.T) {
 	for how, then := range map[string]func(h *harness, step func(time.Duration)){
-		"sent":        func(h *harness, step func(time.Duration)) { h.press("enter"); step(typingFor); land(h, "a2") },
-		"ctrl+c":      func(h *harness, step func(time.Duration)) { h.press("ctrl+c"); step(typingFor); land(h, "a2") },
-		"Ash's own":   func(h *harness, step func(time.Duration)) { h.m.focusAsInput("a2") },
-		"another tab": func(h *harness, step func(time.Duration)) { h.press("ctrl+shift+n"); step(typingFor); land(h, "a2") },
+		"sent":           func(h *harness, step func(time.Duration)) { h.press("enter"); step(typingFor); land(h, "a2") },
+		"ctrl+c":         func(h *harness, step func(time.Duration)) { h.press("ctrl+c"); step(typingFor); land(h, "a2") },
+		"the user's own": func(h *harness, step func(time.Duration)) { h.m.focusAsInput("a2") },
+		"another tab":    func(h *harness, step func(time.Duration)) { h.press("ctrl+shift+n"); step(typingFor); land(h, "a2") },
 	} {
 		h := waitWindow(t)
 		step := h.clock()
@@ -314,6 +314,74 @@ func TestTypingHeldGoesBackToItsProgram(t *testing.T) {
 	}
 	if h.m.barNotice() != "" {
 		t.Errorf("it says %q", h.m.barNotice())
+	}
+}
+
+// A key can come after the pause and before the window has been woken for it.
+// What's held goes first, or the bar says that it doesn't.
+func TestAKeyBeforeThePauseIsNoticed(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	land(h, "b3")
+	typeText(h, "xy")
+	land(h, "b1")
+	h.srv.take()
+	step(typingPause)
+	typeText(h, "z")
+	if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "xyz" {
+		t.Errorf("it went to %v, want xyz to b1", to)
+	}
+
+	for name, next := range map[string]func(h *harness){
+		"a key":   func(h *harness) { h.press("z") },
+		"a paste": func(h *harness) { h.update(tea.PasteMsg{Content: "z"}) },
+	} {
+		h := columnWindow(t, BlockTerminal)
+		step := h.clock()
+		typeText(h, "a")
+		listOf(h, "b1")
+		typeText(h, "hello")
+		h.srv.take()
+		step(typingPause)
+		next(h)
+		if !strings.HasPrefix(h.m.notice, "5 characters not sent") {
+			t.Errorf("%s: the bar says %q", name, h.m.notice)
+		}
+		h.srv.take()
+		h.press("w")
+		if h.m.notice != "" {
+			t.Errorf("%s: still says %q", name, h.m.notice)
+		}
+	}
+}
+
+// Typing on through a refusal, the bar has one count for all of it.
+func TestTypingThroughARefusalIsCountedOnce(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	h.srv.silent = true
+	h.press("ctrl+t")
+	typeText(h, "hello")
+	refuse(h, "no room")
+	typeText(h, " there")
+	paused(h, step)
+	if want := "11 characters not sent. no room"; h.m.notice != want {
+		t.Errorf("the bar says %q, want %q", h.m.notice, want)
+	}
+}
+
+// What's dropped is said even when the bar has come to say something else.
+func TestWhatsDroppedIsSaidOverAnotherNotice(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	listOf(h, "b1")
+	typeText(h, "hello")
+	h.m.notice = "Copied"
+	paused(h, step)
+	if want := "5 characters not sent. Copied"; h.m.notice != want {
+		t.Errorf("the bar says %q, want %q", h.m.notice, want)
 	}
 }
 

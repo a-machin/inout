@@ -456,7 +456,7 @@ func TestAFloatOnAPanesTabEndsItsPlace(t *testing.T) {
 	}
 }
 
-// Old lines drop off the end of the history as b prints. The ones Ash is
+// Old lines drop off the end of the history as b prints. The ones the user is
 // reading stay until they go too, and then the oldest left show.
 func TestAPlaceAsTheHistoryDropsLines(t *testing.T) {
 	r := readTwo(t, "off")
@@ -467,7 +467,7 @@ func TestAPlaceAsTheHistoryDropsLines(t *testing.T) {
 	r.print("b", 60)
 	r.wantTop("and more", "b", liveTop-30)
 	r.print("b", 100) // 400 printed and 193 above the screen went: the oldest left is 194
-	r.wantTop("the ones Ash was reading have gone", "b", 400-paneRows-160+1)
+	r.wantTop("the ones the user was reading have gone", "b", 400-paneRows-160+1)
 }
 
 // With no split, leaving a session scrolled back ends that and asks for nothing.

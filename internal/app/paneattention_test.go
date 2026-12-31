@@ -76,7 +76,7 @@ func TestAPluginsPopUpShowsAboutAPane(t *testing.T) {
 	}
 }
 
-func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
+func TestAPaneThatNeedsTheUserSaysSoInItsTitle(t *testing.T) {
 	th := theme.Default()
 	for symbol, f := range map[string]func(*protocol.TabInfo){
 		"●": asksToPush,
@@ -99,7 +99,7 @@ func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
 	}
 }
 
-func TestAPaneThatDoesntNeedAshKeepsItsTitle(t *testing.T) {
+func TestAPaneThatDoesntNeedTheUserKeepsItsTitle(t *testing.T) {
 	h := splitAt(t)
 	pane := layout.Pane{Tab: "b", Rect: rightPane}
 	want := h.m.paneFrame(pane)

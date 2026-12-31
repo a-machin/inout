@@ -1,0 +1,121 @@
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "A few words."
+    },
+    "summary": {
+      "type": "string",
+      "description": "What this session is for, in one or two sentences. Not progress."
+    },
+    "now": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What you're doing now, in one sentence."
+        },
+        "waitsOn": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Decision ids, such as \"d4\"."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "plan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "active",
+              "todo"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "waitsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "done",
+                    "active",
+                    "todo"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "waitsOn": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "text",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "text",
+          "status"
+        ]
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "merged",
+              "closed"
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  }
+}

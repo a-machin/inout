@@ -31,7 +31,7 @@ func TestTheRailSaysWhatARowIs(t *testing.T) {
 	for id, want := range map[string][]string{
 		"dec":       {"Decisions revamp", "● 1 needs you · ◌ 3 working", "● 5J1 Esc back to Claude  2m"},
 		"book":      {"book-clue-dev catch-up", "✦ 1 flagged", "✦ R1 release.sh  9m"},
-		"ab616":     {"AB-616 Session policy", "◌ 1 working"},
+		"ab642":     {"AB-642 Picnic weekend", "◌ 1 working"},
 		"gen":       {"General", "✓ 1 done"},
 		harnessRow:  {mainHarnessName, "✓ 1 done"},
 		topLevelRow: {"Top level", "◌ 1 working"},

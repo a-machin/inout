@@ -81,7 +81,7 @@ type Report struct {
 	WorstAt time.Time `json:"worstAt,omitzero"`
 }
 
-// feltBy is whether what is something Ash feels, rather than a part of it.
+// feltBy is whether what is something the user feels, rather than a part of it.
 func feltBy(what string) bool {
 	return slices.ContainsFunc([]What{Key, Click, Wheel, Paste, Switch, Several, Opened}, func(w What) bool { return w.String() == what })
 }
@@ -570,7 +570,7 @@ func length(ms float64) string {
 	return fmt.Sprintf("%.0f ms", ms)
 }
 
-// feltAs is each thing Ash feels in words, one and many.
+// feltAs is each thing the user feels in words, one and many.
 var feltAs = map[string][2]string{
 	"key": {"a key", "keys"}, "click": {"a click", "clicks"}, "wheel": {"a scroll", "scrolls"},
 	"paste": {"a paste", "pastes"}, "several": {"typing or scrolling", "typing or scrolling"}, "switch": {"a tab switch", "tab switches"},
@@ -596,7 +596,7 @@ func (m Moment) names(stall Moment) bool {
 	return strings.Contains(m.Why, says) && both(stall.began(), stall.At, m.Entry) >= stall.At.Sub(stall.began())/2
 }
 
-// tell works out what e is put down to and says it. What Ash felt counts
+// tell works out what e is put down to and says it. What the user felt counts
 // before anything that went on behind it, and a stall is never left out.
 func (e *Episode) tell() {
 	var felt, stalls []Moment
@@ -629,7 +629,7 @@ func (e *Episode) tell() {
 }
 
 // say puts e in words from told, and gives back those whose why is in them.
-// felt is that told has something Ash felt, and stalls that its stalls are to
+// felt is that told has something the user felt, and stalls that its stalls are to
 // be told by themselves.
 func (e *Episode) say(told []Moment, felt, stalls bool) (shown []Moment) {
 	by := map[Cause]float64{}

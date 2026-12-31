@@ -149,7 +149,7 @@ func onColour(t theme.Theme, colour color.Color) lipgloss.Style {
 }
 
 // grabColours are the theme's symbol colours that can be told from purple,
-// which only means a session needs Ash, and from each other. There is always
+// which only means a session needs the user, and from each other. There is always
 // at least one.
 func grabColours(t theme.Theme) []color.Color {
 	const apart = 60
@@ -219,7 +219,7 @@ func (m *Model) grabKey(k string) tea.Cmd {
 }
 
 // typeGrabbed types text into the focused terminal, without Enter, and leaves
-// the keys there for what Ash types next.
+// the keys there for what the user types next.
 func (m *Model) typeGrabbed(text string) {
 	if m.keysNowhere() {
 		return
@@ -260,11 +260,11 @@ func (m *Model) syncGrab() {
 
 // grabGone follows msg, which came while the letters were up. When they went
 // by themselves, the next letter would go to whatever has the keys now, so
-// Ash's typing stops.
+// the user's typing stops.
 func (m *Model) grabGone(msg tea.Msg) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg:
-		return // Ash's own doing
+		return // the user's own doing
 	}
 	// What's held for a session that's still here goes to it after a pause, and
 	// a letter never should.

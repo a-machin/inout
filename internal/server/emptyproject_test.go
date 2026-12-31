@@ -109,7 +109,7 @@ func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
 		t.Errorf("%q's program still has the focus", on)
 	}
 	// b1 moving project doesn't take the window along, nor does it ending.
-	ts.update(b1, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	ts.update(b1, func(r *store.TabRecord) bool { r.ProjectID = "ab-642"; return true })
 	c.took()
 	ts.Close(b1)
 	eventually(t, 5*time.Second, "b1 to go", func() bool { return ts.Get(b1) == nil })
@@ -123,7 +123,7 @@ func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
 // shows tabs.
 func TestGoingFromAnEmptyProjectToATab(t *testing.T) {
 	srv, _, ids, c, _ := emptyProject(t, true)
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-642"})
 	c.next("the window to move to a tab", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
 	eventually(t, 5*time.Second, "the move to be over", func() bool { return window(srv).movingTo() == "" })
 	c.show(ids["b1"], 91, 25, ids["b1"])
@@ -212,7 +212,7 @@ func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.show(ids["a2"], 80, 24, ids["a2"])
-		c.inProjectNow("ab-616")
+		c.inProjectNow("ab-642")
 		return srv, window(srv), ids["b1"]
 	}
 	t.Run("the pick is last", func(t *testing.T) {
@@ -256,12 +256,12 @@ func TestAChangeToTheTabLeftAsAPicksAnEmptyProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("ab-616")
+	c.inProjectNow("ab-642")
 	w, b1 := window(srv), ids["b1"]
 	bad := 0
 	for range 300 {
 		w.mu.Lock()
-		w.followed = "ab-616" // the goto is yet to follow b1
+		w.followed = "ab-642" // the goto is yet to follow b1
 		w.focusLocked(b1, 80, 24)
 		w.mu.Unlock()
 		stop, stopped := make(chan struct{}), make(chan struct{})

@@ -542,7 +542,7 @@ func TestPickingFromTheRepoAgent(t *testing.T) {
 }
 
 // Going back to the agent, however, lists Beta again: esc in search, the key
-// back from what needs Ash, and the previous session.
+// back from what needs the user, and the previous session.
 func TestBackToTheRepoAgent(t *testing.T) {
 	for name, back := range map[string]func(h *harness){
 		"search": func(h *harness) {

@@ -135,7 +135,7 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		}
 		switch m.mode {
 		case modeTab:
-			// In a split a click is how a pane gets the keys: Ash is still reading.
+			// In a split a click is how a pane gets the keys: the user is still reading.
 			bare, back := m.gutter == 0, m.scroll.on && m.openTabFloat() == nil && m.panes() != nil
 			m.startCopy()
 			if m.copy == nil {
@@ -206,7 +206,7 @@ func (m *Model) takeRegion(r region, use take) {
 
 // noPins leaves copy mode where there's no tab to pin to, saying so.
 func (m *Model) noPins() {
-	m.leftWith.took = true // Ash may not have seen that it has left
+	m.leftWith.took = true // the user may not have seen that it has left
 	m.leaveCopy()
 	m.notice = noPinsHere
 }

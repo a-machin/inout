@@ -27,7 +27,7 @@ var t0 = time.Unix(1700000000, 0)
 
 func TestSlug(t *testing.T) {
 	for in, want := range map[string]string{
-		"AB-616":            "ab-616",
+		"AB-642":            "ab-642",
 		"Dev Env":           "dev-env",
 		"  Fix: the bar!  ": "fix-the-bar",
 	} {
@@ -39,26 +39,26 @@ func TestSlug(t *testing.T) {
 
 func TestCreateMakesFolder(t *testing.T) {
 	s, _ := newStore(t)
-	p, err := s.Create("AB-616", "AB-616", t0)
+	p, err := s.Create("AB-642", "AB-642", t0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.ID != "ab-616" || p.Created != t0.Unix() || p.Ticket != "AB-616" {
+	if p.ID != "ab-642" || p.Created != t0.Unix() || p.Ticket != "AB-642" {
 		t.Fatalf("project = %+v", p)
 	}
-	if fi, err := os.Stat(filepath.Join(paths.ProjectDir("ab-616"), "briefs")); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(filepath.Join(paths.ProjectDir("ab-642"), "briefs")); err != nil || !fi.IsDir() {
 		t.Fatalf("briefs folder missing: %v", err)
 	}
-	if l := s.List(); len(l) != 1 || l[0].ID != "ab-616" {
+	if l := s.List(); len(l) != 1 || l[0].ID != "ab-642" {
 		t.Fatalf("list = %+v", l)
 	}
 }
 
 func TestCreateSameNameGetsSuffix(t *testing.T) {
 	s, _ := newStore(t)
-	s.Create("AB-616", "", t0)
-	p, err := s.Create("AB-616", "", t0)
-	if err != nil || p.ID != "ab-616-2" {
+	s.Create("AB-642", "", t0)
+	p, err := s.Create("AB-642", "", t0)
+	if err != nil || p.ID != "ab-642-2" {
 		t.Fatalf("got %+v, %v", p, err)
 	}
 }

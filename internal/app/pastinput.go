@@ -9,7 +9,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// What Ash presses for a past screen never reaches a program. Two places see to
+// What the user presses for a past screen never reaches a program. Two places see to
 // that, and no other has to think of it:
 //
 //   - forPast, which Update asks of every message before anything else does,
@@ -57,7 +57,7 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 	return m.endedStill(msg)
 }
 
-// leavingStill reports whether msg is the end of what Ash left rewinding with:
+// leavingStill reports whether msg is the end of what the user left rewinding with:
 // the same key held down or pressed again, or the wheel running on. A key goes
 // on being that one until it hasn't come for enterHeld, however often it does.
 func (m *Model) leavingStill(msg tea.Msg) bool {
@@ -106,7 +106,7 @@ func (m *Model) waitedForPast(x, y int) bool {
 }
 
 // endedStill says what msg is just after rewinding ended by itself, or didn't
-// start, before Ash can have seen that: until they pause, as typing does when
+// start, before the user can have seen that: until they pause, as typing does when
 // it's stopped. All of it goes nowhere, except what is plainly for InOut: its
 // own keys that open something, which end the wait, and a click or the wheel on
 // its lists, which start it again as anything else does, as they may have been
@@ -193,7 +193,7 @@ func letsGo(e *protocol.MouseEvent) bool {
 	return e != nil && (e.Kind == protocol.MouseRelease || e.Kind == protocol.MouseMotion && e.X < 0)
 }
 
-// rewindStarted follows Ash asking to rewind. When that did nothing, their
+// rewindStarted follows the user asking to rewind. When that did nothing, their
 // typing stops and says why, was being the notice before: the arrows they press
 // next would be a program's.
 func (m *Model) rewindStarted(was string) {
@@ -223,11 +223,11 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 }
 
 // rewindGone follows msg, which ended rewinding, notice being the one before.
-// When Ash didn't, their typing stops, and none of it is held for the program:
+// When the user didn't, their typing stops, and none of it is held for the program:
 // up and enter were for the past screens, and in a shell they would run the
 // last command again. The same goes for copying, which ends it when the next
 // enter may still be for the past screen, and for any letter that does. What the
-// mouse did is Ash leaving only when it was on the bar's buttons or took the keys
+// mouse did is the user leaving only when it was on the bar's buttons or took the keys
 // elsewhere: a click on the screen's edge or a pane let go ends it too, by
 // changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
@@ -265,12 +265,12 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 	}
 }
 
-// backToNow is the bar's text when what Ash did ended rewinding and nothing else
+// backToNow is the bar's text when what the user did ended rewinding and nothing else
 // says so.
 const backToNow = "Back to now"
 
 // prefixDone follows msg, when it's what came after the prefix from a past
-// screen. Unless it moved Ash to another session or gave the keys to InOut,
+// screen. Unless it moved the user to another session or gave the keys to InOut,
 // typing stops: they may think the past screen is still up. A session and the
 // strip under it are one place here.
 func (m *Model) prefixDone(msg tea.Msg) {
@@ -292,7 +292,7 @@ func (m *Model) prefixDone(msg tea.Msg) {
 	}
 }
 
-// stopForPast stops Ash's typing, saying why, with nothing held for a program:
+// stopForPast stops the user's typing, saying why, with nothing held for a program:
 // what they press next is for a past screen.
 func (m *Model) stopForPast(why string) {
 	if m.stoppedAt.IsZero() {
@@ -314,7 +314,7 @@ type leftWith struct {
 }
 
 // pastSent is the plugin that has just been sent some of a past screen, or whose
-// key came after the prefix from one. It may open something for Ash to type in.
+// key came after the prefix from one. It may open something for the user to type in.
 // over is the float there was then.
 type pastSent struct {
 	plugin string
@@ -331,7 +331,7 @@ func (s pastSent) opened(m *Model) bool {
 	return s.plugin != "" && (m.shell.float != s.over && m.pluginUp() == s.plugin || m.typing())
 }
 
-// leftPast is the key Ash left rewinding with.
+// leftPast is the key the user left rewinding with.
 type leftPast struct {
 	key   string
 	at    time.Time // when it was last pressed

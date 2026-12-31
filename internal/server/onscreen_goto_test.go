@@ -45,7 +45,7 @@ func TestGotoTheTabUnderAFloat(t *testing.T) {
 	}
 }
 
-// One Ash is typing in stays up, and the server still has it in front.
+// One the user is typing in stays up, and the server still has it in front.
 func TestGotoTheTabUnderAFloatBeingTypedIn(t *testing.T) {
 	j := joinPrograms(t)
 	defer j.notePrograms()

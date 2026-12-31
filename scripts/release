@@ -1,9 +1,14 @@
 #!/bin/sh
 # Tags the next version of main and pushes main and the tag to origin and
-# github. A runs this on their Mac.
+# github. github is public, so it first looks through what would go up
+# (scripts/check-push).
 #   scripts/release [--dry-run]
 #   BUMP=patch|minor|major  which part of the version to raise (default patch)
-#   SKIP_TESTS=1            skip the tests, for checking this script only
+#   READ=<commit>           you've read what scripts/check-push found up to there
+#   SKIP_LINUX=1            leave out the Linux tests, which need Docker: the
+#                           release notes should then say Linux isn't tested
+#   SKIP_TESTS=1            leave out all the tests: for a commit that has just
+#                           had its full run, or for checking this script
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,21 +24,56 @@ esac
 die() { echo "$*" >&2; exit 1; }
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "Not on main - switch to main first."
-[ -z "$(git status --porcelain)" ] || die "There are uncommitted changes - commit or stash them first."
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "There are uncommitted changes - commit or stash them first."
+# A file git doesn't know of isn't in the release. In among the source it could
+# still be why the tests pass here, so that one stops it.
+extra=$(git -c core.quotePath=false ls-files --others --exclude-standard)
+if [ -n "$extra" ]; then
+	among=$(printf '%s\n' "$extra" | grep -E '\.go$|^(cmd|internal|plugins|scripts|third_party|docs)/|^go\.' || true)
+	[ -z "$among" ] || die "These aren't in git but are among the source, so the tests could be passing because of them. Commit or move them first:
+$among"
+	echo "Not in git, so left where they are and not in the release:"
+	printf '%s\n' "$extra" | sed 's/^/  /'
+fi
 git remote get-url github >/dev/null 2>&1 ||
 	die "No remote called github - add it with: git remote add github git@github.com:a-machin/inout.git"
 git fetch --quiet --tags origin || die "Could not fetch origin."
+# Pruned, so a github that was emptied doesn't look as if it still has it all.
+git -c fetch.pruneTags=false fetch --quiet --prune github || die "Could not fetch github."
+if git rev-parse --verify --quiet refs/remotes/github/main >/dev/null; then
+	git merge-base --is-ancestor refs/remotes/github/main HEAD ||
+		die "github's main has commits this one doesn't, so it would refuse the push. Merge them first."
+fi
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
 	die "main is not the same as origin/main - push or pull first."
 
-tagged=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1 || true)
-if [ -n "$tagged" ]; then
-	die "main is already tagged $tagged - finish it with: git push origin main $tagged && git push github main $tagged"
+# What is checked and tested from here on is this commit, so it's the one that
+# is tagged and pushed.
+commit=$(git rev-parse HEAD)
+if [ -n "${READ:-}" ]; then
+	scripts/check-push --read "$READ" || die "Nothing tagged."
+else
+	scripts/check-push || die "Nothing tagged."
 fi
 
+tagged=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1 || true)
+if [ -n "$tagged" ]; then
+	die "main is already tagged $tagged - finish it with: git push origin $commit:refs/heads/main $tagged && git push github $commit:refs/heads/main $tagged"
+fi
+# One that never got there would be passed over, and nobody would have it.
+theirs=$(git ls-remote --tags --refs github) || die "Could not list github's tags."
+for t in $(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
+	printf '%s\n' "$theirs" | grep -q "refs/tags/$t\$" ||
+		die "$t was tagged but github doesn't have it. Send it with: git push github $t (or delete it here and on origin, if it was never released)."
+done
+
 if [ "${SKIP_TESTS:-}" != 1 ]; then
-	go test -race ./...
-	scripts/test-linux.sh
+	scripts/test # waits its turn with other runs
+	if [ "${SKIP_LINUX:-}" = 1 ]; then
+		echo "The Linux tests were left out."
+	else
+		scripts/test-linux.sh
+	fi
 fi
 
 latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
@@ -54,7 +94,9 @@ else
 	next=$major.$minor.$patch
 fi
 tag=v$next
-short=$(git rev-parse --short HEAD)
+[ "$(git rev-parse HEAD)" = "$commit" ] && [ "$(git rev-parse main)" = "$commit" ] ||
+	die "main moved while this ran, so what's there now wasn't checked. Nothing tagged: run it again."
+short=$(git rev-parse --short "$commit")
 
 if [ "$dry" = 1 ]; then
 	echo "Release $tag: tag main ($short) and push main and the tag to origin and github"
@@ -69,16 +111,22 @@ case "$answer" in
 	*) echo "Nothing tagged."; exit 0 ;;
 esac
 
-git tag -a "$tag" -m "InOut $tag"
+git fetch --quiet origin && git -c fetch.pruneTags=false fetch --quiet --prune github || die "Could not fetch again. Nothing tagged."
+[ "$(git rev-parse origin/main)" = "$commit" ] || die "origin's main moved while this ran. Nothing tagged: pull and run it again."
+if git rev-parse --verify --quiet refs/remotes/github/main >/dev/null; then
+	git merge-base --is-ancestor refs/remotes/github/main "$commit" || die "github's main moved while this ran. Nothing tagged."
+fi
+
+git tag -a "$tag" -m "InOut $tag" "$commit"
 for remote in origin github; do
-	if ! git push "$remote" main "$tag"; then
+	if ! git push --atomic --no-follow-tags "$remote" "$commit:refs/heads/main" "$tag"; then
 		echo "Push to $remote failed. The tag $tag is still made here." >&2
 		[ "$remote" = origin ] && echo "github wasn't pushed either." >&2
 		echo "Retry with:" >&2
 		retry=0
 		for r in origin github; do
 			[ "$r" = "$remote" ] && retry=1
-			[ "$retry" = 1 ] && echo "  git push $r main $tag" >&2
+			[ "$retry" = 1 ] && echo "  git push $r $short:refs/heads/main $tag" >&2
 		done
 		exit 1
 	fi

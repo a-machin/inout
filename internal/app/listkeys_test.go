@@ -1280,6 +1280,9 @@ func TestBoxesOverTheTabTakeFocus(t *testing.T) {
 			}
 			h.press(key)
 			wantFocus(t, h, from, fmt.Sprint(key, " again from ", from))
+			if h.m.notice != "1 character not sent" {
+				t.Errorf("%s again from %v says %q", key, from, h.m.notice)
+			}
 		}
 		h := keysWindow(t, "a")
 		h.press("r", "!", key)

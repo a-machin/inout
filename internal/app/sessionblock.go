@@ -255,7 +255,7 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "back to session", Action: keys.ListBack})
 }
 
-// Key opens his points, and takes every key while the close question is up: y
+// Key opens the user's points, and takes every key while the close question is up: y
 // closes, n and esc keep, the rest do nothing.
 func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	b.sync(m)

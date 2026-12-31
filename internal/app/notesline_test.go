@@ -34,7 +34,7 @@ func TestTheNotesFloatClosesOntoTheLine(t *testing.T) {
 		t.Error("the float closed over another session")
 	}
 
-	h = open(t) // Ash has the palette up by now: it stays, and so does what's typed there
+	h = open(t) // the user has the palette up by now: it stays, and so does what's typed there
 	h.press("ctrl+alt+p")
 	up := h.m.OpenFloatNow()
 	h.server(protocol.Message{Type: protocol.TypeUncover, Tab: h.m.focused, Input: true})

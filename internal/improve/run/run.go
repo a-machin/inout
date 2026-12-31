@@ -600,7 +600,7 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 // prompt is a session's first message. How to work is in the improver role.
 func prompt(id, dir string) string {
 	return fmt.Sprintf("This is weekly suggestions run %s. Its folder is %s: read digest.md there, propose changes in tree/, "+
-		"write summary.md, and finish with `inout improve ready %s`. Ash isn't watching, so don't stop to ask.", id, dir, id)
+		"write summary.md, and finish with `inout improve ready %s`. The user isn't watching, so don't stop to ask.", id, dir, id)
 }
 
 // digestFrom is how far back the digest goes: to the last run, so a week that

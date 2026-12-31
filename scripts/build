@@ -7,7 +7,7 @@
 set -eu
 
 if ! command -v go >/dev/null 2>&1; then
-	for dir in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin; do
+	for dir in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin /usr/local/go/bin; do # setup.go has these too
 		if [ -x "$dir/go" ]; then
 			PATH="$dir:$PATH"
 			export PATH
@@ -16,11 +16,11 @@ if ! command -v go >/dev/null 2>&1; then
 	done
 fi
 if ! command -v go >/dev/null 2>&1; then
-	echo "Go isn't installed. Install it with: brew install go"
+	echo "Go isn't installed. Get it from https://go.dev/dl, or with: brew install go"
 	exit 127
 fi
 if ! command -v git >/dev/null 2>&1; then
-	echo "git isn't installed. Install it with: brew install git"
+	echo "git isn't installed. Install it with your package manager (brew install git on a Mac)"
 	exit 127
 fi
 

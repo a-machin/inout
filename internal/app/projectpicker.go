@@ -114,6 +114,9 @@ func (m *Model) pickProject(i int) {
 	} else {
 		m.SelectProject(row.project)
 	}
+	if m.searching() == nil { // else its query has the keys
+		m.keysInto(row.project)
+	}
 	tab := "" // for a project with nothing open
 	if on() {
 		tab = m.focused

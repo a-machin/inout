@@ -20,7 +20,7 @@ const (
 	hidden = "[...]"
 )
 
-// pastedTag starts a block Ash pasted. A message that is only one is still
+// pastedTag starts a block the user pasted. A message that is only one is still
 // theirs to count, and is never quoted.
 const pastedTag = "<pasted"
 
@@ -131,7 +131,7 @@ func tellsSecret(text string) bool {
 	return saidSecret().MatchString(strings.Join(strings.Fields(text), " "))
 }
 
-// excerpt is what may be shown of a message Ash typed: one line of ordinary
+// excerpt is what may be shown of a message the user typed: one line of ordinary
 // words, with [...] for every other word (names, customers, hosts, paths,
 // numbers). It is "" when the message mustn't be quoted (it has an address
 // or a secret in it) or when too little would be left to be worth reading.

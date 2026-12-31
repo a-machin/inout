@@ -52,7 +52,7 @@ func TestAgentPickerLists(t *testing.T) {
 	h := pickerWindow(t, "1b1")
 	h.press("ctrl+b", "C")
 	if ask := agentsAsked(t, h); ask.Project != projectOf("1b1") || ask.Global {
-		t.Errorf("it asked about project %q, want the one Ash is in", ask.Project)
+		t.Errorf("it asked about project %q, want the one the user is in", ask.Project)
 	}
 	top := pickerWindow(t, "loose")
 	top.press("ctrl+b", "C")
@@ -161,7 +161,7 @@ func wantTypedFor(t *testing.T, h *harness, asked protocol.Message, n int) {
 	}
 }
 
-// Ash types the whole thing before the server has said which agents there are.
+// The user types the whole thing before the server has said which agents there are.
 func TestTypingBeforeTheAgentsCome(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
 	h.srv.take()

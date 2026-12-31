@@ -437,7 +437,7 @@ func TestANewTabThatEndsAtOnce(t *testing.T) {
 			ask := h.srv.last(t, protocol.TypeNew).ID
 			typeText(h, "lost")
 			c.end(h, ask)
-			if want := c.says + ". " + typeAgain; h.m.notice != want {
+			if want := "4 characters not sent. " + c.says + ". " + typeAgain; h.m.notice != want {
 				t.Errorf("it says %q, want %q", h.m.notice, want)
 			}
 			h.stillTyping()
@@ -586,6 +586,9 @@ func TestAForumAskedForFromColumn2GetsWhatsTyped(t *testing.T) {
 			h.m.now = func() time.Time { return time.Now().Add(awaitFor + time.Second) }
 			h.update(tabLateMsg{})
 			wantFocus(t, h, BlockList, "once it's late")
+			if !strings.HasPrefix(h.m.notice, "2 characters not sent. ") {
+				t.Errorf("it says %q", h.m.notice)
+			}
 			h.stillTyping()
 		})
 	}

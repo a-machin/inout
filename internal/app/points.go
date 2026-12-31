@@ -25,7 +25,7 @@ import (
 // pointsKey opens the list from the Session block, and closes it.
 const pointsKey = "p"
 
-// pointsMark is on a session's row, with how many of his points it finished
+// pointsMark is on a session's row, with how many of their points it finished
 // without answering ("?1").
 const pointsMark = "?"
 
@@ -63,7 +63,7 @@ func lookOf(l protocol.PointList, p protocol.Point) pointLook {
 	return pointLook{pointsMark, "no answer", false}
 }
 
-// pointWords is every word lookOf has, in the order they're counted: what he
+// pointWords is every word lookOf has, in the order they're counted: what they
 // has to look at first.
 var pointWords = []string{"no answer", "not matched", "not done", "being done", "disagreed", "done"}
 
@@ -83,7 +83,7 @@ func (l pointLook) style(th theme.Theme) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(c)
 }
 
-// pointsRight is t's mark for its row: how many points of his last message had
+// pointsRight is t's mark for its row: how many points of their last message had
 // no answer once its session finished, "" for none.
 func pointsRight(t protocol.TabInfo) string {
 	if len(t.Points) == 0 {
@@ -203,7 +203,7 @@ type pointsFloat struct {
 	tab     string
 	list    string // the list and point (from 1) the cursor is on
 	point   int
-	message bool // his whole message shows instead
+	message bool // their whole message shows instead
 	scroll  int
 
 	ask    string               // the ID of the ask that hasn't been answered, "" for none
@@ -295,7 +295,7 @@ type pointRef struct {
 	look pointLook
 }
 
-// shown is the points in the order they're drawn: every one of his last
+// shown is the points in the order they're drawn: every one of their last
 // message, and those of earlier ones that aren't settled.
 func (f *pointsFloat) shown() []pointRef {
 	var out []pointRef

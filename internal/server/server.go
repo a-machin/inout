@@ -379,7 +379,7 @@ func moveAside(path string) (string, error) {
 	aside := path + ".unreadable"
 	for n := 2; ; n++ {
 		// Only a file is a copy to keep; renaming onto anything else fails
-		// or replaces nothing of Ash's.
+		// or replaces nothing of the user's.
 		if fi, err := os.Lstat(aside); err != nil || !fi.Mode().IsRegular() {
 			return aside, os.Rename(path, aside)
 		}
@@ -998,7 +998,7 @@ func (s *Server) registerTabCalls() {
 		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
 	s.calls["notification-clicked"] = s.notificationClicked
-	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["goto"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
 		}
@@ -1007,6 +1007,16 @@ func (s *Server) registerTabCalls() {
 		}
 		if s.tabs.Get(a.ID) == nil {
 			return nil, fmt.Errorf("no tab has the id %s", a.ID)
+		}
+		// In a page of a plugin's it's the user's own key that asks.
+		from, _ := s.tabs.listedRecord(caller)
+		if page := from.PluginsOwn() && !holdsAgent(from); !page && s.whoseDoing(caller, pid) != "" {
+			if err := s.mayGo(caller, a.ID); err != nil {
+				return nil, err
+			}
+			if s.tabs.Get(a.ID) == nil { // it may have closed in that time
+				return nil, fmt.Errorf("no tab has the id %s", a.ID)
+			}
 		}
 		w := s.lastUsed()
 		if err := s.goTo(a.ID); err != nil {
@@ -1701,7 +1711,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 
 // countPluginFlags adds to each project's counts the tabs only a plugin has
 // flagged (a session blocked on a decision), so its row counts what the
-// window's own count of every session does. projectInfos has counted the rest.
+// window's own count of every session does. projectInfos has counted the rest,
+// those that need the user among them.
 func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) {
 	at := map[string]int{}
 	for i := range projects {
@@ -1713,7 +1724,9 @@ func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) 
 		if !ok || len(t.Attention) == 0 || t.Look != "" || t.FloatOf != "" || t.FloatShell {
 			continue
 		}
-		projects[p].Flagged++
+		if t.State != "needs_you" && t.State != "error" {
+			projects[p].Flagged++
+		}
 		if t.State != "needs_you" {
 			projects[p].Waiting++
 		}
@@ -1810,15 +1823,17 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if c == nil {
 				continue
 			}
+			flagged := c.Look != ""
 			switch state, _ := c.Shows(); state {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
+				flagged = false // it's counted, and once is enough
 			case claude.Done:
 				info.Done++
 			}
-			if c.Look != "" {
+			if flagged {
 				info.Flagged++
 			}
 			if waitsOnA(c) {
@@ -1974,7 +1989,7 @@ func (s *Server) holdInput(id string) func() {
 	return release
 }
 
-// typedLost tells Ash, in every window's bottom bar, that something typed in tab
+// typedLost tells the user, in every window's bottom bar, that something typed in tab
 // id was dropped, by them or for a session (a post, say).
 func (s *Server) typedLost(id string) {
 	tab := s.tabs.Get(id)

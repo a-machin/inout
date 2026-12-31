@@ -283,7 +283,7 @@ func TestNotesE2ERecordAfterStop(t *testing.T) {
 		})
 	})
 	note := ts.Get(x).Record.NoteID
-	base := filepath.Join(repo, ".nvim", "fterm", "notes", note)
+	base := filepath.Join(paths.Notes(repo), note)
 	if b, err := os.ReadFile(base + ".claude.json"); note == "" || err != nil || !strings.Contains(string(b), `"title":"Fix the deploy"`) {
 		t.Fatalf("the record beside note %q holds %q (%v)", note, b, err)
 	}

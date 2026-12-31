@@ -330,7 +330,7 @@ func TestATabKeepsItsWorktree(t *testing.T) {
 	id := mustNew(t, ts, "shell", dir, "")
 	in := func(cwd string) *store.Worktree {
 		ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = cwd, repo; return true })
-		ts.keepTree(id, cwd)
+		ts.keepTree(id, cwd, worktreeOf(cwd))
 		return ts.Get(id).Record.Worktree
 	}
 	if w := in(sub); w == nil || w.Dir != tree || w.Branch != "kiln-fix" {

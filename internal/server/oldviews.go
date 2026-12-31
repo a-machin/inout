@@ -20,7 +20,7 @@ import (
 // The program of a forum, board or notes tab moves to a new build by itself
 // (tabprog.Swap). One started by a build from before it could goes on with
 // the old one for as long as its tab is open, so the server starts it again,
-// once. It can't ask such a program whether Ash has something half written in
+// once. It can't ask such a program whether the user has something half written in
 // it, so it goes by the keys the program last said work, and by its screen,
 // and leaves it alone unless both say there's nothing. Notes save what's typed
 // in them as they end, and open where the cursor was, so they're free at any
