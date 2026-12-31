@@ -170,9 +170,12 @@ func TestGoingWaitsForAHalfTypedLine(t *testing.T) {
 		t.Errorf("zoom: %s", why)
 	}
 	ts.setDraft(ids["one"], false)
-	ts.leaveDraft(ids["one"])
 	if why := does("previous-session"); why != "" {
-		t.Errorf("with only what a session left there: %s", why)
+		t.Errorf("once it's sent: %s", why)
+	}
+	ts.leaveDraft(ids["one"]) // a command for the user to read and send
+	if why := does("previous-session"); !strings.Contains(why, "waiting to be sent") {
+		t.Errorf("with a command left there: %q", why)
 	}
 }
 

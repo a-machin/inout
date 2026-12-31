@@ -462,7 +462,7 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 			}
 			return got, nil
 		case time.Now().After(until) && got.Unsent:
-			return got, fmt.Errorf("nothing was done: %s has something the user has half typed, or a question for them, and the rest of what they type would go to the wrong place. Try again once they've sent, cleared or answered it", in)
+			return got, fmt.Errorf("nothing was done: %s has something half typed or waiting to be sent, or a question for the user, and what they type next would go to the wrong place. Try again once they've sent, cleared or answered it", in)
 		case time.Now().After(until):
 			return got, errors.New("nothing was done: the user is in the middle of something in the window, such as typing, a question or the settings. Try again once they've finished")
 		}
@@ -475,7 +475,7 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 // an answer being typed, but not in caller, the tab that asked: it's at work, and
 // still says it has the question it was allowed to go on from. Notes save what's
 // typed, but not what's still to come. Nor does InOut know a line from a command
-// in a plugin's own tab, and what a session left unsent isn't the user's.
+// in a plugin's own tab, where the window waits (busyFor).
 func (s *Server) halfTypedIn(w *client, caller string) string {
 	w.mu.Lock()
 	id := w.focused
@@ -485,7 +485,7 @@ func (s *Server) halfTypedIn(w *client, caller string) string {
 		return ""
 	}
 	r := t.Record
-	if id != caller && asking(t) || r.Kind == "notes" && r.Draft || !r.DraftLeft && halfTyped(t) {
+	if id != caller && asking(t) || r.Kind == "notes" && r.Draft || halfTyped(t) {
 		return tabTitle(r)
 	}
 	return ""
