@@ -5,7 +5,7 @@
 │         │ RECENT                                                                                           │         │
 │⏺ Read(do│ zsh · Top level                                                                                  │         │
 │  ⎿ Read │ THIS SESSION                                                                                     │         │
-│         │ Session timeline                                                                            ^b Y │         │
+│         │ Timeline                                                                                    ^b Y │         │
 │         │ Split with another tab                                                                      ^b s │         │
 │         │ Rename tab                                                                                  ^b r │         │
 │         │ Close tab                                                                                   ^b x │         │

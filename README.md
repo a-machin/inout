@@ -193,7 +193,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `\|` | Global float |
 | `N` | Notifications: today's, in the global float |
 | `j` | Give the keys to [the card about a stuck session](#a-session-stuck-on-you) |
-| `w` | Session overview, full screen; again to close |
+| `w` | Overview, full screen; again to close |
 | `y` | Catch me up, full screen; again to close |
 | `g` | Go to what needs you |
 | `G` | Back from what needs you, to where you were before, or from a go to [its card](#several-goes-at-one-job) |
@@ -240,7 +240,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `H` | Closed tabs: the ones that closed lately, to reopen one |
 | `u` | Reopen the tab that closed last |
 | `R` | Claude's record of this session |
-| `Y` | Session timeline |
+| `Y` | Timeline of this session |
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
 | `P` | Pins: the list of this tab's pinned text |
 | `&` | What this session left undone, its [loose ends](#loose-ends): sends it back to finish them |
@@ -325,9 +325,9 @@ A view goes when you or the agent closes it, when its tab closes, or when you ex
 
 A session you've scrolled back stays where it is while you use the view beside it, with the keys or the mouse. The session's title says how far back it is meanwhile. While it's scrolled back or in copy mode, or you're selecting in it, a view the agent opens or closes waits until you're done, as that changes the session's size. One that takes another's place shows at once, and so does closing it yourself. A click in the view ends copy mode and leaves the session on the lines you were reading. `ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to the sessions list when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
 
-## Session overview
+## Overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of the sessions list when All projects is picked) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Main agents have a card too. Each filter is a button with how many it has (a session that works while something of it waits for you is under both Needs you and Working), a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Overview" in the palette, or the Overview row at the top of the sessions list when All projects is picked) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Main agents have a card too. Each filter is a button with how many it has (a session that works while something of it waits for you is under both Needs you and Working), a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
 Under the filters it says how many sessions look ready to close and what they hold, such as "6 sessions look ready to close and hold 0.9 GB". `x`, or a click on that line, lists them. Space or a click ticks one, `a` ticks all the ready ones, and `x` closes those ticked. "Closed tabs" opens one again in its conversation. A session is ready when it has been quiet for half an hour and InOut finds nothing left to do in it:
 
@@ -433,7 +433,7 @@ To see what a go made rather than read about it, `enter` goes to its session and
 | `tab` | goes to the next job, when there are several |
 | `esc` | closes the page |
 
-Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and the tab history opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
+Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and Closed tabs opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
 
 Two goes at one job aren't marked as having [changed the same place](#claude-in-a-tab), as they do that on purpose. A set more than a week old with none of its sessions open is forgotten when the next one starts.
 
@@ -650,9 +650,9 @@ A pane that fills the panel still does when you go to another tab and come back.
 
 A split stays when you close the window, restart InOut or install a new build. Every window shows the same splits, so a change in one shows in the others. Showing only one pane is the exception: it's only for that window, and isn't kept. In a window too small for a split you see only the pane with your keys, and its border says how many are hidden. They come back when there's room.
 
-## Session timeline and project changes
+## Timeline and project changes
 
-Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, or take "Open <project>'s changes" in the palette. Changes has no row in the sessions list. Both views are also in the palette by name.
+Press `ctrl+b` then `Y` for the timeline of the session you're on. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, or take "Open <project>'s changes" in the palette. Changes has no row in the sessions list. Both views are also in the palette by name.
 
 Changes is a page in the session panel, with the columns and the bottom bar still showing. The timeline is a float, with a track along its bottom to click for an earlier or later event.
 
@@ -1713,7 +1713,7 @@ A Claude told that InOut is slow, or was at some time, should run `inout perf <t
 
 The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, the sort of tab a slow key went to among them, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
 
-When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. For sessions it points to `x` in the [Session overview](#session-overview), which lists those ready to close. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
+When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. For sessions it points to `x` in the [Overview](#overview), which lists those ready to close. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
 
 ### A command that starts programs without end
 

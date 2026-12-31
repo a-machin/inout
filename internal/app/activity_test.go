@@ -115,12 +115,13 @@ func TestActivityClosedBeforeLoad(t *testing.T) {
 
 func TestSessionTimelineRetry(t *testing.T) {
 	h := activityWindow(t)
+	promptedAt(h, "a", 1)
 	path := filepath.Join(h.m.home, ".claude", "projects", "-home-me-inout", "session-a.jsonl")
 	if err := os.Rename(path, path+".pending"); err != nil {
 		t.Fatal(err)
 	}
 	loadActivity(h, h.press("ctrl+b", "Y"))
-	if !strings.Contains(recordText(h), "Can't read this session's history") {
+	if !strings.Contains(recordText(h), "Claude Code has no conversation for this session") {
 		t.Fatal("missing transcript should be distinguishable from an empty one")
 	}
 	// The key is the bottom bar's alone (guideline 16).
@@ -270,5 +271,45 @@ func TestFloatOverChangesKeepsThePage(t *testing.T) {
 		if h.m.OpenFloatNow() != page {
 			t.Errorf("%s then esc: float %T", key, h.m.OpenFloatNow())
 		}
+	}
+}
+
+func promptedAt(h *harness, tab string, at int64) {
+	tabs := slices.Clone(h.m.allTabs)
+	tabs[tabIndex(tabs, tab)].PromptAt = at
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: h.m.projects, Project: h.m.project})
+}
+
+// A session that hasn't been asked anything has no conversation yet, so its
+// timeline says what will be there and not that something is wrong.
+func TestTimelineOfANewSession(t *testing.T) {
+	h := activityWindow(t)
+	promptedAt(h, "a", 0)
+	if err := os.Remove(filepath.Join(h.m.home, ".claude", "projects", "-home-me-inout", "session-a.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	loadActivity(h, h.press("ctrl+b", "Y"))
+	if got := recordText(h); !strings.Contains(got, "Nothing yet. What this session reads") || strings.Contains(got, "has no conversation") {
+		t.Errorf("it says:\n%s", got)
+	}
+
+	// A Claude that has only just opened hasn't said which conversation it's in.
+	// Read again once it has, the timeline has what it did.
+	h = activityWindow(t)
+	named := slices.Clone(h.m.allTabs)
+	i := tabIndex(named, "a")
+	session := named[i].ClaudeSession
+	tell := func(id string) {
+		named[i].Kind, named[i].ClaudeSession, named[i].PromptAt = "claude", id, 0
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.Clone(named), Projects: h.m.projects, Project: h.m.project})
+	}
+	tell("")
+	loadActivity(h, h.press("ctrl+b", "Y"))
+	if got := recordText(h); !strings.Contains(got, "Nothing yet. What this session reads") {
+		t.Errorf("just opened it says:\n%s", got)
+	}
+	tell(session)
+	if loadActivity(h, h.press("r")); !strings.Contains(recordText(h), "alpha.go") {
+		t.Errorf("read again it says:\n%s", recordText(h))
 	}
 }

@@ -571,7 +571,7 @@ func askToCloseTab(s *Server, from store.TabRecord, raw json.RawMessage) (q ques
 		q.Body += "\nIt " + why.Error() + "."
 	}
 	if r.InBar() && !ownKind(r) {
-		q.Body += "\n\nThe tab history can open it again."
+		q.Body += "\n\nClosed tabs can open it again."
 	}
 	return q, nil
 }
