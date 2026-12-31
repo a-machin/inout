@@ -214,11 +214,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 	}
 	switch e.ToolName {
 	case "Bash":
-		summary := string(input.Description)
-		if strings.TrimSpace(summary) == "" {
-			summary = string(input.Command)
-		}
-		e.ToolSummary = cut(oneLine(summary), SummaryLength)
+		e.ToolSummary = commandSummary(string(input.Description), string(input.Command))
 	case "Edit", "Write", "Read", "NotebookEdit":
 		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)

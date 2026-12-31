@@ -520,10 +520,14 @@ const apiError = "API Error: "
 // stopLength is the most characters stopReason gives, "…" included.
 const stopLength = 60
 
-// toolLine is the tool e is for with what it works on ("Edit state.go").
+// toolLine is the tool e is for with what it works on ("Edit state.go"), or what a
+// command is for ("Bash: Run the tests"), else its program ("Bash: make").
 func toolLine(e Event) string {
 	if e.ToolSummary == "" {
 		return e.ToolName
+	}
+	if e.ToolName == "Bash" {
+		return "Bash: " + e.ToolSummary
 	}
 	return e.ToolName + " " + e.ToolSummary
 }

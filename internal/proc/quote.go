@@ -22,13 +22,3 @@ func plain(r rune) bool {
 	}
 	return strings.ContainsRune("-_./=:,+@%", r)
 }
-
-// Join is args as a command line a POSIX shell runs as the same args: each
-// one quoted as it needs (see Quote), with spaces between.
-func Join(args []string) string {
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = Quote(a)
-	}
-	return strings.Join(quoted, " ")
-}

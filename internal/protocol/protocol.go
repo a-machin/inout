@@ -1058,10 +1058,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the command line of what has the tab's terminal, its
-	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program. A long one is cut, as every list has it for every
-	// tab and a Claude's can hold its role's whole instructions.
+	// Command is what has the tab's terminal: the command a shell is running,
+	// or the tab's own program. Only its name and a plain word or two are
+	// kept ("npm run dev", or "mysql …"), as the rest can hold a password.
+	// It's empty for a shell at its prompt.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left

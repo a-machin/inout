@@ -1839,7 +1839,7 @@ func (ts *Tabs) saveModes(id string, tm *term.Term) {
 
 // refreshInfo picks up the program's name (unless the tab was renamed) and
 // folder, whether something other than the tab's program has the pty, and
-// the whole command line of whatever has it, quoted as a shell would need.
+// the command line of whatever has it, cut down as ranCommand has it.
 func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	ts.checkSaid(id)
 	pid, name, cwd := tm.Info()
@@ -1862,7 +1862,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		if args == nil {
 			args = e.tab.Record.Argv
 		}
-		command := proc.Join(args)
+		command := ranCommand(args) // a plugin can be sent it, and keep it
 		changed = e.tab.Busy != busy || e.tab.Command != command
 		e.tab.Busy, e.tab.Command = busy, command
 	}

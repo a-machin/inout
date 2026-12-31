@@ -170,6 +170,9 @@ func (e *entry) saidLocked(now time.Time) *store.Said {
 		text := cmp.Or(shownText(from.Msg), shownText(from.Title))
 		switch st.State {
 		case progstatus.Blocked:
+			if from.Kind == progstatus.Permission || strings.HasPrefix(text, "approve ") {
+				text = claude.AskShown(text) // it can have the whole command in it
+			}
 			said.Ask = cmp.Or(text, wants[from.Kind])
 		case progstatus.Error:
 			said.Why = cmp.Or(text, "error")

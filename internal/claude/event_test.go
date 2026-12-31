@@ -59,10 +59,11 @@ func TestParseEventToolSummary(t *testing.T) {
 		name, payload, want string
 	}{
 		{"bash description", `{"tool_name":"Bash","tool_input":{"command":"go test ./...","description":"Run the tests"}}`, "Run the tests"},
-		{"bash command", `{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}`, "go test ./..."},
-		{"bash long command", `{"tool_name":"Bash","tool_input":{"command":"` + long + `"}}`, strings.Repeat("x", 39) + "…"},
+		{"bash command", `{"tool_name":"Bash","tool_input":{"command":"cat /tmp/hunter2"}}`, "cat"},
+		{"bash command of no known program", `{"tool_name":"Bash","tool_input":{"command":"` + long + `"}}`, ""},
+		{"bash description that is the command", `{"tool_name":"Bash","tool_input":{"command":"cat hunter2","description":"cat hunter2"}}`, "cat"},
 		{"bash long description", `{"tool_name":"Bash","tool_input":{"description":"` + long + `"}}`, strings.Repeat("x", 39) + "…"},
-		{"bash multi-line command", `{"tool_name":"Bash","tool_input":{"command":"cd /x &&\n  make"}}`, "cd /x && make"},
+		{"bash multi-line command", `{"tool_name":"Bash","tool_input":{"command":"cd /x &&\n  cat y"}}`, "cat"},
 		{"write", `{"tool_name":"Write","tool_input":{"file_path":"/a/b/c.txt"}}`, "c.txt"},
 		{"read", `{"tool_name":"Read","tool_input":{"file_path":"/a/b/d.go"}}`, "d.go"},
 		{"notebook", `{"tool_name":"NotebookEdit","tool_input":{"file_path":"/a/n.ipynb"}}`, "n.ipynb"},
