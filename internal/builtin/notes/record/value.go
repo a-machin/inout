@@ -292,6 +292,9 @@ func held(text string, at int) (start, end int, ok bool) {
 			}
 		}
 	}
+	if len(text) <= at+farthestClose+1 {
+		ranOut.Add(1)
+	}
 	// One that never closes goes up to the next empty line.
 	if rest := text[at+1:]; strings.HasPrefix(strings.TrimLeft(rest, " \t\r"), "\n") {
 		if n := strings.Index(rest[:min(len(rest), farthestClose)], "\n\n"); n >= 0 {
@@ -367,7 +370,7 @@ func closes(text string, at int, quote string) int {
 	for from := at; from < until; {
 		n := strings.Index(text[from:until], quote)
 		if n < 0 {
-			return -1
+			break
 		}
 		n += from
 		from = n + len(quote)
@@ -393,6 +396,9 @@ func closes(text string, at int, quote string) int {
 		}
 		return n
 	}
+	if until == len(text) {
+		ranOut.Add(1)
+	}
 	return -1
 }
 
@@ -408,6 +414,7 @@ func below(text string, at int) (start, end int, ok bool) {
 		if n := strings.Index(text[start:], "\n```"); n >= 0 {
 			return start, start + n, true
 		}
+		ranOut.Add(1)
 		return start, lineEnd(text, start), true
 	}
 	end = lineEnd(text, at)
@@ -444,6 +451,9 @@ func listed(text string, at int) (start, end int) {
 			next++
 		}
 		next++
+		if next >= len(text) {
+			ranOut.Add(1)
+		}
 		if next > len(text) {
 			break
 		}
@@ -469,7 +479,11 @@ func listed(text string, at int) (start, end int) {
 // block's text.
 func indented(text string, at int) (start, end int) {
 	start, end = at, at
-	for at < len(text) {
+	for {
+		if at >= len(text) {
+			ranOut.Add(1)
+			return start, end
+		}
 		next := lineEnd(text, at)
 		line := text[at:next]
 		if strings.TrimSpace(line) != "" {
@@ -481,7 +495,7 @@ func indented(text string, at int) (start, end int) {
 					return at, at
 				}
 			} else if in < start-lineStart(text, start) {
-				break
+				return start, end
 			}
 			end = next
 		}
@@ -489,7 +503,6 @@ func indented(text string, at int) (start, end int) {
 			at++
 		}
 	}
-	return start, end
 }
 
 func lineStart(text string, at int) int { return strings.LastIndexByte(text[:at], '\n') + 1 }

@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,13 +285,12 @@ func TestRedactShowsNothingTheFirstHid(t *testing.T) {
 func TestRedactSkipsNothing(t *testing.T) {
 	compare := func(text string) {
 		t.Helper()
-		held, _ := setLinksAside(text)
+		held, urls := setLinksAside(text)
 		first, now := firstRedact(held).text, redact(held).text
 		seeAll = true
 		defer func() { seeAll = false }()
-		heldAll, _ := setLinksAside(text)
-		if held != heldAll {
-			t.Fatalf("%q\nlinks  %q\nwhole  %q", text, held, heldAll)
+		if _, all := setLinksAside(text); !slices.Equal(urls, all) {
+			t.Fatalf("%q\nlinks  %q\nwhole  %q", text, urls, all)
 		}
 		if all := firstRedact(held).text; first != all {
 			t.Fatalf("the first check: %q\nleaves %q\nwhole  %q", text, first, all)
@@ -301,7 +301,7 @@ func TestRedactSkipsNothing(t *testing.T) {
 	}
 	key := strings.Repeat("aB3dE6gH", 6)
 	for _, text := range []string{
-		"paſſword: zebra7", "PAſſWORD=zebra7", "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
+		"the paſſword is zebra7", "the ſecret iſ: zebra7", "https://x.example/ghp_abc1?a=sk-ant-" + key, "ASIAIOSFODNN7EXAMPLE", "api \u212aey: zebra7", "the \u212aey", "password->zebra7", "pin-code→4821", "--pin-code 4821", "x \\nghp_abc1 y", `\u000aghp_abc1`,
 		"x_ghp_abc1", "AKIAIOSFODNN7EXAMPLE", key, "12345678:" + key, "SG." + key + "." + key, "glpat-" + key, "whsec_" + key, "npm_" + key, "hf_" + key, "PMAK-" + key, "shpat_" + key,
 		"dop_v1_" + key, "AGE-SECRET-KEY-1" + key, "gsk_" + key, "xai-" + key, "lin_api_" + key, "pypi-" + key, "tskey-auth-" + key, "pplx-" + key, "r8_" + key, "ATATT3" + key, "hvs." + key,
 		"figd_" + key, "dckr_pat_" + key, "nvapi-" + key, "AIza" + key, "GOCSPX-" + key, "ya29." + key, "sk-ant-" + key, "sk-proj-" + key, "rk_live_" + key, "sk_test_" + key, "pk_a1b2c3d4", "xapp-1-abc1",
@@ -310,6 +310,21 @@ func TestRedactSkipsNothing(t *testing.T) {
 		"## Signing key\n\nzebra7", "use zebra7 as the passcode", "otp: 482193", "my_pat=zebra7", "secret (prod) : zebra7", "access key \t= zebra7",
 	} {
 		compare(text)
+	}
+	// Each name and start of a key by itself, written out again here so that one
+	// that's misspelt in skip.go is seen.
+	for _, name := range strings.Fields(`password passwd passphrase passcode pass pw pwd db_pass PGPASS dbPass secret token tokens creds credential credentials
+		login log_in log-in logon log_on log-on signin sign_in sign-in signon sign_on sign-on auth authorization bearer key api_key api-key apiKeys
+		private_keys privateKeyFile access-key signing_key encryptionKey DB_KEY pat my-pat X_PAT pin pincode pin_code pin-code otp 2fa`) {
+		for _, shape := range []string{"%s: Zebra71", "%s=Zebra71", "\"%s\": \"4821\"", "%s->Zebra71", "%s → Zebra71", "**%s:** Zebra71", "%s (prod): Zebra71", "--%s Zebra71", "| %s | Zebra71 |", "%s is Zebra71", "x %s Zebra71", "Zebra71 as the %s", "name: %s\nvalue: Zebra71", "%s:\n\nZebra71"} {
+			compare(fmt.Sprintf(shape, name))
+			compare(strings.ToUpper(fmt.Sprintf(shape, name)))
+		}
+	}
+	for _, start := range strings.Fields(`ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ xoxb- xapp-1 sk- sk-ant- sk-proj- sk-svcacct- sk-admin- sk-or-v1- sk_live_ sk_test_ rk_live_ rk_test_ sk_ rk_ rk- pk_ pk-
+		glpat- gldt- glrt- glptt- glcbt- glsoat- whsec_ AIza GOCSPX- ya29. npm_ hf_ PMAK- shpat_ shpss_ shpca_ dop_v1_ AGE-SECRET-KEY-1 gsk_ xai- lin_api_ pypi- tskey-auth- pplx- r8_ ATATT3 hvs. figd_ dckr_pat_ nvapi-`) {
+		compare("x " + start + key[:24])
+		compare(`a\n` + start + key[:24])
 	}
 	for _, shape := range secretShapes {
 		for _, secret := range madeUp {
@@ -375,17 +390,25 @@ func TestRedactStartIsTheSame(t *testing.T) {
 		func() string { return "curl -u 'sam:" + middle() + "' \\\n" + middle() + " x\n" },
 		func() string { return "use zebra7 as the password " + strings.Repeat(" \n", random.IntN(4000)) },
 		func() string { return "```\n" },
+		// Not closed, or only much later: these change where the ones before them end.
+		func() string { return "sshpass -p 'abc\nthey said \"hi\" to us\n" },
+		func() string { return "Cookie: sid=\"abc\nit's here\n" },
+		func() string { return "token = '" + middle() + "\n" },
+		func() string { return []string{"'\n", "\"\n", "]\n", "}\n", "\n\n"}[random.IntN(5)] },
 	}
 	parts := 0
 	for range all {
 		n := 20 + random.IntN(2000)
 		var out strings.Builder
-		for size := n + reach + random.IntN(4000); out.Len() < size; {
-			switch random.IntN(40) {
-			case 0:
+		often := []int{40, 150, 400}[random.IntN(3)] // of many lines, how few have one
+		for size := n + past + farthestClose + random.IntN(8000); out.Len() < size; {
+			switch random.IntN(often) {
+			case 0, 9:
 				out.WriteString(long[random.IntN(len(long))]())
 			case 1, 2, 3, 4, 5, 6, 7, 8:
-				out.WriteString(text() + "\n")
+				out.WriteString(strings.ReplaceAll(text(), "\x01", "") + "\n")
+			case 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20:
+				out.WriteString("\t}\n")
 			default:
 				out.WriteString("\tfor _, one := range of { count += one.size } // and so on\n")
 			}
@@ -394,8 +417,23 @@ func TestRedactStartIsTheSame(t *testing.T) {
 			parts++
 		}
 	}
-	if parts < all/5 {
+	if parts < all/10 {
 		t.Errorf("only %d of %d were read in part, so this says little", parts, all)
+	}
+	// A second one, open where the part ends, once hid the quote that kept the first
+	// from closing, so all its lines but one were shown.
+	line := "\"and so on, with nothing in it that anyone would want to hide from a reader\n"
+	chained := strings.Repeat(line, 14) + "password = \"zebra7\n" + strings.Repeat("maple lantern, line two\n", 110) + "sshpass -p 'abc\nthey said \"hi\" to us\n"
+	for between := range 80 {
+		plain := chained + strings.Repeat("and so on, line by line\n", 3*between) + "'\n\"\n" + strings.Repeat("and so on, line by line\n", 300)
+		text := chained + strings.Repeat(line, between) + "'\n\"\n" + strings.Repeat(line, 100)
+		if between == 51 && strings.Contains(Redact(text), "maple") {
+			t.Error("the chained ones are no longer hidden, so they test nothing")
+		}
+		for _, n := range []int{500, 1100, 2000, 4000} {
+			compare(text, n)
+			compare(plain, n)
+		}
 	}
 	// The same secrets with the cut at every place in them.
 	after := strings.Repeat("and so on, line by line\n", 400)

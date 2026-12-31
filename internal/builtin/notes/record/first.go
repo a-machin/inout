@@ -1,9 +1,6 @@
 package record
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // This file is the check InOut had first. Redact takes out all it does as well
 // as what the newer one finds, so that nothing it hid is ever shown: it stops at
