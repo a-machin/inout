@@ -128,6 +128,9 @@ func lostProgram(r devRun) (int, error) {
 	// First, as the rest should be true as the signal is sent.
 	dir := folderOf(pid)
 	if !lostRuns(r) {
+		if !lostGone(r) {
+			return 0, fmt.Errorf("couldn't tell whether process %d is still the program it started", pid)
+		}
 		return not("isn't the program it started any more")
 	}
 	holder := proc.Parent(pid)
@@ -157,7 +160,7 @@ func (s *Server) endLost(a devAsk, r devRun, why string) error {
 	for i, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGKILL} {
 		pid, err := lostProgram(r)
 		if err != nil {
-			if i > 0 && !lostRuns(r) {
+			if i > 0 && lostGone(r) {
 				break // it ended just now
 			}
 			return fmt.Errorf("InOut can't reach %s's tab, and %w, so nothing more was done", a.Name, err)
@@ -166,14 +169,14 @@ func (s *Server) endLost(a devAsk, r devRun, why string) error {
 		if err := syscall.Kill(-pid, sig); err != nil {
 			return fmt.Errorf("%s's program, process %d, couldn't be ended: %w", a.Name, pid, err)
 		}
-		for late := time.Now().Add(lostKillAfter); lostRuns(r) && time.Now().Before(late); time.Sleep(20 * time.Millisecond) {
+		for late := time.Now().Add(lostKillAfter); !lostGone(r) && time.Now().Before(late); time.Sleep(20 * time.Millisecond) {
 		}
-		if !lostRuns(r) {
+		if lostGone(r) {
 			break
 		}
 	}
-	if lostRuns(r) {
-		return fmt.Errorf("%s's program, process %d, hasn't ended", a.Name, r.PID)
+	if !lostGone(r) {
+		return fmt.Errorf("%s's program, process %d, hasn't ended, as far as InOut can tell", a.Name, r.PID)
 	}
 	// Its holder goes by itself unless it's stuck, and has nothing left to hold.
 	for late := time.Now().Add(lostKillAfter); holds(holder, r.Tab); time.Sleep(20 * time.Millisecond) {
@@ -192,7 +195,7 @@ func (s *Server) endLost(a devAsk, r devRun, why string) error {
 // noted of a program can be wrong, so the system is asked what holds its tab.
 func (s *Server) forgetDeadLost(project string) {
 	dead := func(r devRun) bool {
-		return r.PID > 1 && r.Began != 0 && s.devLive(r) && s.tabs.isHeldAside(r.Tab) && !lostRuns(r)
+		return r.PID > 1 && r.Began != 0 && s.devLive(r) && s.tabs.isHeldAside(r.Tab) && lostGone(r)
 	}
 	for _, r := range s.dev.runsOf(project, "") {
 		if !dead(r) {
@@ -242,7 +245,17 @@ func heldNow(id string) (holder int, runs, known bool) {
 	return 0, false, len(all) > 0
 }
 
-func lostRuns(r devRun) bool { return proc.Alive(r.PID) && sameStart(startedAt(r.PID), r.Began) }
+// aliveNow is a variable so a test can have the system not say.
+var aliveNow = proc.Alive
+
+func lostRuns(r devRun) bool { return aliveNow(r.PID) && sameStart(startedAt(r.PID), r.Began) }
+
+// lostGone is whether r's program is known to have ended. It and lostRuns are
+// both false when the system couldn't say.
+func lostGone(r devRun) bool {
+	at := startedAt(r.PID)
+	return proc.Gone(r.PID) || at != 0 && !sameStart(at, r.Began) // its number is another's by now
+}
 
 func (ts *Tabs) heldAsideRecord(id string) (store.TabRecord, bool) {
 	ts.mu.Lock()

@@ -144,6 +144,42 @@ func TestASlowLookLetsNoCopyThrough(t *testing.T) {
 	}
 }
 
+// A command that may be a running server's isn't let through because InOut
+// couldn't tell whose checkout it's for: here git is too slow, and the server
+// has been given one for each worktree since it started.
+func TestACopyThatCantBeToldIsNotLetThrough(t *testing.T) {
+	w := devWorldWith(t)
+	run := w.noted(true)
+	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
+		t.Fatal(err)
+	}
+	e := run.Entry
+	e.PerWorktree = true
+	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
+		t.Fatal(err)
+	}
+	w.ts.roots = newRepoRoots(func(string) (string, bool) { return "", false })
+	opened := func() error {
+		return w.srv.noDevCopyOpened(w.b, w.ts.Get(w.b).Term.ProgramPID(), run.Entry.Command, w.repo)
+	}
+	if err := opened(); err == nil || !strings.Contains(err.Error(), "couldn't tell") || !strings.Contains(err.Error(), ownCopy) {
+		t.Errorf("opened in a tab: %v", err)
+	}
+	// The hook asks this for a command Claude runs itself.
+	if got, err := w.callAs("dev-copy", w.b, devArgs{Name: "web", Cwd: w.repo}); err != nil || !strings.Contains(got.(devReply).Text, "couldn't tell") {
+		t.Errorf("run by Claude: %+v, %v", got, err)
+	}
+	w.srv.spend.Set(spend.Low)
+	if err := opened(); err == nil || !strings.Contains(err.Error(), "may be a copy") || len(err.Error()) > 200 {
+		t.Errorf("on low: %v", err)
+	}
+	w.ts.Close(run.Tab)
+	eventually(t, busy, "it to stop", func() bool { return w.ts.ended(run.Tab) })
+	if err := opened(); err != nil {
+		t.Errorf("with none running: %v", err)
+	}
+}
+
 // With its program gone, a port that's too slow to say isn't said to be free.
 func TestAStopSaysWhenItCouldntTell(t *testing.T) {
 	slowPorts(t)

@@ -32,6 +32,9 @@ func (s *Server) registerDevCopies() {
 	}
 	s.callsBy["dev-copy"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		a, err := s.devAsk("dev-copy", caller, pid, raw)
+		if why := s.maybeCopy(a, err); why != "" {
+			return devReply{Text: why}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -119,6 +122,17 @@ func (s *Server) devCopy(a devAsk) string {
 		c.at = fmt.Sprintf("port %d", r.port())
 	}
 	return s.spend.Text(spend.DevServerCopy, c.full(), c.short())
+}
+
+// maybeCopy is what a's session is told when err kept InOut from telling which
+// server its command is a copy of, while one with that name runs. Else it's "".
+func (s *Server) maybeCopy(a devAsk, err error) string {
+	if err == nil || !slices.ContainsFunc(s.dev.runsOf(a.project, a.Name), s.devLive) {
+		return ""
+	}
+	return s.spend.Text(spend.DevServerCopy,
+		fmt.Sprintf("Not run: %s is running already, and InOut couldn't tell whether this is a copy of it: %v. For both: `%s <command>`.", a.Name, err, ownCopy),
+		fmt.Sprintf("Not run: %s is running, and this may be a copy. Try again, or for both: `%s <command>`.", a.Name, ownCopy))
 }
 
 // devUnsure is the state, in these words only, of one whose port didn't say in
@@ -226,8 +240,14 @@ func (s *Server) noDevCopy(op, caller string, pid int, typed func([]devservers.K
 		return nil
 	}
 	a, err := s.devAsk("dev-copy", caller, pid, raw)
-	if err != nil || a.user {
+	if a.user {
 		return nil
+	}
+	if why := s.maybeCopy(a, err); why != "" {
+		return errors.New(why)
+	}
+	if err != nil {
+		return nil // none runs any more
 	}
 	if why := s.devCopy(a); why != "" {
 		return errors.New(why)

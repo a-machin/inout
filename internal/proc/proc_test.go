@@ -39,6 +39,32 @@ func TestNameIsArgvZero(t *testing.T) {
 	}
 }
 
+// Gone is only what's known: a program that runs, or may, isn't.
+func TestGone(t *testing.T) {
+	for _, pid := range []int{os.Getpid(), 1, 0, -1} { // 1 is another user's
+		if Gone(pid) {
+			t.Errorf("%d is gone", pid)
+		}
+	}
+	z := exec.Command("true")
+	if err := z.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 500 { // exited, and not reaped yet
+		if Gone(z.Process.Pid) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !Gone(z.Process.Pid) {
+		t.Error("one that has exited isn't gone")
+	}
+	z.Wait()
+	if !Gone(z.Process.Pid) {
+		t.Error("one that was reaped isn't gone")
+	}
+}
+
 func TestAlive(t *testing.T) {
 	if !Alive(os.Getpid()) {
 		t.Fatal("this process isn't alive")
