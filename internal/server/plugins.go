@@ -1413,7 +1413,7 @@ func (s *Server) registerPanelMethods() {
 			}
 			for _, c := range s.clientsNow() {
 				if c.name == p.Window {
-					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Text: pluginText(p.Why), Focus: p.Focus, Keep: p.Keep, Focused: p.Tab})
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Text: pluginText(unseen.Said(p.Why)), Focus: p.Focus, Keep: p.Keep, Focused: p.Tab})
 					return nil, nil
 				}
 			}

@@ -317,7 +317,12 @@ func TestTheProjectsSettingsFollowTheSlider(t *testing.T) {
 		said(h, &protocol.Decides{Projects: map[string]int{id: n}, Default: 2})
 		if r := row(); r.empty != want || r.heading != headOwn {
 			t.Errorf("on %d it's %q, under %q", n, r.empty, r.heading)
+		} else if !r.changed || r.back {
+			t.Errorf("its own is marked %v, and u puts it back %v", r.changed, r.back)
 		}
+	}
+	if said(h, &protocol.Decides{Default: 2}); row().changed {
+		t.Error("the default is marked as its own")
 	}
 }
 

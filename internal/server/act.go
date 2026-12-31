@@ -129,7 +129,7 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 			}
 		}
 	} else {
-		got, err = s.actInWindow(ask)
+		got, err = s.actInWindow(from.ID, ask)
 	}
 	unanswered := errors.Is(err, errNoAnswer)
 	if err == nil || unanswered {
@@ -420,9 +420,17 @@ func (s *Server) actHistory(from store.TabRecord, pid int) string {
 }
 
 // actInWindow has the window the user last typed in do ask, asking again for a
-// while when they're in the middle of something there.
-func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
+// while when they're in the middle of something there. One that goes somewhere
+// also waits for a line half typed where their keys are, however long ago, or
+// the rest of it and its enter would go to whatever it opened. caller is the
+// tab that asked.
+func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, error) {
 	until := time.Now().Add(actBusyWait)
+	known, _ := acts.Find(ask.Name)
+	goes := known.Goes || ask.Name == protocol.ActMayGo
+	if goes {
+		ask.From = caller
+	}
 	for {
 		w := s.lastUsed()
 		if w == nil {
@@ -434,6 +442,11 @@ func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 		if !takes {
 			return protocol.Act{}, errors.New("the user's window is from an older build of InOut: it can do this once it has been closed and opened again")
 		}
+		in := ""
+		if goes {
+			in = s.halfTypedIn(w, caller)
+		}
+		ask.Unsent = in != ""
 		on := w.onNow()
 		got, err := s.askWindow(w, ask)
 		switch {
@@ -452,11 +465,59 @@ func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 				got.Undo = "act " + got.Undo
 			}
 			return got, nil
+		case time.Now().After(until) && got.Unsent:
+			return got, fmt.Errorf("nothing was done: %s has something half typed or waiting to be sent, or a question for the user, and what they type next would go to the wrong place. Try again once they've sent, cleared or answered it", in)
 		case time.Now().After(until):
 			return got, errors.New("nothing was done: the user is in the middle of something in the window, such as typing, a question or the settings. Try again once they've finished")
 		}
 		time.Sleep(actRetry)
 	}
+}
+
+// mayGo waits, as an action that goes somewhere does, until the window can be
+// taken to tab id for the agent in tab caller, and is why it can't be. A window
+// that can't say is taken there, as it always was.
+func (s *Server) mayGo(caller, id string) error {
+	w := s.lastUsed()
+	if w == nil {
+		return nil // goTo says so
+	}
+	w.mu.Lock()
+	takes, on := w.takesActs, w.focused
+	w.mu.Unlock()
+	if !takes || on == id || on == s.lookTab(id) {
+		return nil
+	}
+	got, err := s.actInWindow(caller, protocol.Act{Name: protocol.ActMayGo})
+	switch {
+	case got.Why != "": // it's from a build that doesn't know the question
+		return nil
+	case errors.Is(err, errNoAnswer):
+		return errors.New("nothing was done: the window didn't answer")
+	}
+	return err
+}
+
+// halfTypedIn is the name of the tab that window w shows for its keys when
+// something is half typed in it, else "". A question counts, as InOut doesn't see
+// an answer being typed, but not in caller, the tab that asked: it's at work, and
+// still says it has the question it was allowed to go on from. Notes save what's
+// typed, but not what's still to come. Nor does InOut know a line from a command
+// in a plugin's own tab, where the window waits (busyFor), unless it's caller's
+// own and so an agent's.
+func (s *Server) halfTypedIn(w *client, caller string) string {
+	w.mu.Lock()
+	id := w.focused
+	w.mu.Unlock()
+	t := s.tabs.Get(id)
+	if t == nil || t.Record.PluginsOwn() && !(id == caller && holdsAgent(t.Record)) {
+		return ""
+	}
+	r := t.Record
+	if id != caller && asking(t) || r.Kind == "notes" && r.Draft || halfTyped(t) {
+		return tabTitle(r)
+	}
+	return ""
 }
 
 var errNoAnswer = errors.New("the window didn't answer, so look before asking again: it may still do it")

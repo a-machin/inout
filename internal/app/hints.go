@@ -45,6 +45,9 @@ func (m *Model) allBarHints() []Hint {
 			return append(red, hs...)
 		}
 	}
+	if back, ok := m.listHint(); ok && !moded {
+		return append([]Hint{back}, hs...)
+	}
 	// The way back from a go to its card, or from going to what needs A, comes
 	// first.
 	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {

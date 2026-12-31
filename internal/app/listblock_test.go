@@ -772,8 +772,8 @@ func TestEverythingHarnesses(t *testing.T) {
 		t.Errorf("finished main agent row %+v", md)
 	}
 	// Counts cover every tab but the forum, as column 1 does: working mw
-	// and s1, waiting th and mn, done md, flagged mn.
-	if got := rows[3].Left; got != "◌2 ●2 ✦1" {
+	// and s1, waiting th and mn, done md. mn is flagged too, and counts once.
+	if got := rows[3].Left; got != "◌2 ●2" {
 		t.Errorf("counts %q (%q)", got, colLefts(rows))
 	}
 }

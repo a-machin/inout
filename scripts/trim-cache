@@ -3,8 +3,8 @@
 # itself, but only after five days, and with many worktrees each edit leaves
 # another copy of the big packages: it can grow by 100 GB a day.
 #
-#   scripts/trim-cache 24          what hasn't been used for 24 hours, if nothing is going
-#   scripts/trim-cache -wait 24    waits for up to 30 minutes for what is going to end
+#   scripts/trim-cache 12          what hasn't been used for 12 hours, if nothing is going
+#   scripts/trim-cache -wait 12    waits for up to 30 minutes for what is going to end
 #
 # A build can fail when a file it's about to read is deleted, so this holds
 # every lock of scripts/test, which keeps new runs waiting, and looks for

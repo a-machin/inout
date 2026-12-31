@@ -37,6 +37,18 @@ func openTour(t *testing.T) *harness {
 	return h
 }
 
+// askForTour presses the tour's key, and answers as a server does for a session
+// that can be asked, or with why it can't.
+func askForTour(t *testing.T, h *harness, why string) {
+	t.Helper()
+	h.press("ctrl+b", "*")
+	can := h.srv.last(t, protocol.TypeTour)
+	if can.Name != protocol.TourCan || can.Tab != "f" || h.m.confirm != nil {
+		t.Fatalf("it didn't find out first: %+v", can)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: can.ID, Tab: "f", Name: can.Name, Text: why})
+}
+
 func tourHas(t *testing.T, h *harness, when string, want ...string) {
 	t.Helper()
 	got := h.plain()
@@ -145,7 +157,7 @@ func TestTourIsAskedForWithItsCost(t *testing.T) {
 		return n
 	}
 	h := sessionWindow(t, "f", tourTabs(nil))
-	h.press("ctrl+b", "*")
+	askForTour(t, h, "")
 	tourHas(t, h, "just finished", "Ask for a tour", "18,000 tokens")
 	if asked(h) != 0 {
 		t.Fatal("asked before a yes")
@@ -169,13 +181,13 @@ func TestTourIsAskedForWithItsCost(t *testing.T) {
 	tabs := tourTabs(nil)
 	tabs[4].Since = ago(3 * time.Hour)
 	h = sessionWindow(t, "f", tabs)
-	h.press("ctrl+b", "*")
+	askForTour(t, h, "")
 	tourHas(t, h, "hours later", "210,000 tokens", "whole conversation")
 
 	tabs = tourTabs(nil)
 	tabs[4].Since = ago(20 * time.Minute)
 	h = sessionWindow(t, "f", tabs)
-	h.press("ctrl+b", "*")
+	askForTour(t, h, "")
 	tourHas(t, h, "20 minutes later", "18,000 tokens", "210,000")
 
 	tabs = tourTabs(nil)
@@ -231,7 +243,7 @@ func TestTourReplyHeld(t *testing.T) {
 // One sent something else as it writes may still write it.
 func TestTourStillComesAfterAnotherMessage(t *testing.T) {
 	h := sessionWindow(t, "f", tourTabs(nil))
-	h.press("ctrl+b", "*")
+	askForTour(t, h, "")
 	h.m.now = func() time.Time { return sessionNow.Add(offerArm) }
 	h.press("y")
 	is := func(state string, of *protocol.Tour) {
@@ -258,6 +270,52 @@ func TestTourSaysAnotherIsBeingWritten(t *testing.T) {
 	tabs = tourTabs(nil)
 	tabs[4].Since = 0
 	h = sessionWindow(t, "f", tabs)
-	h.press("ctrl+b", "*")
+	askForTour(t, h, "")
 	tourHas(t, h, "not known when it stopped", "18,000 tokens", "210,000")
+}
+
+// A session that can't be asked says so in place of the question, and an answer
+// that comes once the user has gone on to something else is in nobody's way.
+func TestTourSaysFirstThatItCantBeAsked(t *testing.T) {
+	const why = "It can't be asked for a tour now: it isn't at a prompt"
+	h := sessionWindow(t, "f", tourTabs(nil))
+	askForTour(t, h, why)
+	if h.m.notice != why || h.m.confirm != nil {
+		t.Errorf("says %q, and asks %v", h.m.notice, h.m.confirm != nil)
+	}
+	h.press("ctrl+b", "*")
+	can := h.srv.last(t, protocol.TypeTour)
+	h.m.Focus(BlockTerminal)
+	h.press("h", "i")
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: can.ID, Tab: "f", Name: can.Name})
+	if h.m.confirm != nil || !strings.Contains(h.m.notice, "ask again") {
+		t.Errorf("in the middle of a word it asked %v, and says %q", h.m.confirm != nil, h.m.notice)
+	}
+	// Nor over a page opened meanwhile.
+	h = sessionWindow(t, "f", tourTabs(nil))
+	h.press("ctrl+b", "*")
+	can = h.srv.last(t, protocol.TypeTour)
+	h.press("ctrl+b", "w")
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: can.ID, Tab: "f", Name: can.Name})
+	if h.m.confirm != nil {
+		t.Error("it asked over the overview")
+	}
+}
+
+// Keys about the session a page covers say why they do nothing.
+func TestKeysAboutTheSessionUnderAPage(t *testing.T) {
+	for _, page := range []string{"w", "y"} {
+		for _, k := range []string{"q", "*", "&"} {
+			h := sessionWindow(t, "f", tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 3}))
+			h.press("ctrl+b", page)
+			up := h.m.shell.float
+			if !isPage(up) {
+				t.Fatalf("ctrl+b %s opened no page", page)
+			}
+			h.press("ctrl+b", k)
+			if h.m.notice != closePageFirst || h.m.shell.float != up || h.m.mode != modeTab {
+				t.Errorf("ctrl+b %s over ctrl+b %s: %q", k, page, h.m.notice)
+			}
+		}
+	}
 }

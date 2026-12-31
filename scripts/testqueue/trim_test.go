@@ -235,7 +235,7 @@ func (s *script) trims() []string {
 	return []string{"INOUT_TEST_BUILDS=" + s.dir + "/builds", "INOUT_TEST_TRIMMED=" + s.dir + "/trimmed", "INOUT_TRIM_HOLDS=", "HOME=" + s.dir + "/home", "INOUT_TEST_TRIM="}
 }
 
-func TestScriptTrimsOnceADay(t *testing.T) {
+func TestScriptTrimsTwiceADay(t *testing.T) {
 	s := newTrim(t)
 	f := s.file(t, "cache/"+entry("00", "a"), old, "x")
 	env := s.trims()
@@ -249,7 +249,24 @@ func TestScriptTrimsOnceADay(t *testing.T) {
 	}
 	f = s.file(t, "cache/"+entry("00", "a"), old, "x")
 	if r := s.start(t, env...); r.code() != 7 || !there(f) {
-		t.Error("it trimmed twice in a day")
+		t.Error("it trimmed again at once")
+	}
+	ago := func(d time.Duration) {
+		t.Helper()
+		at := time.Now().Add(-d)
+		if err := os.Chtimes(filepath.Join(s.dir, "trimmed"), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ago(11 * time.Hour)
+	if r := s.start(t, env...); r.code() != 7 || !there(f) {
+		t.Error("it trimmed again after 11 hours")
+	}
+	ago(13 * time.Hour)
+	f = s.file(t, "cache/"+entry("00", "a"), 14*time.Hour, "x")
+	used := s.file(t, "cache/"+entry("00", "d"), 11*time.Hour, "x")
+	if r := s.start(t, env...); r.code() != 7 || there(f) || !there(used) {
+		t.Errorf("after 13 hours, one unused for 14 is still there: %v, and one used 11 hours ago: %v", there(f), there(used))
 	}
 }
 
@@ -267,7 +284,7 @@ func TestAFullRunTrimsBesideOthers(t *testing.T) {
 	small := s.start(t)
 	small.wait(t, "go test")
 	full := s.startOf(t, nil, env...)
-	full.wait(t, "cleared of old files once a day")
+	full.wait(t, "cleared of old files twice a day")
 	time.Sleep(3 * time.Second)
 	if !there(f) || full.said("go test") {
 		t.Fatal("it didn't wait for the run beside it")
