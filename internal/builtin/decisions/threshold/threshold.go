@@ -556,9 +556,8 @@ func (k kept) place(tab, project string, p Placed, reopened string, before was, 
 			if known && k.Projects[project] == 0 {
 				most = min(most, by)
 			}
-			if shell {
-				most = min(most, cmp.Or(k.own(p.By), most), cmp.Or(before.own, most))
-			}
+			// One of its own holds it in a project with a step set too.
+			most = min(most, cmp.Or(k.own(p.By), most), cmp.Or(before.own, most))
 			if own == 0 || waits {
 				keep(most, "started")
 				k.Placed[tab] = pending

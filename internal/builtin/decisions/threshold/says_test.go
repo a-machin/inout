@@ -289,3 +289,30 @@ func TestAShellBroughtBackIsNoSession(t *testing.T) {
 		keptIs(t, s, "new", "high", c.want, c.why)
 	}
 }
+
+// A session waiting for the one that started it to be seen is held, and so is what it
+// starts: no higher than itself, in a project with a step set too.
+func TestWhatAWaitingSessionStartsIsOnNoHigherStep(t *testing.T) {
+	for name, says := range map[string]bool{"an InOut that says who": true, "an older one": false} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := placedRig(t, map[string]Step{"low": 1, "mid": 2, "high": 4})
+			s.SaysWho(says)
+			s.Place("first", "low", Placed{How: "started", By: "notseen", At: 2}, "")
+			s.Place("second", "", Placed{How: "started", By: "first", At: 3}, "")
+			keptIs(t, s, "second", "", 1, "started")
+			s.Place("third", "mid", Placed{How: "started", By: "second", At: 4}, "")
+			keptIs(t, s, "third", "mid", 1, "started")
+			s.Place("fourth", "high", Placed{How: "started", By: "third", At: 5}, "")
+			keptIs(t, s, "fourth", "high", 1, "started")
+		})
+	}
+	t.Run("started from a shell on step 1", func(t *testing.T) {
+		s, _ := saysRig(t, map[string]Step{"mid": 2})
+		s.PlaceShell("shell", "mid", user(2), "")
+		s.SetTab("shell", 1)
+		s.Place("first", "", Placed{How: "started", By: "shell", At: 3}, "")
+		keptIs(t, s, "first", "", 1, "started")
+		s.Place("second", "mid", Placed{How: "started", By: "first", At: 4}, "")
+		keptIs(t, s, "second", "mid", 1, "started")
+	})
+}
