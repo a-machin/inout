@@ -23,6 +23,7 @@ These are written later:
 | Decisions your sessions put to you, and your answers | `~/.claude/decisions`, in a folder for each repo | No |
 | Weekly suggestions you accept | The instruction files they change, such as `CLAUDE.md`, skills and settings | Yes, you accept each one |
 | A copy of your setup | `~/inout-setup.json`, or a file you name | Only when you run `inout config save` |
+| A project as plain files | `~/<project>-project`, or a folder you name | Only when you run `inout project export` |
 
 ### Its own folders
 

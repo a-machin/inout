@@ -24,6 +24,27 @@ The line above the terminal says where you are (`inout › Decisions revamp › 
 
 Each project has a folder, `projects/<id>/` in the state folder, with its forum (`forum.jsonl`) and, for a planned project, what its main agent writes: `plan.md`, `common.md`, `decided.md`, `background.md` and a brief per workstream in `briefs/`.
 
+### Carrying a project out
+
+`inout project export "Recipe app"` writes a project to `~/recipe-app-project`, or to a folder you name: files you can read, search and keep without InOut.
+
+| In the folder | What it is |
+|---|---|
+| `brief.md` | What the project is for, its repo and its own settings |
+| `notes.md` | The project's notes |
+| `forum.md`, `board.md` | Every post and card |
+| `decisions.md` | Each decision, what was chosen and why |
+| `sessions/` | A page for each session: what it was for, where it got to, its plan and its branch |
+| `files/` | The project's other markdown, such as its plan and briefs |
+| `data/` | The same again as JSON, for programs |
+
+- **It takes out what looks like a password, key or token**, with the check `inout config save` uses, and says where each was. It can miss one, so read the folder through before you give it to anyone. It can also take ordinary words for one, mostly in writing about tokens, and a line with something like `key=value` or `--auth basic` in it can go whole. What's after "credentials:" goes to the end of its line. The project itself isn't changed.
+- **Not in it:** the conversations, saved commands, files that aren't markdown, links to other files, and where things were on this computer. The output and the folder's `README.md` list what was left out. Your own notes about the project are only in it with `--my-notes`.
+- **A session is in the project it's in now.** One that was moved to another project, or whose conversation was carried on in one, takes its account and all its decisions there, those from before too. A git repo inside the project's folder isn't the project's, so it's left out.
+- **It's written to a new or empty folder**, and not inside a git repo, where it could be pushed with everything else (your home folder can be one). Nor is it written in a folder InOut or the decisions pane keeps things in. InOut never sends it anywhere.
+
+InOut can't make a project from one.
+
 ### The harness
 
 The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+shift+space` opens it as a float over nearly the whole window from wherever you are, and closes it again. `esc` in it is Claude's.

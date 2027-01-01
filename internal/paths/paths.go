@@ -141,6 +141,9 @@ func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes
 // folder here keeps that, so notes don't go from view if the other turns up.
 func Notes(repo string) string { return notesIn(StateDir(), repo) }
 
+// NotesIn is Notes for the state folder state.
+func NotesIn(state, repo string) string { return notesIn(state, repo) }
+
 // NotesFrom is Notes for a built-in plugin's program, which isn't told
 // INOUT_STATE_DIR, from the data folder it's given.
 func NotesFrom(pluginData, repo string) string {
