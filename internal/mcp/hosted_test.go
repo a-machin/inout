@@ -486,3 +486,34 @@ func TestToolsForAClaudeThatHasStarted(t *testing.T) {
 		}
 	}
 }
+
+// A plugin's tool that's turned off for what doesn't show in it stays off when the
+// tools are shared: a call to it isn't taken for one that came late and passed on.
+func TestAToolTurnedOffStaysOffWhenShared(t *testing.T) {
+	f := startFake(t)
+	object := map[string]any{"type": "object"}
+	f.answers["plugin-tools"] = []any{
+		map[string]any{"name": "tally_set", "description": "Sets it.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"by\u200b": object}}},
+	}
+	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "done"}}}
+	cs, _ := hosted(t, usual(t.TempDir()))
+	if got, isErr := callTool(t, cs, "tally_set", nil); !isErr || !strings.Contains(got, "turned this tool off") {
+		t.Errorf("it answers %q, an error %v", got, isErr)
+	}
+	for _, c := range f.all() {
+		if c.Op == "plugin-tool" {
+			t.Error("the plugin was asked")
+		}
+	}
+}
+
+// What a plugin's tool answers has nothing in it that doesn't show, also when it's
+// one the session hasn't been given since a restart.
+func TestALateToolGivesNothingThatDoesntShow(t *testing.T) {
+	f := startFake(t)
+	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "4\u200b turns"}}}
+	cs, _ := hosted(t, usual(t.TempDir()))
+	if got, isErr := callTool(t, cs, "tally_get", nil); isErr || strings.Contains(got, "\u200b") || !strings.Contains(got, "4 turns") {
+		t.Errorf("it answers %+q, an error %v", got, isErr)
+	}
+}

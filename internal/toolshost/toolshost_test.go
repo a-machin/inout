@@ -269,7 +269,7 @@ func TestASessionEnds(t *testing.T) {
 	c := gone.next()
 	gone.claude.Close()
 	c.SetReadDeadline(time.Now().Add(long))
-	if _, err := io.ReadAll(c); err != nil {
+	if _, err := io.ReadAll(c.Conn); err != nil {
 		t.Errorf("its call is still open: %v", err)
 	}
 	ends(t, "its line", gone.calls)
