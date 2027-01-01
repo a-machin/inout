@@ -11,7 +11,8 @@ The sessions list now starts with how the project is going: how far it has got, 
 ## Good to know
 
 - **The project's own rows come first in the list now**, with REPO under them: the repo's main agent and board. The keys for the next and previous row go in that order too.
-- InOut counts all of the summary from what it already has, so no model is asked and it's the same with token use on low. What isn't known is left out.
+- InOut counts all of the summary from what it already has, so no model is asked. With token use on low, anything that comes from what InOut wrote about a session says it's not updated. What isn't known is left out.
+- When one session has all the decisions that wait and none holds it up, only its own row counts them (`◆ 3`).
 - In a short window, what has finished goes first, and the decisions that wait move above the bar.
 - InOut asks you before it installs this, and your tabs keep running. A window that's open goes on showing the old list until you close it and open it again. `inout update --undo` goes back to the one before.
 
