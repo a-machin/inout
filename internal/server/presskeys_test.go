@@ -145,7 +145,10 @@ func TestKeysAreOnlyForAShellTheSessionOpened(t *testing.T) {
 // session starts another itself.
 func TestNoKeyGoesWhereTheUserHasPressedOne(t *testing.T) {
 	srv, ts, caller, id, dir := keysShell(t)
-	runIn(t, srv, caller, id, dir, "editor", takesKeys, "ready")
+	// A Mac's cat ends when it's stopped and brought back.
+	keyPrograms = append(keyPrograms, keyProgram{name: "perl", files: []string{"perl"}})
+	reads := strings.Replace(takesKeys, "cat -v", `perl -e '$| = 1; while (1) { $n = sysread(STDIN, $b, 1); next if !defined $n; last if !$n; print $b }'`, 1)
+	runIn(t, srv, caller, id, dir, "editor", reads, "ready")
 	w := readingWindow(t, srv, caller)
 	pressed(w, id, protocol.Key{Code: 'k', Text: "k"})
 	eventually(t, busy, "the user's key to be noted", func() bool { return ts.Get(id).Record.UserIn })

@@ -102,10 +102,12 @@ func TestEditorAsks(t *testing.T) {
 
 func TestBeganAnswer(t *testing.T) {
 	for row, want := range map[string]bool{
-		"Go on? [y/N] y": true,
-		"Go on? yes":     true,
-		"Go on? [y/N] ":  false,
-		"Listening":      false,
+		"Go on? [y/N] y":          true,
+		"Go on? yes":              true,
+		"Go on? [y/N] ":           false,
+		"Go on? (yes/no) [no]: ":  false,
+		"Go on? (yes/no) [no]: y": true,
+		"Listening":               false,
 	} {
 		if beganAnswer(row) != want {
 			t.Errorf("%q: want %v", row, want)

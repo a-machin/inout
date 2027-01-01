@@ -127,10 +127,14 @@ func isSecret(row string) bool {
 	return secretHere.MatchString(row) && !pythonLine.MatchString(row)
 }
 
+// choicesShown is what a question says can be typed, as in "Go on? [y/N]", or is taken if
+// nothing is.
+var choicesShown = regexp.MustCompile(`^(\s*(\[[^\]]*\]|\([^)]*\)))+\s*[:?›>]?`)
+
 // beganAnswer is whether row is a question with something typed after it.
 func beganAnswer(row string) bool {
 	for i, r := range row {
-		if r == ' ' && strings.TrimSpace(row[i:]) != "" && asksHere.MatchString(row[:i]) {
+		if r == ' ' && strings.TrimSpace(choicesShown.ReplaceAllString(row[i:], "")) != "" && asksHere.MatchString(row[:i]) {
 			return true
 		}
 	}
