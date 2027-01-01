@@ -89,13 +89,17 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"credentials: ```swordfish```\nNext line\nEnd":                                  "credentials: [redacted]\nNext line\nEnd",
 		"credentials: \"sam\nswordfish\"\nEnd":                                          "credentials: [redacted]\nEnd",
 		"**Passphrase:**\ncorrect horse battery\nEnd":                                   "**Passphrase:**\n[redacted]\nEnd",
+		"**Passphrase:** correct horse battery":                                         "**Passphrase:** [redacted]",
+		"**Passphrase**: |-\n  /swordfish maple\n  swordfish\nEnd":                      "**Passphrase**: [redacted]\nEnd",
+		"password: [v2] swordfish":                                                      "password: [redacted]",
+		`"passphrase": "sam" "swordfish"`:                                               `"passphrase": [redacted]`,
+		"**Passphrase:** {\n  \"user\": \"sam\",\n  \"word\": \"swordfish\"\n}\nEnd":    "**Passphrase:** [redacted]\nEnd",
 		"passphrase: [v2] correct horse battery":                                        "passphrase: [redacted]",
 		"credentials: [see below\nOne\nTwo\n":                                           "credentials: [redacted] (and 2 more lines, up to an empty one)\n",
 		"- passphrase: ```\n  correct horse\n  battery staple\n  ```\nEnd":              "- passphrase: [redacted]\nEnd",
 		"passphrase: \"correct horse\n\nbattery staple\"\nEnd":                          "passphrase: [redacted]\nEnd",
 		"passphrase: \"\"\"\ncorrect horse battery\n\"\"\"\nEnd":                        "passphrase: [redacted]\nEnd",
 		"passphrase: `correct horse\nbattery staple`\nEnd":                              "passphrase: [redacted]\nEnd",
-		"| user | credentials: |\n|---|---|":                                            "| user | credentials: |\n|---|---|",
 		"AUTH='{swordfish' run":                                                         "AUTH='[redacted]' run",
 		"a:\n  credentials: |\n    sam\n\n    swordfish\n  port: 80":                    "a:\n  credentials: [redacted]\n  port: 80",
 		"private_key: {hunter22":                                                        "private_key: [redacted]",
@@ -117,7 +121,7 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 			t.Errorf("%q became %q the second time", got, again)
 		}
 	}
-	for _, text := range []string{"credentials: <yours>", `{"credentials": {}, "my_credential": null, "passphrase": ""}`, "credentials:\n- none", "--key $(cat key) --auth {{auth}} --pass [name]"} {
+	for _, text := range []string{"credentials: <yours>", `{"credentials": {}, "my_credential": null, "passphrase": ""}`, "credentials:\n- none", "--key $(cat key) --auth {{auth}} --pass [name]", "| user | credentials: |\n|---|---|", "**Passphrase:**", "**Passphrase:**\n"} {
 		if got, lines := WithoutSecrets(text); got != text || len(lines) > 0 {
 			t.Errorf("%q became %q, lines %v", text, got, lines)
 		}
@@ -169,7 +173,7 @@ func TestWithoutSecretsTakesAllLinesOfOneInQuotes(t *testing.T) {
 		"credentials: |\n    " + strings.ReplaceAll(key, "\n", "\n    ") + "\n    swordfish\nEnd",
 		"credentials: \"" + key + "\nswordfish\"\nEnd",
 		"AUTH=\"{\n  \"user\": \"sam\",\n  \"pass\": \"swordfish\"\n}\n\"\nEnd",
-		"-----BEGIN PRIVATE" + " KEY-----\ntoken: [\n12\n]\nEnd"} {
+		"-----BEGIN PRIVATE" + " KEY-----\ntoken: [\n12\n]\n- One\nEnd"} {
 		if got, _ := WithoutSecrets(text); strings.Contains(got, "swordfish") || strings.Contains(got, "maple") || strings.Contains(got, "\x00") || !strings.HasSuffix(got, "\nEnd") {
 			t.Errorf("%q became %q", text, got)
 		}
@@ -217,6 +221,8 @@ func TestWithoutSecretsIsQuickOnOddText(t *testing.T) {
 		"names in names":     strings.Repeat(`{"password":`, 80000),
 		"many on a line":     strings.Repeat(`"credential": "x", `, 50000),
 		"many of nothing":    strings.Repeat(`"credential": null, `, 50000),
+		"brackets on a line": strings.Repeat("password: [v], ", 60000),
+		"strings on a line":  strings.Repeat(`"passphrase": "x", `, 50000),
 		"brackets in quotes": strings.Repeat("pass='['\n", 100000),
 		"brackets":           strings.Repeat("[{", 500000),
 		"names and brackets": strings.Repeat("a=[", 300000),

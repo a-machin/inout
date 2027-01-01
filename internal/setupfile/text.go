@@ -39,7 +39,7 @@ var (
 // starts, or all of it when it's in quotes. It goes whatever it is, as record.Redact
 // leaves some of one that's only words: credentials: swordfish. It can start on the
 // next line, and in JSON be a list or an object.
-var named = onUse(`(?i)(\bpassphrase:\*{0,2}\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
+var named = onUse(`(?i)(\bpassphrase["'*` + "`" + `]*:\*{0,2}\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
 
 // namedWord is in all that named finds, and is much quicker to look for.
 var namedWord = onUse(`(?i)passphrase|credential|private[_-]?key`)
@@ -83,8 +83,9 @@ func WithoutSecrets(text string) (safe string, lines []int) {
 			if i > 0 {
 				at = min(at+fewer, end-1)
 			}
-			// The last word is with what saving a setup goes by. {} is none to it.
-			if secretArg(strings.ReplaceAll(line, takenOut, "{}")) && secretArg(saysNone().ReplaceAllString(line, "{}")) {
+			// The last word is with what saving a setup goes by. {} is none to it, and
+			// the end of a label in bold isn't a value.
+			if secretArg(strings.ReplaceAll(line, takenOut, "{}")) && secretArg(strings.ReplaceAll(saysNone().ReplaceAllString(line, "{}"), ":**", ":")) {
 				line = takenOut
 			}
 			// Redact takes out what's hidden too, near a secret, and that isn't one.
@@ -137,6 +138,16 @@ func withoutHeld(text string) string {
 			}
 		} else {
 			n, closed = h.held(at)
+			// [v2] swordfish is words that start with a bracket, not a list.
+			if closed && by == ":" && !strings.ContainsAny(text[at:at+n], "\"'\n") {
+				near := text[at:min(len(text), at+n+200)]
+				near = near[:n+lineEnd(near[n:])]
+				after := strings.TrimLeft(near[n:], " \t")
+				if after != near[n:] && after != "" && !strings.ContainsAny(after[:1], ",;.|)]}#\r") && !heldNote().MatchString(near) {
+					n += len(strings.TrimSuffix(text[at+n:at+n+lineEnd(text[at+n:])], "\r"))
+				}
+			}
+
 		}
 		if value := text[at : at+n]; !noSecret(value) {
 			b.WriteString(text[end:at] + takenOut)
@@ -178,6 +189,9 @@ func quoteEnd(text string, quote byte) int {
 // and by what: ":", "=", or "" for an option's space. "" is none.
 func givenTo(text string) (name, by string) {
 	rest := strings.TrimRight(text, " \t\r\n")
+	if label := strings.TrimRight(rest, "*"); strings.HasSuffix(label, ":") { // **Passphrase:**
+		rest = label
+	}
 	switch {
 	case strings.HasSuffix(rest, ":"), strings.HasSuffix(rest, "="):
 		by = rest[len(rest)-1:]
@@ -306,6 +320,11 @@ func withoutNamed(text string) string {
 		// all of the line.
 		json := text[start+m[2]] == '"'
 		whole := json && text[from] == '"' && to > from+1
+		if whole { // "sam" "swordfish" isn't JSON
+			after, _, _ := strings.Cut(text[to:min(len(text), to+200)], "\n")
+			after = strings.TrimLeft(after, " \t\r")
+			whole = after == "" || strings.ContainsAny(after[:1], ",}]")
+		}
 		if !whole {
 			if to = line; from > line {
 				to = stop
@@ -319,7 +338,7 @@ func withoutNamed(text string) string {
 		} else if n := numberIn().FindStringIndex(value); n != nil && json {
 			value = value[:n[1]-1]
 			to = from + len(value)
-		} else if heldNote().MatchString(value) {
+		} else if heldNote().MatchString(value) || strings.Trim(value, "*") == "" {
 			value = ""
 		} else if !whole {
 			n := 0
