@@ -31,6 +31,23 @@ Press `ctrl+b` then `?` for help, and search it with `/`, `then the`, enter. The
 
 `scripts/throwaway new` builds your checkout each time. A throwaway starts with desktop notifications, session summaries, weekly suggestions and updates off, so to try one of those turn it on in its Settings. A Claude started in a throwaway isn't signed in, as its home is empty. `scripts/throwaway run --real-home "$dir" inout` gives it yours. `list` shows what runs from a throwaway, `stop` stops that and nothing else, and `remove` stops it and deletes the folder. Never use `pkill` or `killall` for this: what they match can be your own sessions.
 
+To try what InOut does with a Claude session without starting one, give the throwaway the repo's stand-in for `claude`:
+
+```
+scripts/throwaway stand-in "$dir"
+scripts/throwaway run "$dir" inout
+```
+
+A new Claude session there is now the stand-in, which costs nothing. It answers what you type with `Done.` and runs the hooks a real turn has. From another terminal, tell it what to do by the id of its tab, which is the name of its folder in `$dir/claude`:
+
+```
+scripts/throwaway tell "$dir" <tab id> reply "All four tests pass."
+scripts/throwaway tell "$dir" <tab id> hook PreToolUse '{"tool_name": "Bash"}'
+scripts/throwaway tell "$dir" <tab id> tool whoami
+```
+
+The start of `scripts/throwaway` lists the rest. The stand-in reads and writes only in the throwaway's folder, and stops when that has gone or after an hour (`--for 3h` gives it longer, up to four hours). Don't write a stand-in of your own: if this one lacks something, add it in `scripts/throwaways/standin.go`.
+
 ## Tests
 
 Tests run through `scripts/test`, not `go test`. It runs them at low priority and in turn with other runs on the same machine.

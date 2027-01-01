@@ -33,9 +33,14 @@ const (
 const settingsFile = `{"notify": false, "autoUpdate": false, "improvements": {"enabled": false}, "plugins": {"notes": {"record": false}}}
 `
 
-const usage = `usage: scripts/throwaway new | run [--real-home] <folder> <program> [arguments] | list <folder> | stop <folder> | remove <folder>`
+const usage = `usage: scripts/throwaway new | run [--real-home] <folder> <program> [arguments] | list <folder> | stop <folder> | remove <folder>
+   or: scripts/throwaway stand-in [--for 1h] <folder> | tell <folder> <tab id> <what> | answer <folder> <json>`
 
 func main() {
+	// Copied into a throwaway as claude, it's the stand-in (standin.go).
+	if exe, err := os.Executable(); err == nil && filepath.Base(exe) == "claude" {
+		os.Exit(standIn(exe, os.Args[1:], os.Getenv))
+	}
 	if err := do(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "throwaway:", err)
 		os.Exit(1)
@@ -67,7 +72,47 @@ func do(args []string) error {
 		if err != nil {
 			return err
 		}
+		if realHome && hasStandIn(dir) {
+			return errors.New("this throwaway has the stand-in for claude, which never runs with your own home: make another throwaway for a real Claude")
+		}
 		return run(dir, args[1:], realHome)
+	case what == "stand-in":
+		lasts := usualFor
+		if len(args) == 3 && args[0] == "--for" {
+			d, err := time.ParseDuration(args[1])
+			if err != nil {
+				return err
+			}
+			lasts, args = d, args[2:]
+		}
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		dir, err := checked(args[0])
+		if err != nil {
+			return err
+		}
+		self, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if err := addStandIn(dir, self, lasts); err != nil {
+			return err
+		}
+		fmt.Printf("claude in %s is the stand-in, until %s\n", dir, time.Now().Add(lasts).Format("15:04"))
+		return nil
+	case what == "tell" && len(args) >= 3:
+		dir, err := checked(args[0])
+		if err != nil {
+			return err
+		}
+		return tell(os.Stdout, dir, args[1], strings.Join(args[2:], " "), toolWait)
+	case what == "answer" && len(args) == 2:
+		dir, err := checked(args[0])
+		if err != nil {
+			return err
+		}
+		return setAnswer(dir, args[1])
 	case len(args) == 1 && slices.Contains([]string{"list", "stop", "remove"}, what):
 		dir, err := checked(args[0])
 		if err != nil {
