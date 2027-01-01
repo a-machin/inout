@@ -14,6 +14,7 @@
   let picked = false;
   function wear(t) {
     for (const [name, hex] of Object.entries(t.colours)) document.documentElement.style.setProperty('--' + name, hex);
+    document.documentElement.style.setProperty('--fade', t.light ? '#fff' : '#000');
     document.documentElement.style.colorScheme = t.light ? 'light' : 'dark';
   }
   const first = () => window.THEMES.find(t => t.id === (dark.matches ? 'dark' : 'light'));
@@ -33,7 +34,9 @@
   // ---- Drawing a screen ----
 
   const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-  const colour = c => c[0] === '#' ? c : `var(--${c})`;
+  // "dim" is a colour behind a box, which the window takes part of the way to
+  // black, or to white in a light theme.
+  const colour = c => c[0] === '#' ? c : c.startsWith('dim ') ? `color-mix(in srgb, var(--${c.slice(4)}) 70%, var(--fade))` : `var(--${c})`;
   function span([text, style], styles) {
     let [fg, bg, how] = styles[style];
     if (how.includes('i')) [fg, bg] = [bg || 'background', fg || 'text'];
