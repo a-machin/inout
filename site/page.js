@@ -17,7 +17,10 @@
     drawn.set(el, html);
     const had = el.contains(document.activeElement) && document.activeElement;
     const key = had && (had.dataset.do || '') + (had.dataset.arg || '');
+    const was = el.offsetHeight;
     el.innerHTML = html;
+    // When it's above what you're reading, what you're reading stays put.
+    if (el.getBoundingClientRect().bottom < innerHeight / 3) scrollBy({ top: el.offsetHeight - was, behavior: 'instant' });
     if (!had) return;
     const again = [...el.querySelectorAll('[data-do]')].find(b => b.dataset.do + (b.dataset.arg || '') === key);
     (again || el).focus({ preventScroll: true });
@@ -119,15 +122,14 @@
   function drawBuild() {
     const asks = parts.find(p => p.state === 'decides'), busy = parts.filter(p => p.state === 'works').length;
     buildEl.classList.toggle('calls', !!asks);
-    let out = title("What do you want built?") + `<div class="pick">${JOBS.map((j, i) => button('plan', i, esc(j.ask), '', `aria-pressed="${phase !== 'pick' && j === job}"`)).join('')}</div>`;
+    let out = title("What do you want built?") + `<div class="jobs">${JOBS.map((j, i) => button('plan', i, esc(j.ask), '', `aria-pressed="${phase !== 'pick' && j === job}"`)).join('')}</div>`;
     if (phase !== 'pick') {
       const shown = parts.filter(p => p.shown);
       out += `<div class="project"><p class="head"><b>${job.name}</b><span>${phase === 'plan' ? g('works') + ' planning' : phase === 'ready' ? 'the plan' : phase === 'done' ? g('done') + ' finished' : (busy ? `${g('works')} ${busy} working ` : '') + (asks ? `<span class="n">${g('decides')} 1 asks</span>` : '')}</span></p><div>` +
         `<h3>${phase === 'plan' || phase === 'ready' ? 'HOW IT WOULD SPLIT IT' : 'SESSIONS'}</h3><ul class="parts">` +
-        shown.map(p => `<li class="${p.state}"><span class="key">${p.key}</span><b>${p.name}</b>${g(p.state, { soon: 'not started', works: 'working', decides: 'needs you', done: 'finished' }[p.state])}<span class="what">${esc(p.line)}</span></li>`).join('') + '</ul></div>';
+        shown.map(p => `<li class="${p.state}"><span class="key">${p.key}</span><b>${p.name}</b>${g(p.state, { soon: 'not started', works: 'working', decides: 'needs you', done: 'finished' }[p.state])}<span class="what">${esc(p.line)}</span></li>`).join('') + '</ul>' + (asks ? `<div class="asked"><p>${g('decides')} <b>1B1 asks: ${job.q.title}</b></p><div class="two">${job.q.yes.map((y, i) => button('choose', i, `<b>${i + 1}</b> ${y}${i ? '' : ' <span class="d">Suggested</span>'}`)).join('')}</div></div>` : '') + '</div>';
       if (phase !== 'plan' && phase !== 'ready') out += `<div><h3>FORUM</h3><ul class="posts">` + (posts.length ? posts.map(p => `<li><span class="by">${p.by}</span> <span class="m">${p.kind}</span><br>${esc(p.text)}</li>`).join('') : '<li class="m">The sessions post here as they go.</li>') + '</ul></div>';
       if (phase === 'ready') out += `<div class="ready">${button('go', '', 'Go ahead', 'go')}<span class="m">Or tell it what to change.</span></div>`;
-      if (asks) out += `<div class="ask"><p>${g('decides')} <b>1B1 asks: ${job.q.title}</b></p><div class="two">${job.q.yes.map((y, i) => button('choose', i, `<b>${i + 1}</b> ${y}${i ? '' : ' <span class="d">Suggested</span>'}`)).join('')}</div></div>`;
       out += '</div>';
     }
     if (auto) out += `<div class="foot">${button('pause', '', paused ? 'Play' : 'Pause')}</div>`;
@@ -187,7 +189,7 @@
     else if (state === 'held') put(decideEl, title('Decisions') + `<div class="hold"><p class="big">${c.title}</p><p>You: <b>${c.options[option].name}</b></p>` +
       (still.matches ? '' : `<div class="track"><i style="transform:scaleX(${(held / 5).toFixed(3)})"></i></div>`) +
       `<div class="acts">${button('undo', '', 'Undo')}<span class="m">sending in ${Math.ceil(held)}s</span></div></div>`);
-    else put(decideEl, title(c.who, g('works') + ' working') + `<div class="term">${lines.map(l => `<div class="new">${esc(l)}</div>`).join('')}</div>` +
+    else put(decideEl, title(c.who, g('works') + ' working') + `<div class="talk">${lines.map(l => `<div class="new">${esc(l)}</div>`).join('')}</div>` +
       (lines.length > c.options[option].then.length ? `<div class="acts">${button('open', 1 - card, card ? 'Back to the first one' : "Try one that's hard to undo")}</div>` : ''));
   }
   listen(decideEl, { option: i => { option = +i; drawDecide(); }, send, undo: () => { state = 'open'; held = 0; tell('Undone. It waits for you again.'); drawDecide(); }, open: n => open(+n) });

@@ -20,7 +20,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; -webkit-text-size-adjust: 100%; background: var(--background); }
+html { overflow-anchor: none; scroll-behavior: smooth; scroll-padding-top: 4.5rem; -webkit-text-size-adjust: 100%; background: var(--background); }
 body { margin: 0; background: var(--background); color: var(--text); font: 1.0625rem/1.55 var(--sans); transition: background-color .35s, color .35s; overflow-wrap: break-word; }
 main { outline: none; }
 header, section, footer { max-width: 76rem; margin-inline: auto; padding-inline: 1.15rem; }
@@ -44,7 +44,7 @@ header nav { display: flex; gap: .25rem; }
 header nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .7rem; text-decoration: none; color: var(--text); font-weight: 600; }
 header nav .strong { color: var(--accent); }
 
-section { padding-block: clamp(3.5rem, 11vw, 8rem); }
+section { padding-block: clamp(3.2rem, 8vw, 5.5rem); }
 .hero { padding-block: clamp(2.2rem, 7vw, 5rem) 1.6rem; }
 .lead { font-size: clamp(1.15rem, 2.2vw, 1.45rem); line-height: 1.45; max-width: 40rem; margin: 1.5rem 0 0; }
 .build { padding-top: 0; }
@@ -63,19 +63,19 @@ h2 + .wide-p { margin-top: 1.2rem; }
 }
 
 /* A pane, with its title set in the line round it as InOut draws one. */
-.pane { --pad: 1rem; position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 1.7rem var(--pad) var(--pad); font: 400 .8125rem/1.6 var(--mono); font-stretch: 75%; transition: background-color .35s, border-color .35s; min-width: 0; }
-.pane + .pane { margin-top: 2rem; }
-.pane.calls { border-color: var(--needs); }
-.pane > .title { position: absolute; top: -.85em; left: .8rem; right: .8rem; display: flex; justify-content: space-between; gap: 1rem; font-weight: 700; pointer-events: none; margin: 0; }
-.pane > .title > * { background: var(--surface); padding: 0 .45rem; border-radius: 5px; transition: background-color .35s; }
-.pane p { margin: 0; }
-.pane h3 { font: 700 .75rem/1.6 var(--mono); font-stretch: 75%; color: var(--muted); margin: 1.1rem 0 .3rem; letter-spacing: .04em; }
-@media (min-width: 40rem) { .pane { --pad: 1.5rem; font-size: .9rem; padding-top: 2rem; } .pane h3 { font-size: .8rem; } }
-.pane button { min-height: 2.75rem; border-radius: 7px; border: 1px solid var(--border); background: var(--button); padding: .5rem .9rem; text-align: left; transition: background-color .2s, border-color .2s, transform .12s; }
-.pane button:hover { border-color: var(--muted); }
-.pane button:active { transform: scale(.985); }
-.go, .pane .go { background: var(--accent); color: var(--background); border: 1px solid var(--accent); font-weight: 700; }
-.pane.calls .go { background: var(--needs); border-color: var(--needs); }
+.panel { --pad: 1rem; position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 1.7rem var(--pad) var(--pad); font: 400 .8125rem/1.6 var(--mono); font-stretch: 75%; transition: background-color .35s, border-color .35s; min-width: 0; }
+.panel + .panel { margin-top: 2rem; }
+.panel.calls { border-color: var(--needs); }
+.panel > .title { position: absolute; top: -.85em; left: .8rem; right: .8rem; display: flex; justify-content: space-between; gap: 1rem; font-weight: 700; pointer-events: none; margin: 0; }
+.panel > .title > * { background: var(--surface); padding: 0 .45rem; border-radius: 5px; transition: background-color .35s; }
+.panel p { margin: 0; }
+.panel h3 { font: 700 .75rem/1.6 var(--mono); font-stretch: 75%; color: var(--muted); margin: 1.1rem 0 .3rem; letter-spacing: .04em; }
+@media (min-width: 40rem) { .panel { --pad: 1.5rem; font-size: .9rem; padding-top: 2rem; } .panel h3 { font-size: .8rem; } }
+.panel button { min-height: 2.75rem; border-radius: 7px; border: 1px solid var(--border); background: var(--button); padding: .5rem .9rem; text-align: left; transition: background-color .2s, border-color .2s, transform .12s; }
+.panel button:hover { border-color: var(--muted); }
+.panel button:active { transform: scale(.985); }
+.go, .panel .go { background: var(--accent); color: var(--background); border: 1px solid var(--accent); font-weight: 700; }
+.panel.calls .go { background: var(--needs); border-color: var(--needs); }
 .n { color: var(--needs); } .w { color: var(--working); } .d { color: var(--done); } .m { color: var(--muted); } .e { color: var(--error); }
 
 /* What a session is doing, as shapes, so every phone draws them the same. */
@@ -92,11 +92,11 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .new { animation: rise .45s var(--ease) backwards; }
 
 /* 1. Having something built */
-.pick { display: grid; gap: .5rem; }
-.pick button { display: flex; gap: .7rem; align-items: baseline; }
-.pick button::before { content: ">"; color: var(--accent); font-weight: 700; }
-.pick button[aria-pressed=true] { border-color: var(--accent); background: var(--open); }
-@media (min-width: 56rem) { .pick { grid-template-columns: repeat(3, 1fr); } }
+.jobs { display: grid; gap: .5rem; }
+.jobs button { display: flex; gap: .7rem; align-items: baseline; }
+.jobs button::before { content: ">"; color: var(--accent); font-weight: 700; }
+.jobs button[aria-pressed=true] { border-color: var(--accent); background: var(--open); }
+@media (min-width: 56rem) { .jobs { grid-template-columns: repeat(3, 1fr); } }
 #build .project { display: grid; gap: 0 2.5rem; margin-top: 1.2rem; }
 @media (min-width: 56rem) { #build .project { grid-template-columns: 1fr 1fr; } }
 #build .head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; grid-column: 1 / -1; }
@@ -108,10 +108,9 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .parts .key { color: var(--muted); }
 .posts { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
 .posts .by { font-weight: 700; }
-.ask { background: var(--waits); border-radius: 8px; padding: .8rem; margin-top: .9rem; grid-column: 1 / -1; display: grid; gap: .5rem; }
-.ask button { width: 100%; background: var(--surface); }
-@media (min-width: 40rem) { .ask .two { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; } }
-.ask .two { display: grid; gap: .5rem; }
+.asked { background: var(--waits); border-radius: 8px; padding: .8rem; margin-top: .6rem; display: grid; gap: .5rem; animation: rise .45s var(--ease); }
+.asked button { width: 100%; background: var(--surface); }
+.asked .two { display: grid; gap: .5rem; }
 .ready { margin-top: .9rem; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .7rem 1.2rem; align-items: center; }
 .foot { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
 .foot button { background: none; }
@@ -133,8 +132,8 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .hold { display: grid; gap: .8rem; }
 .track { height: .6rem; background: var(--button); border-radius: 3px; overflow: hidden; }
 .track i { display: block; height: 100%; background: var(--needs); transform-origin: left; }
-.term { white-space: pre-wrap; }
-.term + .acts { margin-top: 1.2rem; }
+.talk { white-space: pre-wrap; }
+.talk + .acts { margin-top: 1.2rem; }
 
 /* 3. The slider */
 #slide input { width: 100%; margin: .6rem 0 .2rem; height: 2.75rem; appearance: none; background: none; cursor: pointer; }
