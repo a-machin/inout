@@ -160,6 +160,7 @@ func (m *Model) showAsk(q protocol.Message) {
 	}
 	m.ask(cleanWhole(q.Name), cleanLines(q.Text), labels["y"], labels["n"], nil)
 	c := m.confirm
+	c.otherLabel = labels["v"]
 	c.asked, c.other, c.opened = q.ID, cleanLines(q.Whole), m.now()
 	c.from, c.goes = &q, m.askerOf(q)
 	c.here = c.goes == m.here()

@@ -78,8 +78,8 @@ There's no telemetry, no account and no server of ours. These are all the connec
 
 | What runs | When | What goes out |
 | --- | --- | --- |
-| `git fetch` in InOut's own clone | A minute after it starts, then every six hours, when InOut updates itself | A request to GitHub, or wherever you cloned from |
-| `go build` | When there's a new release | Go may download the packages InOut is built from |
+| A look for a new release | A minute after it starts, then every six hours, unless "Look for new releases" is off or you built InOut yourself. Also when you run `inout update` | A download of the newest release's list of files (`checksums.txt`) from GitHub. It sends nothing about you or your InOut beyond what any download does, such as your IP address |
+| A new release's notes, and the release | The notes when there's one to ask you about. The release once you say yes, or by itself with "Install updates automatically" on | Downloads from GitHub |
 | `git clone` | When you install a plugin from an address | A request to that address |
 | `claude` | For the calls in the list above | To Anthropic: see below |
 | `gh` | When a session asks to be woken by a pull request, a run, an issue or a release | Requests to GitHub that only read |

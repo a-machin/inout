@@ -30,13 +30,13 @@ If you use one agent in one terminal, you probably don't need it. It's for when 
 
 ## Install
 
-You need a Mac or Linux, `git`, and [Go](https://go.dev/dl/) 1.26 or newer. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. With no agent on the computer, the install ends by saying setup isn't finished. InOut is installed all the same: run `inout`, or `~/.local/bin/inout` if your shell can't find it. Windows isn't supported.
+You need a Mac or Linux. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. With no agent on the computer, the install ends by saying setup isn't finished. InOut is installed all the same: run `inout`, or `~/.local/bin/inout` if your shell can't find it. Windows isn't supported.
 
 ```
-git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
+curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh
 ```
 
-This builds InOut, puts it at `~/.local/bin/inout` and connects it to Claude Code if you have it. If that folder isn't on your `PATH`, it offers to add it, and you then open a new terminal. Install Claude Code later and run `inout setup` to connect it.
+This downloads the newest release, checks it, puts it at `~/.local/bin/inout` and connects it to Claude Code if you have it. It never uses `sudo`, and you can [read the script](install.sh) first. InOut then asks GitHub every six hours whether there's a newer release, and asks you before it installs one. If that folder isn't on your `PATH`, it offers to add it, and you then open a new terminal. Install Claude Code later and run `inout setup` to connect it.
 
 ## Your first five minutes
 

@@ -56,11 +56,12 @@ func updServer(t *testing.T, run func(context.Context, update.Options) (update.R
 	clk := &fakeClock{t: time.Unix(1_000_000_000, 0)}
 	srv.clock = clk.now
 	srv.upd = &updater{
-		dir:        filepath.Join(dir, "source"),
+		url:        "https://releases.example",
 		dest:       filepath.Join(dir, "bin", "inout"),
 		statePath:  paths.UpdateState(),
 		logPath:    paths.UpdateLog(),
 		run:        run,
+		notes:      func(context.Context, string) string { return "" },
 		protocolOf: func(string) (int, error) { return protocol.Version, nil },
 		first:      time.Millisecond,
 		every:      time.Hour,
@@ -168,7 +169,7 @@ func TestStopWaitsForTheUpdateToStop(t *testing.T) {
 		return update.Result{From: o.Version}, ctx.Err()
 	}
 	u := &updater{
-		dir: filepath.Join(dir, "source"), dest: filepath.Join(dir, "inout"),
+		dest:      filepath.Join(dir, "inout"),
 		statePath: paths.UpdateState(), logPath: paths.UpdateLog(),
 		run: fake, protocolOf: func(string) (int, error) { return protocol.Version, nil },
 		first: time.Millisecond, every: time.Hour, poll: time.Millisecond, quiet: time.Minute,
@@ -284,14 +285,14 @@ func TestUpdateWithAnotherProtocolWaitsForNoWindows(t *testing.T) {
 	}
 }
 
-// A release that didn't build is toasted and logged; a failed fetch is only
+// A release that failed its checks is toasted and logged; a failed fetch is only
 // logged. Neither swaps the server.
 func TestUpdateFailures(t *testing.T) {
 	var fail atomic.Bool
 	run := func(_ context.Context, o update.Options) (update.Result, error) {
 		o.Log.Write([]byte("compiling...\n"))
 		if fail.Load() {
-			return update.Result{From: o.Version, To: "v0.2.0", Failed: true}, errors.New("v0.2.0 didn't build: exit status 1")
+			return update.Result{From: o.Version, To: "v0.2.0", Failed: true}, errors.New("v0.2.0 didn't say its version")
 		}
 		return update.Result{From: o.Version}, errors.New("fetching: could not read from remote")
 	}
@@ -311,7 +312,7 @@ func TestUpdateFailures(t *testing.T) {
 		t.Fatal("a failed build stopped the updater")
 	}
 	home, _ := os.UserHomeDir()
-	didnt := "InOut v0.2.0 didn't build, so this one stays. Why is in " + tildePath(srv.upd.logPath, home)
+	didnt := "InOut v0.2.0 failed its checks, so this one stays. Why is in " + tildePath(srv.upd.logPath, home)
 	if m := c.next("the toast", isType(protocol.TypeToast)); m.Text != didnt {
 		t.Errorf("toast %q", m.Text)
 	}
@@ -322,7 +323,7 @@ func TestUpdateFailures(t *testing.T) {
 		t.Errorf("asked to stop (%d)", how)
 	}
 	b, _ := os.ReadFile(srv.upd.logPath)
-	for _, want := range []string{"compiling...", "could not read from remote", "didn't build"} {
+	for _, want := range []string{"compiling...", "could not read from remote", "didn't say its version"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("update.log has no %q:\n%s", want, b)
 		}
@@ -399,7 +400,7 @@ func TestSwapStartsTheSuccessor(t *testing.T) {
 	bin := os.Getenv("INOUT_BIN")
 	var calls atomic.Int32
 	u := &updater{
-		dir:        filepath.Join(dir, "source"),
+		url:        "https://releases.example",
 		dest:       bin,
 		statePath:  paths.UpdateState(),
 		logPath:    paths.UpdateLog(),

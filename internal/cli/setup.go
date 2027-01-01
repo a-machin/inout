@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
@@ -23,7 +22,6 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setups"
 	"github.com/AaronMachin/inout/internal/update"
-	"github.com/AaronMachin/inout/internal/version"
 )
 
 // pathLine is what setup adds to a shell's rc file when ~/.local/bin isn't
@@ -59,11 +57,10 @@ func pathAdvice(path, home, shell string) (needed bool, rcFile, line string) {
 // setupEnv is everything runSetup reads from the machine, so tests can
 // stand in for it.
 type setupEnv struct {
-	getenv   func(string) string
-	home     string
-	goos     string
-	exe      string // this binary, as Claude Code's settings should name it
-	stateDir string
+	getenv func(string) string
+	home   string
+	goos   string
+	exe    string // this binary, as Claude Code's settings should name it
 	// tabIcons is the tabIcons setting. Only "emoji" needs a colour emoji
 	// font, so any other value skips the emoji step.
 	tabIcons string
@@ -77,8 +74,8 @@ type setupEnv struct {
 	osRelease string // the text of /etc/os-release
 	exists    func(string) bool
 	lookPath  func(string) (string, error)
-	// goDirs is the folders scripts/build finds go in when it isn't on PATH.
-	goDirs []string
+	// looks and installs are the lookForUpdates and autoUpdate settings.
+	looks, installs bool
 	// fresh is whether InOut has no settings.json here yet.
 	fresh bool
 	// agents is the folder of the person's own agents, "" for none, and agent
@@ -92,17 +89,6 @@ func (e setupEnv) has(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// missingTools is what the updater needs and can't find.
-func (e setupEnv) missingTools() (missing []string) {
-	for _, tool := range []string{"go", "git"} {
-		inDirs := tool == "go" && slices.ContainsFunc(e.goDirs, func(dir string) bool { return e.has(filepath.Join(dir, "go")) })
-		if _, err := e.lookPath(tool); err != nil && !inDirs {
-			missing = append(missing, tool)
-		}
-	}
-	return missing
 }
 
 // runSetup is the steps of `inout setup`, in order. Each checks first and
@@ -172,20 +158,15 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	}
 
 	// 4: updates.
-	if ok, why := update.Eligible(e.goos, version.Version, version.Source, e.stateDir, e.exe, e.home); ok {
-		clone := filepath.Join(e.stateDir, "source")
-		if url := cloneOrigin(clone); url != "" {
-			say("Updates: on, from %s (origin %s)", tilde(clone, e.home), url)
-		} else {
-			say("Updates: on, from %s", tilde(clone, e.home))
-		}
-		if e.lookPath != nil {
-			if missing := e.missingTools(); len(missing) > 0 {
-				say("The updater needs go and git, and can't find %s.", strings.Join(missing, ", "))
-			}
-		}
-	} else {
+	switch ok, why := update.Eligible(thisBuild(), e.exe, e.home); {
+	case !ok:
 		say("Updates: off, %s", why)
+	case !e.looks:
+		say("Updates: off in Settings. inout update looks for a new release.")
+	case e.installs:
+		say("Updates: on. InOut asks GitHub for a new release every 6 hours, and installs it.")
+	default:
+		say("Updates: on. InOut asks GitHub for a new release every 6 hours, and asks you before it installs one.")
 	}
 
 	if e.goos == "linux" {
@@ -375,16 +356,6 @@ func appendLine(path, line string) error {
 // tilde is path with home at its start written as ~.
 func tilde(path, home string) string { return setups.Tilde(path, home) }
 
-// cloneOrigin is the URL of origin in the git clone at dir, or "" when it
-// can't be found.
-func cloneOrigin(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // stdinIsTerminal says whether there is someone to ask a question of. Swapped
 // by the tests.
 var stdinIsTerminal = func() bool { return term.IsTerminal(os.Stdin.Fd()) }
@@ -418,12 +389,12 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 		home:      home,
 		goos:      runtime.GOOS,
 		exe:       inoutPath(),
-		stateDir:  paths.StateDir(),
 		tabIcons:  s.TabIcons,
 		ask:       askOnTerminal(stdout),
 		osRelease: string(osRelease),
 		lookPath:  exec.LookPath,
-		goDirs:    []string{"/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/usr/local/go/bin"},
+		looks:     s.LookForUpdates,
+		installs:  s.AutoUpdate,
 		fresh:     os.IsNotExist(noSettings),
 		agents:    paths.Agents(),
 		agent:     s.Agent,

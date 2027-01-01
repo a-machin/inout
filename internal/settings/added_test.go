@@ -11,14 +11,14 @@ import (
 // With nothing in the file, what was fixed in code before stays as it was.
 func TestTheAddedSettingsDefaults(t *testing.T) {
 	s := load(t, `{}`)
-	if s.Clock != "24h" || s.WheelLines != 3 || s.Column1Width != 32 || s.Column2Width != 37 || s.ArchiveAfterHours != 24 || !s.AutoUpdate {
+	if s.Clock != "24h" || s.WheelLines != 3 || s.Column1Width != 32 || s.Column2Width != 37 || s.ArchiveAfterHours != 24 || !s.LookForUpdates || s.AutoUpdate {
 		t.Errorf("%+v", s)
 	}
 }
 
 func TestAddedSettingsAreChecked(t *testing.T) {
-	s := load(t, `{"clock": "12h", "wheelLines": 5, "column1Width": 50, "column2Width": 60, "archiveAfterHours": 0, "autoUpdate": false}`)
-	if len(s.Problems) != 0 || s.Clock != "12h" || s.WheelLines != 5 || s.Column1Width != 50 || s.Column2Width != 60 || s.ArchiveAfterHours != 0 || s.AutoUpdate {
+	s := load(t, `{"clock": "12h", "wheelLines": 5, "column1Width": 50, "column2Width": 60, "archiveAfterHours": 0, "lookForUpdates": false, "autoUpdate": true}`)
+	if len(s.Problems) != 0 || s.Clock != "12h" || s.WheelLines != 5 || s.Column1Width != 50 || s.Column2Width != 60 || s.ArchiveAfterHours != 0 || s.LookForUpdates || !s.AutoUpdate {
 		t.Errorf("%+v", s)
 	}
 	s = load(t, `{"clock": "am", "wheelLines": 0, "column1Width": 10, "column2Width": 500, "archiveAfterHours": -1}`)
@@ -78,15 +78,15 @@ func TestLive(t *testing.T) {
 // One that can't be read is off at a start, and what it was after that.
 func TestAMistakeDoesntTurnUpdatesOn(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(file, []byte(`{"autoUpdate": "off", "archiveAfterHours": "never"}`), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(`{"lookForUpdates": "off", "archiveAfterHours": "never"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Load(file)
-	if err != nil || s.AutoUpdate || s.ArchiveAfterHours != 0 || len(s.Problems) != 2 {
-		t.Errorf("at a start %v, %d, %v, %v", s.AutoUpdate, s.ArchiveAfterHours, s.Problems, err)
+	if err != nil || s.LookForUpdates || s.ArchiveAfterHours != 0 || len(s.Problems) != 2 {
+		t.Errorf("at a start %v, %d, %v, %v", s.LookForUpdates, s.ArchiveAfterHours, s.Problems, err)
 	}
-	s.AutoUpdate, s.ArchiveAfterHours = true, 48
-	if s, err = Reload(file, s); err != nil || !s.AutoUpdate || s.ArchiveAfterHours != 48 {
-		t.Errorf("later %v, %d, %v", s.AutoUpdate, s.ArchiveAfterHours, err)
+	s.LookForUpdates, s.ArchiveAfterHours = true, 48
+	if s, err = Reload(file, s); err != nil || !s.LookForUpdates || s.ArchiveAfterHours != 48 {
+		t.Errorf("later %v, %d, %v", s.LookForUpdates, s.ArchiveAfterHours, err)
 	}
 }

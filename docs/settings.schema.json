@@ -25,8 +25,8 @@
       "type": "boolean"
     },
     "autoUpdate": {
-      "default": true,
-      "description": "InOut looks for a new version every 6 hours, and changes to it when you haven't touched it for a minute. Your tabs keep running. Close and reopen InOut when it says so, to see what's new. Off, it doesn't look: inout update in a terminal does it. A copy you built yourself never updates by itself.",
+      "default": false,
+      "description": "On, a new release InOut finds is installed without asking, and InOut changes to it when you haven't touched it for a minute. Your tabs keep running. Close and reopen InOut when it says so, to see what's new. Off, it asks you first. It finds none with \"Look for new releases\" off.",
       "title": "Install updates automatically",
       "type": "boolean"
     },
@@ -204,6 +204,12 @@
       ],
       "title": "Line numbers beside a session",
       "type": "string"
+    },
+    "lookForUpdates": {
+      "default": true,
+      "description": "InOut asks GitHub every 6 hours whether there's a new release, and asks you before it installs one. \"Not now\" is for a week, or until the next release. Off, it doesn't look: inout update in a terminal does it. A copy you built yourself never looks.",
+      "title": "Look for new releases",
+      "type": "boolean"
     },
     "memoryNotice": {
       "default": true,

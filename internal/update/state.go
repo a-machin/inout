@@ -10,7 +10,7 @@ import (
 
 // State is what the updater remembers between runs, kept in update.json in
 // the state folder: when it last checked, the newest release it saw, and the
-// last release that failed to build or pass its checks, with why. Announce
+// last release that failed its checks, with why. Announce
 // is a release the server swapped itself for, set just before the swap, for
 // the new server to toast once and clear.
 type State struct {
@@ -19,6 +19,18 @@ type State struct {
 	Failed    string    `json:"failed,omitempty"`
 	FailedErr string    `json:"failedErr,omitempty"`
 	Announce  string    `json:"announce,omitempty"`
+	// NotNow is the release the user has said "not now" to, and NotNowAt when.
+	NotNow   string    `json:"notNow,omitempty"`
+	NotNowAt time.Time `json:"notNowAt,omitzero"`
+}
+
+// notNowFor is how long "not now" is the answer for the same release.
+const notNowFor = 7 * 24 * time.Hour
+
+// MayAsk reports whether the user can be asked about release tag at now: they
+// haven't said "not now" to it in the last week.
+func (s State) MayAsk(tag string, now time.Time) bool {
+	return s.NotNow != tag || !now.Before(s.NotNowAt.Add(notNowFor))
 }
 
 // LoadState reads the state file. A missing or broken one is a zero State.

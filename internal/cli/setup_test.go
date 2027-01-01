@@ -107,7 +107,6 @@ func newSetupRig(t *testing.T) *setupRig {
 		home:      r.home,
 		goos:      "linux",
 		exe:       testInout,
-		stateDir:  t.TempDir(),
 		tabIcons:  "emoji",
 		ask:       func(q string) bool { r.asks = append(r.asks, q); return true },
 		fcList:    func() (string, error) { return "DejaVu Sans\n", nil },
@@ -329,47 +328,6 @@ func TestRealSetupEnvReadsTabIcons(t *testing.T) {
 	// Not a terminal under go test, so nobody to ask.
 	if e.ask != nil {
 		t.Error("ask set without a terminal")
-	}
-}
-
-func TestSetupUpdatesLineShowsOrigin(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
-	dir := t.TempDir()
-	if cloneOrigin(dir) != "" {
-		t.Error("origin for a non-repo")
-	}
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.test/inout"}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	if got := cloneOrigin(dir); got != "https://example.test/inout" {
-		t.Errorf("origin %q", got)
-	}
-}
-
-// Go in one of the folders scripts/build looks in is no reason to say the
-// updater can't find it.
-func TestGoOffPathIsFound(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	missing := func(tool string) (string, error) { return "", errors.New("no " + tool) }
-	for _, c := range []struct {
-		env  setupEnv
-		want string
-	}{
-		{setupEnv{lookPath: missing}, "go git"},
-		{setupEnv{lookPath: missing, goDirs: []string{t.TempDir(), dir}}, "git"},
-	} {
-		if got := strings.Join(c.env.missingTools(), " "); got != c.want {
-			t.Errorf("missing %q, want %q", got, c.want)
-		}
 	}
 }
 
