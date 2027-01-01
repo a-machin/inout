@@ -241,10 +241,10 @@
   id('tells').innerHTML = TELLS.map(([k, t]) => `<button type="button" data-tell="${k}" aria-pressed="${k === 'card'}">${t}</button>`).join('');
   async function drawTrust() {
     drawSift();
-    const n = narrow.matches ? 'phone-slider' : 'wide-slider';
+    const n = narrow.matches ? 'phone-slider' : 'mid-slider';
     await load(n);
     const r = S[n], ms = r.marks[moment];
-    const rows = rowsAt(r, ms).map(words), y = rows.findIndex(t => t.includes('Just Project harness')), x = rows[y].indexOf('╭', narrow.matches ? 1 : 30);
+    const rows = rowsAt(r, ms).map(words), y = rows.findIndex(t => t.includes('Just Project harness')), x = rows[y].indexOf('╭', 1);
     const bottom = rows.findIndex((t, i) => i > y && t[x] === '╰');
     trust.show(r, { x, y, w: rows[bottom].indexOf('╯', x) - x + 1, h: bottom - y + 1 }).at(ms);
   }

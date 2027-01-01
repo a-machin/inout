@@ -15,7 +15,7 @@ You have six agents in six terminals. One has been waiting for a yes for forty m
 
   ![A question waits under a session: which recipes should come first in a search. ctrl+shift+d opens it with its options, enter sends the first one, there are 5 seconds to undo it, and then the agent gets the answer and carries on.](docs/images/answer.gif)
 
-- **How far you trust it is up to you.** Have every choice brought to you, or only the ones that matter. At every step a session still asks before a push, a pull request, a deploy or a message to somebody. ([How it works](docs/sessions.md#how-much-a-session-decides))
+- **How far you trust it is up to you.** Have every choice brought to you, or only the ones that matter. At every step a session is told to ask before a push, a pull request, a deploy or a message to somebody. ([How it works](docs/sessions.md#how-much-a-session-decides))
 - **You can walk away.** Close the window and the work carries on. After a restart of the computer, Claude sessions pick up their conversations.
 
   ![An agent is part-way through resizing 2400 photos. ctrl+b then d closes the window and leaves an empty shell. Typing inout opens it again: all 2400 are done, and the agent is asking to run its next command.](docs/images/close.gif)

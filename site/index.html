@@ -36,7 +36,7 @@
       <p class="lead">Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. InOut runs them all in your terminal.</p>
       <div>
         <div class="line"><pre tabindex="0" aria-label="Install command"><code class="command"><span>curl -fsSL</span> <span>https://raw.githubusercontent.com</span><wbr><span>/a-machin/inout/main/install.sh</span> <span>| sh</span></code></pre><button type="button" class="copy" hidden>Copy</button></div>
-        <p class="small">For a Mac or Linux, with <a href="https://claude.com/claude-code">Claude Code</a>. <a href="#install">What it needs</a></p>
+        <p class="small">For a Mac, or Linux (not tested there yet), with <a href="https://claude.com/claude-code">Claude Code</a>. <a href="#install">What it needs</a></p>
       </div>
     </div>
     <div id="play">
@@ -66,7 +66,7 @@
         <dl class="does">
           <div><dt>It splits the job</dt><dd>You see how it would divide the work, and nothing starts until you say go.</dd></div>
           <div><dt>It starts the sessions</dt><dd>Each part gets its own agent, side by side, with its own copy of the repo when it needs one.</dd></div>
-          <div><dt>It passes things on</dt><dd>What one settles goes in the project's forum, where the others read it. When two change the same place in their own copies, InOut marks both.</dd></div>
+          <div><dt>It passes things on</dt><dd>When one settles something the others need, they're told. When two change the same part of a file, each in its own copy, both get a mark in the list.</dd></div>
           <div><dt>It keeps them going</dt><dd>When a part is done, it starts what was waiting for it. Ask how it's going whenever you like.</dd></div>
         </dl>
       </div>
@@ -79,9 +79,9 @@
     <ol>
       <li><div><h3>You ask.</h3><p>A sentence, as you'd say it. It comes back with how it would split the work.</p></div><div class="screen" id="pic-ask" style="--pc:46;--pr:8;--wc:62;--wr:7" role="img" aria-label="You ask for recipe search and faster photos. The main agent offers to run them side by side."></div></li>
       <li><div><h3>You say go.</h3><p>The sessions get to work. Add another job while they do, or close the window and get on with your day.</p></div><div class="screen" id="pic-go" style="--pc:35;--pr:5;--wc:66;--wr:18" role="img" aria-label="A list of sessions. Three are working and one is finished."></div></li>
-      <li><div><h3>One question comes back.</h3><p>It says what was checked, gives an example and picks one, so you can answer without reading back. InOut returns a question without an example to the agent.</p></div><div class="screen" id="pic-question" style="--pc:46;--pr:24;--wc:62;--wr:24" role="img" aria-label="A question: which recipes should come first in a search. It has what was checked, an example, and two options with the first one suggested."></div></li>
+      <li><div><h3>One question comes back.</h3><p>It says what was checked, gives an example and picks one, so you can answer without reading back. If an agent leaves out the example, InOut makes it try again.</p></div><div class="screen" id="pic-question" style="--pc:46;--pr:24;--wc:62;--wr:24" role="img" aria-label="A question: which recipes should come first in a search. It has what was checked, an example, and two options with the first one suggested."></div></li>
       <li><div><h3>You answer with a key.</h3><p>Enter sends the one it suggests. You have five seconds to take it back.</p></div><div class="screen" id="pic-answer" style="--pc:46;--pr:12;--wc:62;--wr:12" role="img" aria-label="The answer, Fewest things to buy first, with an undo key."></div></li>
-      <li><div><h3>It's done.</h3><p>Tested and merged. It still asks before it pushes.</p></div><div class="screen" id="pic-done" style="--pc:46;--pr:4;--wc:62;--wr:4" role="img" aria-label="The main agent says all three are done and merged, and asks whether to push."></div></li>
+      <li><div><h3>It's done.</h3><p>Here the main agent has merged the parts and run the tests. Now it asks before it pushes.</p></div><div class="screen" id="pic-done" style="--pc:46;--pr:4;--wc:62;--wr:4" role="img" aria-label="The main agent says all three are done and merged, and asks whether to push."></div></li>
     </ol>
   </section>
 
@@ -96,9 +96,9 @@
         <ul id="sift"></ul>
       </div>
       <div>
-        <div class="screen" id="pic-trust" style="--pc:42;--pr:15;--wc:76;--wr:15" role="img" aria-label="InOut's box with two sliders: what it decides without you, and how it tells you when it's stuck."></div>
+        <div class="screen" id="pic-trust" style="--pc:42;--pr:15;--wc:60;--wr:14" role="img" aria-label="InOut's box with two sliders: what it decides without you, and how it tells you when it's stuck."></div>
         <p class="tells">When it's stuck on you, it can <span id="tells"></span></p>
-        <p>What agents settle themselves is written down, and you can overrule it. At every step they still ask before a push, a pull request, a deploy or a message to somebody.</p>
+        <p>What agents settle themselves is written down, and you can overrule it. At every step they're told to ask before a push, a pull request, a deploy or a message to somebody.</p>
       </div>
     </div>
   </section>
@@ -141,7 +141,7 @@
     <h2 id="h-install">Put it to work.</h2>
     <div class="line"><pre tabindex="0" aria-label="Install command"><code class="command"><span>curl -fsSL</span> <span>https://raw.githubusercontent.com</span><wbr><span>/a-machin/inout/main/install.sh</span> <span>| sh</span></code></pre><button type="button" class="copy" hidden>Copy</button></div>
     <dl class="three">
-      <div><dt>What it needs</dt><dd>A Mac or Linux (arm64 or amd64) and <code>curl</code>. Main agents and decisions need <a href="https://claude.com/claude-code">Claude Code</a>, and use your plan as any session does. Plain shells and other agents run in tabs too.</dd></div>
+      <div><dt>What it needs</dt><dd>A Mac or Linux (arm64 or amd64) and <code>curl</code>. Main agents and decisions need <a href="https://claude.com/claude-code">Claude Code</a> and use your plan, and several sessions at once use it faster. Plain shells and other agents run in tabs too.</dd></div>
       <div><dt>It's new</dt><dd>This is the first release. It's been used mostly on a Mac, and hasn't been tested on Linux yet. Windows isn't supported.</dd></div>
       <div><dt>What it touches</dt><dd>Setup adds hooks to Claude Code's settings. The README has <a href="https://github.com/a-machin/inout#what-it-changes-on-your-computer">everything it changes</a>, and <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">how to take it out</a>.</dd></div>
     </dl>

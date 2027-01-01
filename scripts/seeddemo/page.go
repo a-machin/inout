@@ -277,15 +277,21 @@ func joined(parts ...[]step) []step {
 // The web page's scene, with each of the question's two answers. Its captions
 // name the moments the page needs to find.
 func dayScene(answer string) scene {
-	return scene{Start: "Recipe app", Length: at(53), Steps: joined(
+	// InOut asks why when it isn't the answer Claude suggested, and enter skips it.
+	send := []step{{At: at(31.5), Keys: enter, Caption: "sent"}}
+	if answer != "1" {
+		send = []step{{At: at(31.5), Keys: enter}, {At: at(33), Keys: enter, Caption: "sent"}}
+	}
+	return scene{Start: "Recipe app", Length: at(55), Steps: joined(
 		types(1, "let people find a recipe by what's in the fridge, and make the photos load faster"),
 		[]step{{At: at(8), Caption: "plan"}},
 		types(9.5, "go ahead"),
 		types(16, "also keep people signed in for a week"),
 		types(22, "how's everything going?"),
-		[]step{{At: at(28.5), Keys: ctrlShiftD}, {At: at(30), Caption: "asked"}, {At: at(30.5), Keys: answer}, {At: at(31.5), Keys: enter, Caption: "sent"}},
-		types(47, "push it"),
-		[]step{{At: at(52), Caption: "end"}},
+		[]step{{At: at(28.5), Keys: ctrlShiftD}, {At: at(30), Caption: "asked"}, {At: at(30.5), Keys: answer}},
+		send,
+		types(49, "push it"),
+		[]step{{At: at(54), Caption: "end"}},
 	)}
 }
 
