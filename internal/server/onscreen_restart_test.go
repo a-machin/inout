@@ -45,7 +45,7 @@ func TestAnExitedHarnessStartsAgainFromItsRow(t *testing.T) {
 		"key": func(j *joined) { j.give(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl | tea.ModShift}) },
 		"enter": func(j *joined) {
 			j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
-			j.typed("ggj\r") // past the PROJECT heading
+			j.typed("gg\r") // the harness, the first row the keys stop on
 		},
 	} {
 		t.Run(how, func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestAnExitedRepoAgentFromItsRow(t *testing.T) {
 	j.ts.Close(agent)
 	j.listing("the agent closed", "pa", "app main agent", "stopped")
 	j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
-	j.typed("ggj\r") // past the REPO heading
+	j.typed("ggjjjj\r") // past the harness, Notes, Forum and the REPO heading
 	eventually(t, 15*time.Second, "the agent to start", func() bool { return j.srv.mainOf("pc") != "" })
 	j.still(standing{tab: j.srv.mainOf("pc"), project: "pc"})
 	j.listing("at the agent", "pa", "app main agent", "a2")

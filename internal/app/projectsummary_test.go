@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 // summaryOf is the rows of the window's project's summary, with their symbols.
@@ -225,5 +226,97 @@ func TestSummaryIsNoButtonYet(t *testing.T) {
 	}
 	if slices.ContainsFunc(colRows(h), func(r listRow) bool { return r.Summary && r.Selectable }) {
 		t.Error("the keys stop on it")
+	}
+}
+
+// One session's decisions are counted once: on its row, while that shows. The
+// summary counts them when its row doesn't, when more than one session has some,
+// and when it names what's held up.
+func TestSummaryLeavesACountThatIsOnARow(t *testing.T) {
+	badge := func(n int) []protocol.Decoration {
+		return []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ " + strconv.Itoa(n)}}
+	}
+	for name, tc := range map[string]struct {
+		set  func(tabs []protocol.TabInfo, projects []protocol.ProjectInfo)
+		then func(h *harness)
+		want string // "" for no line
+	}{
+		"one session's": {},
+		"the main agent's": {set: func(tabs []protocol.TabInfo, _ []protocol.ProjectInfo) {
+			tabs[0].Decorations, tabs[3].Decorations = badge(3), nil
+		}},
+		"a repo's main agent's, whose row has no count": {set: func(tabs []protocol.TabInfo, projects []protocol.ProjectInfo) {
+			tabs[0].Decorations, tabs[3].Decorations = badge(3), nil
+			projects[0].Home = "/src/app"
+		}, want: "◆ 3 decisions wait for you"},
+		"two sessions'": {set: func(tabs []protocol.TabInfo, _ []protocol.ProjectInfo) {
+			tabs[2].Decorations = badge(1)
+		}, want: "◆ 4 decisions wait for you"},
+		"one that holds it up": {set: func(tabs []protocol.TabInfo, _ []protocol.ProjectInfo) {
+			tabs[3].HeldUp = &protocol.Stuck{ID: "d", At: agoAt(time.Hour), Decision: "Keep old plans?"}
+		}, want: "◆ 3 decisions wait. Holding up 1C1"},
+		"its row folded away": {then: func(h *harness) { h.m.shell.list.fold(h.m, "sessions") }, want: "◆ 3 decisions wait for you"},
+		"its stage folded away": {then: func(h *harness) {
+			h.m.groupByStage()
+			h.m.shell.list.fold(h.m, bayGroup+stage.Build)
+		}, want: "◆ 3 decisions wait for you"},
+		"another stage folded away": {then: func(h *harness) {
+			h.m.groupByStage()
+			h.m.shell.list.fold(h.m, bayGroup)
+		}},
+		"its row scrolled away": {then: func(h *harness) { h.update(tea.WindowSizeMsg{Width: 170, Height: 16}) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tabs, projects := bigProject()
+			tabs[1].Decorations, tabs[1].HeldUp = nil, nil
+			tabs[3].Decorations, tabs[3].Stage = badge(3), stage.Build
+			if tc.set != nil {
+				tc.set(tabs, projects)
+			}
+			h := colWindow(t, tabs, projects, "p")
+			if tc.then != nil {
+				tc.then(h)
+			}
+			got := ""
+			for _, r := range summaryOf(h) {
+				if strings.Contains(r, "wait") {
+					got = r
+				}
+			}
+			if got != tc.want {
+				t.Errorf("it says %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// How far the one agent's plan has got says so when it's InOut's count and no
+// longer kept up, in the summary and in the short block. The agent's own doesn't.
+func TestAPlanInOutCountedIsMarkedOnLow(t *testing.T) {
+	at := agoAt(time.Hour)
+	for _, own := range []bool{false, true} {
+		one := protocol.TabInfo{ID: "b", Name: "Builder", ProjectID: "p", Kind: "claude", State: "done", Running: true, Auto: &protocol.SessionRecord{PlanDone: 1, PlanTotal: 3, UpdatedAt: at}}
+		if own {
+			one.Record = mealPlan(at)
+		}
+		h := colWindow(t, []protocol.TabInfo{one}, []protocol.ProjectInfo{{ID: "p", Name: "Meals"}}, "p")
+		said := func() string {
+			out := summaryOf(h)
+			for _, l := range shortLines(h.m.theme, h.m.factsOf(h.m.allTabs[0]), 60, false) {
+				out = append(out, l.text())
+			}
+			return strings.Join(out, "\n")
+		}
+		if got := said(); strings.Contains(got, "not updated") || !strings.Contains(got, "steps done") {
+			t.Errorf("own %v, on high:\n%s", own, got)
+		}
+		onLow(h)
+		want := 2
+		if own {
+			want = 0
+		}
+		if got := said(); strings.Count(got, "not updated") != want {
+			t.Errorf("own %v, on low, want %d marked:\n%s", own, want, got)
+		}
 	}
 }

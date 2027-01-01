@@ -69,6 +69,12 @@ func notUpdated(t protocol.TabInfo, words string, off bool, now time.Time) strin
 	return clockTime(t.Auto.UpdatedAt, now) + ", not updated: "
 }
 
+// planNotUpdated reports whether how far t's plan has got is InOut's own count,
+// and off says it counts no more.
+func planNotUpdated(t protocol.TabInfo, off bool) bool {
+	return off && t.Auto != nil && t.Auto.PlanTotal > 0 && (t.Record == nil || t.Record.PlanTotal <= 0)
+}
+
 // offLabel is notUpdated for what a main agent is doing (doingNow), which can be
 // its state in words instead.
 func (m *Model) offLabel(t protocol.TabInfo, doing string) string {

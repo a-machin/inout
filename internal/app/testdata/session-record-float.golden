@@ -2,20 +2,20 @@
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◆ 1 decision waits for you        ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◌ 2 building, 1 finished          ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ◌ 2 building, 1 finished          ││                                                                                                                                 │
-│ ▾ No repo                    ││                                   ││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│                              ││ ✎ Notes                        ^⇧e││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││ # Forum                       ^b f││              │ PURPOSE                                                                                          │               │
-│                              ││ ☐ Board                       ^b B││              │ Building the answer box in the decisions pane, with vim keys.                                    │               │
-│                              ││                                   ││              │ NOW                                                                                              │               │
-│                              ││ SESSIONS 4                 ^t +new││              │ wiring vim keys into the box                                                                     │               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ PLAN · 3 of 5                                                                                    │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ ✓ 1 Box renders in the pane                                                                      │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ ✓ 2 Enter sends, esc cancels                                                                     │               │
-│                              ││ 4 zsh                             ││              │ ✓ 3 Grows to 5 lines                                                                             │               │
+│ ⌂ Top level                  ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ # Forum                       ^b f││                                                                                                                                 │
+│                              ││ ☐ Board                       ^b B││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││                                   ││              │ PURPOSE                                                                                          │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ Building the answer box in the decisions pane, with vim keys.                                    │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ NOW                                                                                              │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ wiring vim keys into the box                                                                     │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ PLAN · 3 of 5                                                                                    │               │
+│                              ││ 4 zsh                             ││              │ ✓ 1 Box renders in the pane                                                                      │               │
+│                              ││                                   ││              │ ✓ 2 Enter sends, esc cancels                                                                     │               │
+│                              ││                                   ││              │ ✓ 3 Grows to 5 lines                                                                             │               │
 │                              ││                                   ││              │ ◌ 4 Vim keys (now)                                                                               │               │
 │                              ││                                   ││              │   5 Tests and handover                                                                           │               │
 │                              ││                                   ││              │ DECISIONS                                                                                        │               │

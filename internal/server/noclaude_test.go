@@ -280,7 +280,7 @@ func TestTheBarHasRoomToSayThereIsNoClaude(t *testing.T) {
 			j.give(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl | tea.ModShift})
 		case "row":
 			j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
-			j.typed("ggj\r") // past the PROJECT heading
+			j.typed("gg\r") // the harness, the first row the keys stop on
 		}
 		j.sees(how, want)
 		for _, l := range strings.Split(j.drawn(), "\n") {

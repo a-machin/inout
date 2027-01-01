@@ -18,6 +18,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -71,11 +72,11 @@ func (m *Model) summaryRows(p protocol.ProjectInfo, w, level int) []listRow {
 	if len(agents) == 1 {
 		one = &agents[0]
 	}
-	about, got := aboutRows(m, p, w, room.about), gotTo(p, one, w)
+	about, got := aboutRows(m, p, w, room.about), m.gotTo(p, one, w)
 	waits := append(m.askedRows(p.ID, agents, w, room.asked), m.needsRows(agents, one, w, room.needs)...)
 	var going []listRow
 	if one != nil {
-		going = doingRows(p, *one, w, room.doing, now)
+		going = m.doingRows(p, *one, w, room.doing)
 	} else {
 		going = countedRows(p, agents)
 	}
@@ -118,11 +119,15 @@ func keeping(name, end string, w int) string {
 
 // gotTo is how far project p has got: by the plan of the one agent in it, else
 // by its cards.
-func gotTo(p protocol.ProjectInfo, one *protocol.TabInfo, w int) []listRow {
+func (m *Model) gotTo(p protocol.ProjectInfo, one *protocol.TabInfo, w int) []listRow {
 	if one != nil {
 		if a := accountOf(*one); a.PlanTotal > 0 {
 			of := strconv.Itoa(min(a.PlanDone, a.PlanTotal)) + " of " + strconv.Itoa(a.PlanTotal)
-			return []listRow{{Kind: lrSummary, Left: planBar(a.PlanDone, a.PlanTotal) + " " + firstWhole(w-min(a.PlanTotal, maxPlanCells)-1, of+" steps done", of)}}
+			words := []string{of + " steps done", of}
+			if planNotUpdated(*one, m.summariesOff) {
+				words = []string{of + " steps done, not updated", of + ", not updated", "not updated"}
+			}
+			return []listRow{{Kind: lrSummary, Left: planBar(a.PlanDone, a.PlanTotal) + " " + firstWhole(w-min(a.PlanTotal, maxPlanCells)-1, words...)}}
 		}
 	}
 	all := p.CardsDone + p.CardsDoing + p.CardsTodo
@@ -139,6 +144,8 @@ func gotTo(p protocol.ProjectInfo, one *protocol.TabInfo, w int) []listRow {
 
 // askedRows is how many decisions wait in the project, whichever session asked,
 // and the one that has held a session up longest, its title in lines rows at most.
+// With none held up it's left out when one session has them all and its row below
+// says how many.
 func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines int) []listRow {
 	var tabs []protocol.TabInfo
 	for _, t := range m.allTabs {
@@ -163,6 +170,9 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 	if n == 1 {
 		head += "s"
 	}
+	if held == nil && m.countedBelow(project, tabs) {
+		return nil
+	}
 	if held == nil {
 		return []listRow{summaryRow("◆", firstWhole(w-2, head+" for you", head), w)}
 	}
@@ -176,6 +186,27 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 		rows = append(rows, listRow{Kind: lrSummary, Left: "  " + r})
 	}
 	return rows
+}
+
+// countedBelow reports whether all the decisions that wait in the project are one
+// session's, of tabs, whose row in the list has the count. It goes by what's folded
+// and not by what's scrolled, so that the summary stays put as the list moves.
+func (m *Model) countedBelow(project string, tabs []protocol.TabInfo) bool {
+	tabs = slices.DeleteFunc(tabs, func(t protocol.TabInfo) bool { return decisionCount(m, []protocol.TabInfo{t}) == 0 })
+	if len(tabs) != 1 {
+		return false
+	}
+	if p := m.projectInfo(project); tabs[0].ID == p.Main {
+		return !isHome(p) // a repo's main agent has no count on its row
+	}
+	b, list := m.shell.list, listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, project))
+	rows := []listRow{{Kind: lrHeading, Group: "sessions"}}
+	if sessions := listSessionRows(m, list, m.now()); m.grouped() {
+		rows = append(rows, m.bayRows(sessions, list)...)
+	} else {
+		rows = append(rows, sessions...)
+	}
+	return slices.ContainsFunc(b.foldRows(m, rows), func(r listRow) bool { return r.Tab == tabs[0].ID })
 }
 
 // shortName is what the summary calls a session: its key, as its row under
@@ -267,8 +298,8 @@ func activeStep(t protocol.TabInfo) (protocol.PlanStep, int) {
 
 // doingRows is what the one agent t of project p is on: its plan's step, else
 // what it last said it was doing, with how long ago that was and how much has
-// finished since.
-func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int, now time.Time) []listRow {
+// finished since. What InOut wrote says when it's no longer kept up.
+func (m *Model) doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int) []listRow {
 	wrapped := func(symbol, text string) (rows []listRow) {
 		lead := ""
 		if symbol != "" {
@@ -293,9 +324,12 @@ func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int, now tim
 	if a.Now == "" {
 		return nil
 	}
+	if off := notUpdated(t, a.Now, m.summariesOff, m.now()); off != "" {
+		return wrapped("", off+a.Now)
+	}
 	label := "Now"
 	if a.At > 0 {
-		if ago := now.Sub(time.Unix(a.At, 0)); ago >= time.Minute {
+		if ago := m.now().Sub(time.Unix(a.At, 0)); ago >= time.Minute {
 			label += ", " + workingFor(ago) + " ago"
 		}
 		if since := finishedSince(p, a.At); since != "" {

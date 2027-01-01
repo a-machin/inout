@@ -15,7 +15,7 @@ A Claude tab is one opened with the prefix (`ctrl+b`) then `c`, or a tab where y
 | `◷38m` | Its turn is over and it's waiting for something, which InOut wakes it for (see [Waiting for a thing](#waiting-for-a-thing)) |
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see [Notifications](#notifications)) |
-| `◆` | It's waiting for you to answer a decision |
+| `◆` | It's waiting for you to answer a decision. A number after it is how many. When they're all one session's and none holds it up, only its row counts them, and [the project's summary](projects.md#the-projects-summary) does while that row is folded away |
 
 Other marks: `↻` before a name is a tab on an older build of InOut, `✎` is a session with a note of its own, `◧` is a tab in a split, and `◫` in a session's title is a side view that isn't showing.
 

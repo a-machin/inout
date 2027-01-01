@@ -38,6 +38,14 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 		}
 	}
 
+	// said is words of its account in a row, after label, or in two when they start
+	// with when InOut wrote them and that they're not updated.
+	said := func(words, label string) []styledLine {
+		if off := notUpdated(t, words, f.SummariesOff, f.Now); off != "" {
+			return plain(off+words, 2, text)
+		}
+		return plain(label+words, 1, text)
+	}
 	a := accountOf(t)
 	brief := f
 	brief.Tab.Tool, brief.Tab.Background, brief.Label = "", 0, lineSeg{}
@@ -55,11 +63,11 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 		if a.Old {
 			label = nowLabel(a, f.Now)
 		}
-		out = plain(label+a.Now, 1, text)
+		out = said(a.Now, label)
 	case step > 0:
 		out = plain(cleanWhole(t.Record.Plan[step-1].Text), 1, text)
 	case a.Summary != "":
-		out = plain(a.Summary, 1, text)
+		out = said(a.Summary, "")
 	case cleanWhole(t.LastPrompt) != "":
 		out = plain("\""+cleanWhole(t.LastPrompt)+"\"", 1, muted)
 	default:
@@ -71,6 +79,9 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 		words := "step " + strconv.Itoa(a.PlanDone+1) + " of " + strconv.Itoa(a.PlanTotal)
 		if a.PlanDone >= a.PlanTotal {
 			words = "all " + plural(a.PlanTotal, "step") + " done"
+		}
+		if planNotUpdated(t, f.SummariesOff) {
+			words += ", not updated"
 		}
 		at = styledLine{{text: words, style: text}}
 	}

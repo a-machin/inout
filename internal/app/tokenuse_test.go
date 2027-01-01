@@ -161,8 +161,15 @@ func TestNothingOutOfDateLooksCurrentOnLow(t *testing.T) {
 			"Catch me up":          func() string { return h.m.catchupLine(h.m.allTabs[0]) },
 			"the project's column": func() string { return text((&listBlock{}).projectRows(h.m, 90)) },
 			"everything's column":  func() string { return text((&listBlock{}).everythingRows(h.m, 90)) },
-			"the session's block":  func() string { return strings.Join(lineTexts(h.m.factsOf(h.m.allTabs[0]), 90), " ") },
-			"Claude's record":      func() string { h.m.OpenFloat(&recordFloat{tab: "m"}); defer h.m.CloseFloat(); return h.plain() },
+			"the short block": func() string {
+				var out []string
+				for _, l := range shortLines(h.m.theme, h.m.factsOf(h.m.allTabs[0]), 90, false) {
+					out = append(out, l.text())
+				}
+				return strings.Join(out, " ")
+			},
+			"the session's block": func() string { return strings.Join(lineTexts(h.m.factsOf(h.m.allTabs[0]), 90), " ") },
+			"Claude's record":     func() string { h.m.OpenFloat(&recordFloat{tab: "m"}); defer h.m.CloseFloat(); return h.plain() },
 			"the palette's session": func() string {
 				h.m.palette = &palette{}
 				defer func() { h.m.palette = nil }()
@@ -170,7 +177,10 @@ func TestNothingOutOfDateLooksCurrentOnLow(t *testing.T) {
 			},
 		}
 		for place, draw := range places {
-			if got := ansi.Strip(draw()); !strings.Contains(got, words) && place != "the palette's session" || strings.Contains(strings.ToLower(got), "not updated") {
+			// The project's summary says what its one agent is doing, and never what
+			// a session is for.
+			quiet := place == "the palette's session" || place == "the project's column" && accountOf(h.m.allTabs[0]).Now == ""
+			if got := ansi.Strip(draw()); !strings.Contains(got, words) && !quiet || strings.Contains(strings.ToLower(got), "not updated") {
 				t.Errorf("%s in %s on high:\n%s", name, place, got)
 			}
 		}

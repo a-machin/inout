@@ -19,6 +19,7 @@ The sessions list starts with where the project has got to, so you don't have to
 - what it's for, which is its description
 - how far it has got: `12 of 22 done, 5 going` counts the project's own cards on the board, once one has been started
 - how many decisions wait for you, whichever session asked, with the one that has held a session up longest (`◆ 2 decisions wait. Holding up 1C1`)
+  When one session has them all and none holds it up, the count is only on that session's row, as `◆ 3`. The summary has it again while that row is folded away
 - the sessions that need you for something else, and what for
 - how many sessions are at work and how many have finished
 - what finished last, a card moved to done or a `status` post in the forum
@@ -26,7 +27,7 @@ The sessions list starts with where the project has got to, so you don't have to
 
 With one session open, or only the main agent, the project's work is that session's. So how far it has got, what's being done and what's next come from its plan. When a second one starts, the summary goes over to the project's own.
 
-InOut counts all of it, so nothing is asked of a model and it's the same with token use on low. What isn't known is left out. In a short window what has finished goes first, and the decisions that wait move over the bar.
+InOut counts all of it, so nothing is asked of a model. With token use on low, what comes from the summary InOut wrote of a session says it's not updated. What isn't known is left out. In a short window what has finished goes first, and the decisions that wait move over the bar.
 
 **Making one:** `n` in the projects list starts a new project. Type its name, and it starts with a main agent in the planner role. A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project the sessions list is on.
 

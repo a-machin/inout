@@ -132,7 +132,7 @@ func TestWalkTopLevel(t *testing.T) {
 
 // A project with no tabs still has a forum, a board and notes to go to.
 func TestWalkEmptyProject(t *testing.T) {
-	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeBoard, "ctrl+shift+p": protocol.TypeForum} {
+	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeNotes, "ctrl+shift+p": protocol.TypeBoard} {
 		h := stepWindow(t, "a1")
 		h.m.SelectProject("pc")
 		h.answerAll()
@@ -495,10 +495,10 @@ func TestNextTwiceWhileTheNotesOpen(t *testing.T) {
 		h.answerAll()
 		wantPlace(t, h, "both answers", ScopeProject, "pa", "new-forum", BlockTerminal)
 
-		// From the harness three go on past both to the first session, and
-		// stay there.
+		// From the harness four go on past both, and the repo's board, to the
+		// first session, and stay there.
 		h = stepWindow(t, "am", "fa", "na")
-		h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
+		h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
 		asks = fixedAsks(h.srv.take())
 		if forumFirst {
 			slices.Reverse(asks)
@@ -507,7 +507,7 @@ func TestNextTwiceWhileTheNotesOpen(t *testing.T) {
 			h.answerFixed(ask)
 		}
 		h.answerAll()
-		wantPlace(t, h, "n n n", ScopeProject, "pa", "a2", BlockTerminal)
+		wantPlace(t, h, "n n n n", ScopeProject, "pa", "a2", BlockTerminal)
 	}
 }
 
@@ -521,15 +521,15 @@ func fixedAsks(sent []protocol.Message) []protocol.Message {
 func TestNextSkipsFoldedSessions(t *testing.T) {
 	h := stepWindow(t, "a1")
 	h.m.shell.list.fold(h.m, "sessions")
-	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "ba", "am", "na", "fa", "ba")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "am", "na", "fa", "ba", "am")
 	h = stepWindow(t, "a1")
 	h.m.shell.list.fold(h.m, "sessions")
-	wantSteps(t, "previous", steps(h, "ctrl+shift+p", 3, openTab), "fa", "na", "am")
+	wantSteps(t, "previous", steps(h, "ctrl+shift+p", 3, openTab), "ba", "fa", "na")
 }
 
 func TestNextSkipsAHarnessWithNoTab(t *testing.T) {
 	h := stepWindow(t, "a1", "am")
-	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "ba", "na", "fa", "a2", "a1")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "na", "fa", "ba", "a2", "a1")
 	if h.m.notice != "" {
 		t.Errorf("notice %q", h.m.notice)
 	}

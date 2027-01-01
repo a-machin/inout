@@ -3,12 +3,10 @@
 │ Nothing needs you       ││ No description yet. ^b .    ││                                                                                │
 ╰─────────────────────────╯│ adds one                    ││                                                                                │
 ╭ PROJECTS ───────────────╮│                             ││                                                                                │
-│ 1 ✳ Main harness ^⇧space││ ◆ 1 decision waits for you  ││                                                                                │
+│ 1 ✳ Main harness ^⇧space││ ◌ 2 building, 1 finished    ││                                                                                │
 │ ⌂ Top level             ││                             ││                                                                                │
-│ ▾ No repo               ││ ◌ 2 building, 1 finished    ││                                                                                │
-│▎  2 Decisions revamp    ││                             ││                                                                                │
-│                         ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
-│                         ││ ✎ Notes                  ^⇧e││                                                                                │
+│ ▾ No repo               ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
+│▎  2 Decisions revamp    ││ ✎ Notes                  ^⇧e││                                                                                │
 │                         ││ # Forum                 ^b f││                                                                                │
 │                         ││ ☐ Board                 ^b B││                                                                                │
 │                         ││                             ││                                                                                │
@@ -17,6 +15,8 @@
 │                         ││▎2 5K1 Text box   ◆ 1 ◌2m 38%││                                                                                │
 │                         ││ 3 2F1 Dashboard            ✓││                                                                                │
 │                         ││ 4 zsh                       ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │

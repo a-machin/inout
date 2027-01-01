@@ -131,6 +131,13 @@ func (j *joined) toAgent(agent string) {
 	j.t.Helper()
 	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) })
 	j.still(standing{tab: j.ids["a2"], project: "pa"})
+	// The project's Notes and Forum are over the repo's rows. Each opens in pa
+	// before the next step.
+	for _, kind := range []string{"notes", "forum"} {
+		j.ctrl('b')
+		j.typed("n")
+		j.still(standing{tab: j.paTabs(kind), project: "pa"})
+	}
 	j.ctrl('b')
 	j.typed("n")
 	j.still(standing{tab: agent, project: "pc"})
@@ -263,7 +270,7 @@ func TestRepoRowsWithTheHomeArchived(t *testing.T) {
 	j.toAgent(agent)
 	must(t, j.srv.archiveProject("pc", nil))
 	eventually(t, 10*time.Second, "the agent to close", func() bool { return j.ts.Get(agent) == nil })
-	j.still(standing{tab: j.ids["a2"], project: "pa"})
+	j.still(standing{tab: j.paTabs("forum"), project: "pa"}) // the last A was on before it
 	j.listing("the home archived", "pa", "Its home, pc, is archived", "Board", "1 · 0", "a2")
 	j.openBoard()
 	id := j.paTabs("board")
