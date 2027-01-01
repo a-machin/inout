@@ -542,8 +542,8 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 }
 
 // dockTitle is what the strip's top border says: its plugin's name and how
-// many decisions wait on A here, by the session's badge as the bottom bar
-// counts them, and at the right the key that goes in or back. A strip that
+// many decisions wait on A here, by the badges of the sessions it has them from
+// (dockAsks) as the bottom bar counts them, and at the right the key that goes in or back. A strip that
 // keeps its box has the key that goes in on its own line.
 func (m *Model) dockTitle() (title, right string) {
 	title = "◆ " + m.dockName()
@@ -551,7 +551,7 @@ func (m *Model) dockTitle() (title, right string) {
 		if split, ok := m.shownSplit(); ok {
 			title += " · " + m.dockWhose(split, t)
 		}
-		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
+		if n := decisionCount(m, m.dockAsks(t)); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"
 		}
 	}
@@ -565,6 +565,21 @@ func (m *Model) dockTitle() (title, right string) {
 		return title, key + " to answer"
 	}
 	return title, ""
+}
+
+// dockAsks is the sessions whose decisions t's strip has: its own, and under a
+// project's main agent every one in the project.
+func (m *Model) dockAsks(t protocol.TabInfo) []protocol.TabInfo {
+	if t.Key != "main" || t.ProjectID == "" {
+		return []protocol.TabInfo{t}
+	}
+	var out []protocol.TabInfo
+	for _, o := range m.allTabs {
+		if o.ProjectID == t.ProjectID {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // dockWhose is which pane of split the strip is for: t, as its pane's title

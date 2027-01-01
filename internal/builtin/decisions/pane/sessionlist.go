@@ -82,7 +82,7 @@ func lastMoved(d Decision) time.Time {
 // listed is the decisions in the order the list draws them.
 func (m Model) listed() []Decision {
 	var out []Decision
-	for _, g := range sessionGroups(m.snap.Decisions) {
+	for _, g := range sessionGroups(m.ownDecisions()) {
 		out = append(out, g.decisions...)
 	}
 	return out
@@ -204,7 +204,7 @@ func (m Model) sessionListOut() listOut {
 	var out listOut
 	dim := Style{Dim: true}
 	ring := m.listRing()
-	groups := sessionGroups(m.snap.Decisions)
+	groups := sessionGroups(m.ownDecisions())
 	if len(groups) == 0 {
 		out.Lines = wrapped("Nothing from this session yet. Decisions Claude asks you here show up in this list, answered ones too.", 0, m.width, dim, "")
 		if !m.blurred {

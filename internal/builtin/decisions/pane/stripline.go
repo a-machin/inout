@@ -63,11 +63,14 @@ func (m Model) restLine() Line {
 		return plain(CutToWidth(text, m.width), Style{Bold: true})
 	}
 	tabs := stripTabs(m.snap.Decisions)
-	text, more, verb := "None pending", "", "view decisions"
+	text, from, more, verb := "None pending", "", "", "view decisions"
 	style := Style{Dim: true}
-	if len(tabs) > 0 {
+	if n := m.elsewhere(); n > 0 {
+		text, style, verb = elsewhereText(n), Style{}, "answer"
+	} else if len(tabs) > 0 {
 		d := tabs[min(max(m.stripAt, 0), len(tabs)-1)]
 		text, style, verb = "◆ "+d.Title, Style{}, "answer"
+		from = fromText(d)
 		if !waitsForUser(d) {
 			verb = "send"
 		}
@@ -93,7 +96,17 @@ func (m Model) restLine() Line {
 	if room()-DisplayWidth(more) < least {
 		more = ""
 	}
-	l := Line{Zone: "strip", Segs: []Seg{{Text: CutToWidth(text, max(0, room()-DisplayWidth(more))), Style: style}}}
+	// Who asked has a third of the line at most, and goes before the title does.
+	if from != "" {
+		from = CutToWidth("  "+from, room()/3)
+		if room()-DisplayWidth(more)-DisplayWidth(from) < least {
+			from = ""
+		}
+	}
+	l := Line{Zone: "strip", Segs: []Seg{{Text: CutToWidth(text, max(0, room()-DisplayWidth(more)-DisplayWidth(from))), Style: style}}}
+	if from != "" {
+		l.Segs = append(l.Segs, Seg{Text: from, Style: Style{Dim: true}})
+	}
 	if more != "" {
 		l.Segs = append(l.Segs, Seg{Text: more, Style: Style{Dim: true}})
 	}

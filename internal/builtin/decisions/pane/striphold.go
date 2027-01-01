@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -165,7 +166,7 @@ func (m Model) undo(h Hold) (Model, tea.Cmd) {
 	if !m.onStripList() && len(h.Keys) > 0 {
 		m = m.goToTab(h.Keys[0])
 	}
-	return m, m.act(Action{Do: "strip-undo", ID: h.ID, Tab: m.snap.Tab.ID, Session: m.snap.Session})
+	return m, m.act(Action{Do: "strip-undo", ID: h.ID, Tab: m.snap.Tab.ID, Session: cmp.Or(h.Session, m.snap.Session)})
 }
 
 func (m Model) goToTab(key string) Model {
