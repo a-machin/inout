@@ -49,6 +49,8 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		line := ""
 		if renaming && r.Kind == lrSession && r.Tab == b.editing {
 			line = m.drawRenameRow(r, b.edit, rowW, numbered, isOpen)
+		} else if r.button() {
+			line = " " + fitStyled(m.buttonLine(r).render(), rowW-1, lipgloss.NewStyle())
 		} else {
 			line = m.drawListRow(r, rowW, numbered, isOpen, (focused && i == b.cursor || b.holds(r)) && r.Selectable)
 		}

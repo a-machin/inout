@@ -43,9 +43,6 @@ type sessionFacts struct {
 	Low bool
 	// AsksClosing is that InOut asks closing questions by itself.
 	AsksClosing bool
-	// Decides and Tells are how much it decides without the user, "" while nobody
-	// says, and how it says it's stuck, each in words and in fewer.
-	Decides, Tells [2]string
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -86,7 +83,9 @@ const (
 	actTour            // opens the tour of its change
 	actTokenUse        // opens Settings on the token use setting
 	actDecides         // opens the two sliders
-	actProjectDecides  // opens them on the project's
+	actTells           // opens them on how the user hears
+	actSessionDecides  // opens them on just the session
+	actBorder          // nothing: a box's border, running on through its line
 	actProjectSettings // opens the project's settings page
 	actStopBack        // puts a slider back on what it follows
 	actStops           // the first stop of the sliders (decides.go); the rest follow it
@@ -653,9 +652,6 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)
-	}
-	if row := decidesRow(f, w, muted); row != nil && (h >= sameRoom || !asks) {
-		tail = append(tail, row)
 	}
 
 	// What it's for: its summary, else what A last asked.

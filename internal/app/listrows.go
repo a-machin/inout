@@ -40,6 +40,8 @@ const (
 	lrSession                      // a session (or an Everything row)
 	lrNote                         // a dim sentence
 	lrServer                       // a dev server, two rows, of which the keys stop on the first
+	lrDecides                      // how much the project decides, a button (decidesline.go)
+	lrSettings                     // Project settings, another
 	lrCounts                       // how many are working, waiting and so on
 )
 
@@ -233,6 +235,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
+	rows = append(rows, m.decidesRows(proj.ID, w)...)
 
 	rows = append(rows, repoRows(m, proj, now)...)
 	rows = append(rows, listRow{Kind: lrText}, listRow{Kind: lrHeading, Group: "project", Left: "PROJECT", Selectable: true})

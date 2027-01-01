@@ -187,7 +187,7 @@ var actionWords = map[Action]words{
 	ReopenTab:        {"Reopens the tab you closed last.", "undo restore"},
 	RecordFloat:      {"Shows Claude's record: a summary of this session, its plan and its links. While InOut's token use is low they aren't written by themselves, and r in it writes one.", "summary summarise recap plan"},
 	Timeline:         {"Shows what happened in this session, in order.", "history log events activity"},
-	Decides:          {"Opens two sliders: how much this session, or its whole project, decides without you, and whether you get a notification, a card or a popup box when it's stuck.", "autonomous auto threshold step level ask approve permission blocked stuck slider decisions"},
+	Decides:          {"Opens two sliders: how much the project's sessions, or just this one, decide without you, and whether you get a notification, a card or a popup box when it's stuck.", "autonomous auto threshold step level ask approve permission blocked stuck slider decisions"},
 	SessionDecisions: {"Goes to the decisions this session is waiting for you to make.", "questions answer decide choose"},
 	ImprovePrompt:    {"Rewrites what you've typed to Claude as a clearer request.", "brief better rewrite"},
 	Pins:             {"Lists what you've pinned in this tab.", "saved text bookmark"},

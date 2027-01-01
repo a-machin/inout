@@ -1,8 +1,8 @@
 package app
 
 // This file is how much a session decides without the user, and how they hear
-// that it's stuck: the row in the Session block that says both, and the small
-// screen with a slider for each. The first is the Decisions plugin's, which
+// that it's stuck: the small screen with a slider for each (decidesline.go has
+// what opens it). The first is the Decisions plugin's, which
 // says what it is (protocol.Decides) and is asked for a change; the second is
 // the whenStuck setting. Each is a project's, and a session can have its own.
 
@@ -17,9 +17,6 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
-
-// decidesKey opens the sliders from the Session block.
-const decidesKey = "d"
 
 // stop is one place a slider can be at: its name, the name with less room, and
 // what it means, with an example.
@@ -80,38 +77,9 @@ func (m *Model) projectDecides(project string) (step int, from string) {
 	return m.decides.Default, "the default"
 }
 
-// decidesWords is what the Session block says of t: each in full and in fewer
-// words, "" for one there's nothing to say about.
-func (m *Model) decidesWords(t protocol.TabInfo) (decides, tells [2]string) {
-	if !hasClaude(t) && t.OtherAgent == "" {
-		return decides, tells
-	}
-	if n, _, ok := m.decidesFor(t); ok {
-		s := decideStops[n-1]
-		decides = [2]string{strings.ToLower(s.name), s.short}
-	}
-	how := m.tellsWith(&t)
-	return decides, [2]string{tellsWord(how), tellStops[tellsStop(how)].short}
-}
-
 // tellsWord is how the user hears, in a row's words.
 func tellsWord(how string) string {
 	return map[string]string{"card": "card", "box": "popup box", "notice": "notification"}[tellStops[tellsStop(how)].short]
-}
-
-// decidesRow is the row that says both, in the fewest words that fit w, nil for
-// a tab with neither.
-func decidesRow(f sessionFacts, w int, muted lipgloss.Style) styledLine {
-	if f.Tells[0] == "" {
-		return nil
-	}
-	says := func(i int) string {
-		if f.Decides[0] == "" {
-			return "When stuck: " + f.Tells[i]
-		}
-		return "Decides: " + f.Decides[i] + " · Tells you: " + f.Tells[i]
-	}
-	return styledLine{{text: firstWhole(w, says(0), says(1)), style: muted, act: actDecides}}
 }
 
 // decidesFloat is the two sliders, for one session or for project.

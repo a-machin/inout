@@ -695,6 +695,14 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].name(m) {
 		return m.settingsFromName()
 	}
+	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].button() {
+		a := m.buttonLine(rows[i]).actAt(e.X - 1)
+		if a == actNone {
+			return nil
+		}
+		m.unpress()
+		return m.pressDecides(protocol.TabAbout{Project: m.viewed()}, a)
+	}
 	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].Kind == lrServer {
 		return b.serverPress(m, rows, i, e.X)
 	}
