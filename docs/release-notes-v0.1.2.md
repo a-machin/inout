@@ -18,6 +18,7 @@ What you set for a project is now on screen as buttons, and the decisions pane s
 
 ## Known faults
 
+- **A click outside an open box closes it and also counts where it lands.** If it lands on a stop in the decisions pane's bottom line, it changes how much the whole project decides. Press `esc` to close a box instead.
 - **Linux hasn't been tested for this release.** It's meant to work, so please say what doesn't.
 - **The build for Intel Macs hasn't been run on one.** It's made the same way as the one for Apple silicon, so please say what doesn't work.
 - Notes belong to a repo by where it is on your computer. If you move or rename the repo's folder, new notes start in a new folder. The old ones are still in `~/.local/share/inout/tab-notes`.
