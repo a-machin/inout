@@ -8,6 +8,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -153,5 +154,41 @@ func TestAShellIsNobodysStarter(t *testing.T) {
 	ts.MoveToProject(moved, project, one)
 	if p := placedAs(t, srv, moved); p == nil || p.How != store.PlacedMoved || p.By != one || p.Was != other.ID {
 		t.Errorf("moved by a session it's placed %+v", p)
+	}
+}
+
+// A tab a plugin was told somebody else started asks as itself, as the plugin holds
+// it down. One that was there before that was said asks as whoever started it, which
+// is whose step it has always gone by.
+func TestAPluginIsAskedByATabItHoldsDown(t *testing.T) {
+	dir := setup(t)
+	msgs := installToolFake(t, nil, []string{"startup"}, map[string]any{"toolResult": json.RawMessage(`{"content":[]}`)})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	must(t, err)
+	id, asked := tab.Record.ID, 0
+	for what, c := range map[string]struct {
+		placed store.Placed
+		itself bool
+	}{
+		"started by it":                  {store.Placed{How: store.PlacedStarted, By: one, At: 500}, true},
+		"started by it before":           {store.Placed{How: store.PlacedStarted, By: one, At: store.PlacedBefore}, false},
+		"started by a shell":             {store.Placed{How: store.PlacedUnknown, By: "shell", At: 500}, true},
+		"started, and nobody said by it": {store.Placed{How: store.PlacedUnknown, At: 500}, false},
+	} {
+		ts.update(id, func(r *store.TabRecord) bool { r.OpenedFor, r.Placed = one, &c.placed; return true })
+		if _, fail := rawCall(t, srv, "plugin-tool", id, map[string]any{"tool": "fake_get"}); fail != "" {
+			t.Fatal(fail)
+		}
+		want := one
+		if c.itself {
+			want = id
+		}
+		calls := heard(msgs, "mcp/call")
+		if asked++; len(calls) != asked || calls[asked-1]["tab"] != want {
+			t.Errorf("%s: the plugin heard %v, want the last from %q", what, calls, want)
+		}
 	}
 }
