@@ -9,6 +9,7 @@
 //	seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
 //	seed-demo tool <key|tab id> <name> <json>   have that tab's fake Claude call an inout mcp tool
 //	seed-demo stage <scene>     play one of the README's GIFs (see scripts/gifs)
+//	seed-demo record <scene> <columns> <rows> <file>   play the web page's scene and write what the window showed (see scripts/site-screens)
 //	seed-demo captions <scene> <font size> <dir>   the ffmpeg filter that writes that scene's captions
 //	seed-demo dump              print the throwaway's session and project facts as JSON
 //
@@ -30,6 +31,7 @@ const usage = `usage: seed-demo fakebin <dir>
        seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
        seed-demo tool <key|tab id> <name> <json>
        seed-demo stage <scene>
+       seed-demo record <scene> <columns> <rows> <file>
        seed-demo captions <scene> <font size> <dir>
        seed-demo dump`
 
@@ -82,6 +84,12 @@ func run(args []string, stdout, stderr io.Writer, home string) int {
 		_, err = seed(stdout, canvas)
 	case args[0] == "stage" && len(args) == 2:
 		err = stage(args[1])
+	case args[0] == "record" && len(args) == 5:
+		var cols, rows int
+		if _, err = fmt.Sscan(args[2]+" "+args[3], &cols, &rows); err != nil {
+			break
+		}
+		err = record(args[1], cols, rows, args[4])
 	case args[0] == "dump" && len(args) == 1:
 		err = dump(stdout)
 	case args[0] == "state" && len(args) >= 3:

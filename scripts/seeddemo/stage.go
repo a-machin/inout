@@ -53,6 +53,7 @@ type scene struct {
 const (
 	ctrlShiftG = "\x1b[103;6u"
 	ctrlShiftD = "\x1b[100;6u"
+	ctrlShiftS = "\x1b[115;6u"
 	ctrlAltP   = "\x1b[112;7u"
 	ctrlB      = "\x02"
 	enter      = "\r"
@@ -136,7 +137,7 @@ func stage(name string) error {
 	}()
 	send := func(keys string) { io.WriteString(tty, keys) }
 	send("clear; inout" + enter)
-	tabs, err := fill()
+	tabs, err := fill(recipes)
 	if err != nil {
 		return err
 	}
@@ -174,7 +175,7 @@ func stage(name string) error {
 
 // fill seeds the throwaway once its InOut answers, and gives its sessions' tabs
 // by title. What it says goes in a file, as the screen is InOut's.
-func fill() (map[string]string, error) {
+func fill(d demo) (map[string]string, error) {
 	log, err := os.Create(filepath.Join(os.Getenv("INOUT_STATE_DIR"), "seed-demo.log"))
 	if err != nil {
 		return nil, err
@@ -187,7 +188,7 @@ func fill() (map[string]string, error) {
 			return nil, err
 		}
 	}
-	s, err := seed(log, recipes)
+	s, err := seed(log, d)
 	if err != nil {
 		fmt.Fprintln(log, err)
 		return nil, err

@@ -251,6 +251,17 @@ func colourOf(raw json.RawMessage) (color.Color, error) {
 	return color.RGBA{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n), A: 255}, nil
 }
 
+// All is every colour t has a name for in a theme file, #rrggbb.
+func All(t Theme) map[string]string {
+	out := Keys(t)
+	for name := range madeFrom {
+		if c := t.slot(name); c != nil {
+			out[name] = hex(*c)
+		}
+	}
+	return out
+}
+
 // Keys is t's key colours as it draws them, #rrggbb by their names in a
 // theme file.
 func Keys(t Theme) map[string]string {
