@@ -120,9 +120,9 @@ func (k *stepKeeper) Next(project, tab string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	said := fmt.Sprintf("%s is on step %d, %s. %s", who, int(next), threshold.Name(next), threshold.Allows(next))
+	said := fmt.Sprintf("%s now %s. %s", who, threshold.Decides(next), threshold.Allows(next))
 	if own := k.steps.For(tab, project); project != "" && own != next {
-		said += fmt.Sprintf(" This session keeps its own, step %d.", int(own))
+		said += fmt.Sprintf(" This session keeps its own: it %s.", threshold.Decides(own))
 	}
 	k.settle()
 	go k.push()
@@ -448,7 +448,7 @@ func (h *panes) Given(tab, dir string, d *store.Decision) {
 		h.NoticeTab(tab, "The session's step didn't change: "+err.Error()+".")
 		return
 	}
-	h.NoticeTab(tab, fmt.Sprintf("The session is on step %d now, %s.", int(now), threshold.Name(now)))
+	h.NoticeTab(tab, fmt.Sprintf("The session now %s.", threshold.Decides(now)))
 }
 
 // restSoon is how long after a stop a session is taken to be at rest, as InOut
