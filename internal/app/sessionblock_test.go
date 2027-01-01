@@ -367,9 +367,9 @@ func TestSessionBlockHasNoHints(t *testing.T) {
 		}
 	}
 	for on, want := range map[string]string{
-		"k": "⏎ open · o record · d what it decides · x close · k back to list · esc back to session",
-		"a": "⏎ open · o record · d what it decides · x close · k back to list · esc back to session",
-		"z": "⏎ open · x close · k back to list · esc back to session", "main": "⏎ open · o record · d what it decides · k back to list · esc back to session",
+		"k": "⏎ open · o record · x close · k back to list · esc back to session",
+		"a": "⏎ open · o record · x close · k back to list · esc back to session",
+		"z": "⏎ open · x close · k back to list · esc back to session", "main": "⏎ open · o record · k back to list · esc back to session",
 	} {
 		h := sessionWindow(t, on, sessionTabs())
 		h.m.Focus(BlockSession)

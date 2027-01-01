@@ -212,6 +212,12 @@ func (m *Model) spaceEsc(msg spaceEscMsg) tea.Cmd {
 	return m.CloseFloat()
 }
 
+// HoverAt is the button of the line in its border.
+func (f *spaceFloat) HoverAt(m *Model, x, y int) hoverSpot {
+	r := m.slotRect(f)
+	return m.programHover(f.tab, x, y, r.W, r.H)
+}
+
 func (f *spaceFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if cmd, ok := m.pressProgramDecides(f.tab, m.slotRect(f), e); ok {
 		return cmd

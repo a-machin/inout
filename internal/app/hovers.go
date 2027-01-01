@@ -40,6 +40,9 @@ func (b *listBlock) HoverAt(m *Model, x, y int) hoverSpot {
 	r, _ := m.blockRect(BlockList)
 	rows := b.rows(m)
 	i := b.top + y
+	if y >= 0 && i < len(rows) && rows[i].button() && !b.renaming(m) {
+		return m.buttonLine(rows[i]).hoverAt(x, y, 1)
+	}
 	if y < 0 || i >= len(rows) || !rows[i].Selectable && !rows[i].name(m) && rows[i].Server == "" || b.renaming(m) {
 		return hoverSpot{}
 	}
@@ -75,7 +78,7 @@ func (b *sessionBlock) HoverAt(m *Model, x, y int) hoverSpot {
 // drawn from cell left of row y.
 func (l styledLine) hoverAt(x, y, left int) hoverSpot {
 	act := l.actAt(x - left)
-	if act == actNone {
+	if act == actNone || act == actBorder {
 		return hoverSpot{}
 	}
 	return spanSpot(x, y, left, left+ansi.StringWidth(l.text()), func(x int) bool { return l.actAt(x-left) == act })
@@ -106,6 +109,8 @@ func (f *scopeFloat) HoverAt(m *Model, x, y int) hoverSpot {
 		}
 	case within(in, wx, wy) && f.page(m) != nil:
 		return hoverOf(m, f.page(m), Rect{X: in.X - r.X, Y: in.Y - r.Y, W: in.W, H: in.H}, x, y)
+	case f.page(m) == nil:
+		return m.programHover(f.tab, x, y, r.W, r.H)
 	}
 	return hoverSpot{}
 }

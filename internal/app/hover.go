@@ -151,6 +151,9 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if m.mode == modeRename {
 		return hoverSpot{}
 	}
+	if s := m.dockHover(x, y); s.W > 0 {
+		return s
+	}
 	switch id, ix, iy := m.BlockAt(x, y); {
 	case id == BlockTerminal:
 		return spanSpot(x, y, 0, m.w, func(x int) bool { return m.onSideMark(x, y) })

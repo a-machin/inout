@@ -1223,7 +1223,7 @@ func TestClicksUnderHighlightedHarness(t *testing.T) {
 	h.update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	h.srv.none(t, protocol.TypeClose)
 	wantFocus(t, h, BlockSession, "a click on the block")
-	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · d what it decides · k back to list") {
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · k back to list") {
 		t.Errorf("the block isn't about the harness, the bar is %q", got)
 	}
 }
@@ -1232,7 +1232,7 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 	h := onHarness(t)
 	h.press("ctrl+shift+j")
 	wantFocus(t, h, BlockSession, "ctrl+shift+j")
-	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · d what it decides · k back to list") {
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · k back to list") {
 		t.Fatalf("the block isn't about the harness, the bar is %q:\n%s", got, sessionText(h))
 	}
 	h.press("x")
