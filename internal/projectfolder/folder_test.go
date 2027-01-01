@@ -617,6 +617,23 @@ func TestAReposFilesAreNotTheProjects(t *testing.T) {
 	}
 }
 
+// The pane keeps an answer that's half written beside its decision, as d1.draft.json.
+func TestAHalfWrittenAnswerIsNotALostDecision(t *testing.T) {
+	s := recipe(t, "")
+	before, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(s.Decisions, "recipe-1234", "d1.draft.json"), `{"answer:/x/d1":"Only if"}`)
+	g, err := s.Gather("recipe-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if says := g.Says("x"); says != before.Says("x") || len(g.Decisions) != len(before.Decisions) || strings.Contains(says, "can't be read") {
+		t.Errorf("%d decisions, said:\n%s", len(g.Decisions), says)
+	}
+}
+
 // The tab's own file is of the last conversation it had.
 func TestATabsNoteOfAConversationThatMovedStaysOut(t *testing.T) {
 	for of, want := range map[string]bool{"c1": false, "c0": true, "": false} {

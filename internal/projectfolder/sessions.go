@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -255,6 +256,10 @@ func (s Source) gatherSessions(c *checker, g *Gathered, k known, repo string) {
 	g.Sessions, g.Decisions = sessions, own
 }
 
+// decisionFile is the name of a decision's file, as the decisions pane has it. What
+// else it keeps there, such as an answer that's half written, isn't one.
+var decisionFile = regexp.MustCompile(`^d[0-9]+\.json$`)
+
 // decisionFiles is every file of a decision, for any project, and puts in
 // written that of each conversation's account.
 func (s Source) decisionFiles(c *checker, written map[string]string) (files []string) {
@@ -274,7 +279,7 @@ func (s Source) decisionFiles(c *checker, written map[string]string) (files []st
 		}
 		for _, one := range all {
 			name, path := one.Name(), filepath.Join(dir, one.Name())
-			if ok, _ := filepath.Match("d[0-9]*.json", name); ok {
+			if decisionFile.MatchString(name) {
 				files = append(files, path)
 			} else if ok, _ := filepath.Match("session-*.json", name); ok {
 				if id := strings.TrimSuffix(strings.TrimPrefix(name, "session-"), ".json"); written[id] == "" {
