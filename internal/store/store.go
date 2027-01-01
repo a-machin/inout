@@ -73,8 +73,8 @@ type TabRecord struct {
 	// WhenStuck is how the user hears that this session is stuck, "" for its
 	// project's way.
 	WhenStuck string `json:"whenStuck,omitempty"`
-	// Placed is the agent's session that put the tab where it is, nil when the
-	// user did. Reopened is the closed tab it was brought back from.
+	// Placed is who put the tab where it is, nil only in one saved before that was
+	// kept for everybody. Reopened is the closed tab it was brought back from.
 	Placed    *Placed         `json:"placed,omitempty"`
 	Reopened  string          `json:"reopened,omitempty"`
 	Modes     Modes           `json:"modes"`
@@ -351,20 +351,31 @@ type EndedClaude struct {
 	SentBy string `json:"sentBy,omitempty"`
 }
 
-// How an agent put a tab where it is.
+// How a tab got where it is: an agent moved or started it, the user opened,
+// reopened or moved it, or a plugin opened it. Unknown is a way in that doesn't say
+// whose doing it is, so that it isn't taken for the user's.
 const (
 	PlacedMoved   = "moved"
 	PlacedStarted = "started"
+	PlacedUser    = "user"
+	PlacedPlugin  = "plugin"
+	PlacedUnknown = "unknown"
 )
 
-// Placed is an agent having put a tab in its project. A plugin's tab record has
-// it as it is here.
+// PlacedBefore is the At of one from before it was kept who placed it.
+const PlacedBefore = 1
+
+// Placed is who put a tab in its project. A plugin's tab record has it as it is
+// here, and none for an unknown one.
 type Placed struct {
 	How string `json:"how"`
-	By  string `json:"by"`            // the tab of the agent's session
-	Was string `json:"was,omitempty"` // for a move, the project before, "" for the top level
+	By  string `json:"by,omitempty"`  // the tab of the agent's session (for unknown, of the shell it came from), or the plugin's id
+	Was string `json:"was,omitempty"` // for an agent's move, the project before, "" for the top level
 	At  int64  `json:"at"`            // unix milliseconds, never the same for two moves of a tab
 }
+
+// ByUser reports whether the user is known to have put it there.
+func (p *Placed) ByUser() bool { return p != nil && p.How == PlacedUser }
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin. Run is in place of

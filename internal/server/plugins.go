@@ -86,6 +86,11 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
 		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID),
 		Placed: r.Placed, Reopened: r.Reopened}
+	// An open tab's never becomes unknown. To the Decisions plugin one that had a
+	// placed and has none now would be a new session, which it holds down.
+	if r.Placed != nil && r.Placed.How == store.PlacedUnknown {
+		t.Placed = nil
+	}
 	for _, tab := range list {
 		if tab.Record.FloatOf != r.ID {
 			continue
@@ -481,7 +486,9 @@ func (s *Server) registerPluginCalls() {
 		}
 		// An agent another one typed into a shell, which no plugin is told of, is the
 		// doing of that one, whose step it goes by.
-		started := !rec.FloatShell && rec.Placed != nil && rec.Placed.How == store.PlacedStarted
+		// One started from a shell somebody else typed in is held down as itself too.
+		p := rec.Placed
+		started := !rec.FloatShell && p != nil && p.At > store.PlacedBefore && p.How == store.PlacedStarted
 		if by := s.whoseDoing(rec.ID, 0); by != "" && by != rec.ID && !started && (rec.FloatShell || !rec.InFloat()) {
 			if call.Tab = by; s.tabs.Get(by) == nil {
 				return nil, errors.New("the session that started this one has closed, so a plugin can't tell whose step to go by: ask from another session instead")

@@ -66,6 +66,9 @@ type Snapshot struct {
 	// EveryOlder is how many of those the top bar doesn't count: from a
 	// session with no tab open, added over a week ago.
 	EveryOlder int `json:"everyOlder,omitempty"`
+	// Went is what has just stopped waiting for the user, as it is now, for a
+	// docked pane that has one of them open from Every.
+	Went []Decision `json:"went,omitempty"`
 	// Calls are Claude's calls since the user last looked, as of when this window
 	// last opened Claude's calls, and CallsSince that time (RFC 3339), ""
 	// when the user had never looked.

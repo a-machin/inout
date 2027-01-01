@@ -56,7 +56,7 @@ func callNote(d Decision, blurred bool) string {
 
 func (m Model) openCall(c Call) Model {
 	m = m.openDecision(c.Decision)
-	m.callsRing, m.dv.call = callKey(c), true
+	m.callsRing, m.dv.call, m.dv.went, m.dv.half = callKey(c), true, "", nil
 	if n := callTook(c.Decision); n != 0 {
 		m = m.pickOption(n)
 	}

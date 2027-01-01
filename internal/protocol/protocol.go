@@ -591,6 +591,12 @@ type Act struct {
 	// From is the tab that asks to go somewhere: a float it's in itself is no
 	// reason to wait.
 	From string `json:"from,omitempty"`
+
+	// Offer, to the window, is that this is the last try: when it would be Busy
+	// it keeps the action for the user to take up on a key, and Offered is its
+	// answer that it has. A window from before this answers Busy.
+	Offer   bool `json:"offer,omitempty"`
+	Offered bool `json:"offered,omitempty"`
 }
 
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
@@ -1664,7 +1670,8 @@ const (
 
 // Decides is the step of each project and tab that has its own, and of all the
 // others. Kept is the tabs whose own step came from an agent having moved
-// ("moved") or started ("started") them, and not from the user.
+// ("moved") or started ("started") them, or nobody knowing who did ("unknown"), and
+// not from the user.
 type Decides struct {
 	Projects map[string]int    `json:"projects,omitempty"`
 	Tabs     map[string]int    `json:"tabs,omitempty"`

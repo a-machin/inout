@@ -95,15 +95,20 @@ An agent can't raise a step by where it puts a session:
 
 | What happens | The session's step |
 | --- | --- |
-| An agent moves it to a project on a higher step | It keeps the step it was on |
+| An agent moves it to a project on a higher step, or something running in a shell does | It keeps the step it was on |
 | An agent starts it in a project with a step set | The project's, or the starting session's own step if it has one and that's lower |
 | An agent starts it in a project with none set | Step 2, or the step of the session that started it if that's lower |
 | An agent starts it and the plugin doesn't know which one | No higher than step 2, until it does |
+| It's started from a shell that has never had Claude in it | No higher than step 2, or that shell's own step if it's lower. Once the shell has Claude in it, it goes by the rows above |
 | An agent reopens a closed session | The step it had, or no higher than the project's if it closed while the plugin was off |
 | An agent opens a second one from the same tab, or one whose tab is still open | No higher than that tab's step or the project's |
+| You open it | The project's |
 | You move it | The project's, unless you've set the session its own |
+| A plugin opens it, or InOut can't say who did | No higher than step 2, or the step it had if it's a closed session brought back |
+| Claude is started in a tab that's already open, and InOut can't say who by | No higher than step 2, or the step the tab was on if that's lower. If it's a closed session brought back, it keeps that when another tab starts Claude in it later |
+| It's moved and InOut can't say who did | It keeps the step it was on if that's lower than the project's |
 
-A move the plugin didn't see (it was off, or several came at once) counts as an agent's when it can't tell, so a session can be on a lower step than it should be, which the slider puts right. It can still miss a few, as InOut only says where a session was last: an agent moving one three times or more unseen, through a project on a lower step in the middle, a session whose starter moved unseen, and one closed and reopened twice unseen, which loses the step you set for it.
+A move the plugin didn't see (it was off, or several came at once) counts as an agent's when it can't tell, so a session can be on a lower step than it should be, which the slider puts right. It can still miss a few, as InOut only says where a session was last: an agent moving one three times or more unseen, through a project on a lower step in the middle, a session whose starter moved unseen, and one closed and reopened twice unseen, which loses the step you set for it. It keeps the last 500 closed tabs, so once a closed shell on step 1 is older than those, what it started can go up to step 2. And a session InOut couldn't say who moved or reopened, but that was right to stay on step 4, leaves its tab on 4 for the next Claude started there by nobody known.
 
 When its step changes, a running session is told in one line with your next prompt.
 

@@ -136,7 +136,8 @@ type helpRow struct {
 }
 
 // helpKeyLines is help's key list: the direct keys grouped by block (S10),
-// then the keys after the prefix as the prefix menu has them (km.Menu). Each
+// then the keys after the prefix in the prefix menu's groups (km.Menu), with a
+// row for each, as there's room here for an action's whole name. Each
 // key is read from km, so a remapped key shows its new one and an unbound one
 // drops its row. An action with several direct keys shows its first in its
 // group and the others under EVERYTHING ELSE: they're other ways a terminal
@@ -385,7 +386,9 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	for _, g := range km.Menu() {
 		var rows []helpRow
 		for _, it := range g.Items {
-			rows = append(rows, helpRow{Keys: it.Shown, What: it.Label})
+			for _, one := range km.Each(it) {
+				rows = append(rows, helpRow{Keys: one.Shown, What: one.Label})
+			}
 		}
 		group("AFTER "+prefix+" · "+strings.ToUpper(string(g.Title)), rows...)
 	}

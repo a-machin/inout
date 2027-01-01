@@ -20,7 +20,15 @@ import (
 // TestMain has this test binary be the throwaway's inout as well, which only
 // sleeps: a copy of the system's sleep is killed as it starts on a Mac.
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "inout" {
+	exe, _ := os.Executable()
+	switch {
+	case filepath.Base(exe) == "claude":
+		main()
+		return
+	case len(os.Args) > 1 && filepath.Base(exe) == "inout" && os.Args[1] != "60":
+		pretendInout(filepath.Dir(filepath.Dir(exe)), os.Args[1])
+		return
+	case filepath.Base(os.Args[0]) == "inout":
 		time.Sleep(time.Minute)
 		return
 	}

@@ -410,6 +410,9 @@ func loadRecords() ([]store.TabRecord, error) {
 	if err == nil {
 		// An older InOut let a flag of nothing but quotes through.
 		for i := range records {
+			if records[i].Placed == nil {
+				records[i].Placed = placedBefore(records[i])
+			}
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
@@ -1009,8 +1012,12 @@ func (s *Server) registerTabCalls() {
 		// In a page of a plugin's it's the user's own key that asks.
 		from, _ := s.tabs.listedRecord(caller)
 		if page := from.PluginsOwn() && !holdsAgent(from); !page && s.whoseDoing(caller, pid) != "" {
-			if err := s.mayGo(caller, a.ID); err != nil {
+			offered, err := s.mayGo(caller, a.ID)
+			if err != nil {
 				return nil, err
+			}
+			if offered {
+				return actOffered, nil
 			}
 			if s.tabs.Get(a.ID) == nil { // it may have closed in that time
 				return nil, fmt.Errorf("no tab has the id %s", a.ID)

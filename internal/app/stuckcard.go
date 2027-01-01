@@ -409,7 +409,7 @@ func (m *Model) cardKeys(t *protocol.TabInfo) string {
 	}
 	var out []string
 	here := m.here()
-	goes := m.toastToGo(here) == nil && m.nextWaiting(here) == t.ID && m.asideAt(func(a asideAsk) bool { return a.q.Tab == here }) < 0
+	goes := m.toastToGo(here) == nil && !m.showKeyed() && m.nextWaiting(here) == t.ID && m.asideAt(func(a asideAsk) bool { return a.q.Tab == here }) < 0
 	if r, ok := m.runaway(); ok && r.next(here) != "" {
 		goes = false
 	}

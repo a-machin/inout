@@ -243,6 +243,44 @@ func TestAnAgentsGotoWaitsForAHalfTypedLine(t *testing.T) {
 	}
 }
 
+// The last try has the window offer it, and the agent hears that it did and not
+// to ask again. Nothing was done, so the log has nothing.
+func TestTheLastTryIsAnOffer(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 50*time.Millisecond, 5*time.Millisecond
+	srv, ts, ids, _ := callServer(t, "one", "two", "agent")
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
+	w, asked := actWindow(t, srv, func(a protocol.Act) protocol.Act {
+		if a.Offer {
+			return protocol.Act{Offered: true}
+		}
+		return protocol.Act{Busy: true}
+	})
+	w.goTo(ids["one"])
+	for op, args := range map[string]any{"goto": map[string]string{"id": ids["two"]}, "act": actArgs{"action": "overview"}} {
+		asked()
+		got, why := opCall(t, srv, op, ids["agent"], args)
+		if why != "" || !strings.Contains(got, "Don't ask again") {
+			t.Errorf("%s: %q, %q", op, got, why)
+		}
+		tries := asked()
+		if last := tries[len(tries)-1]; len(tries) < 2 || tries[0].Offer || !last.Offer || last.By != "agent" || op == "goto" && last.Tab != ids["two"] {
+			t.Errorf("%s: asked %+v", op, tries)
+		}
+		w.mu.Lock()
+		on := w.focused
+		w.mu.Unlock()
+		if on != ids["one"] {
+			t.Errorf("%s moved the window to %s", op, on)
+		}
+	}
+	if b, err := os.ReadFile(paths.MainAgentActs()); err == nil && len(b) > 0 {
+		t.Errorf("the log has %s", b)
+	}
+}
+
 // The tab may close while the goto waits.
 func TestAnAgentsGotoToATabThatClosesMeanwhile(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "one", "two", "agent")

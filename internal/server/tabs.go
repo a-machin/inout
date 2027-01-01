@@ -444,6 +444,7 @@ func (ts *Tabs) addFromWindow(on string, rec store.TabRecord, first []string) (*
 			rec.Parent = r.ID
 		}
 	}
+	rec.Placed = placedBy("")
 	return ts.addFirst(rec, first, on, true)
 }
 
@@ -452,6 +453,7 @@ func (ts *Tabs) newAfter(after string, family bool, kind, cwd, name string, argv
 	if err != nil {
 		return nil, err
 	}
+	rec.Placed = placedBy("") // only a window asks for one
 	return ts.add(rec, after, family)
 }
 
@@ -514,6 +516,9 @@ type Opening struct {
 	// PlacedBy is the tab of the agent whose doing it is, where the tab it's
 	// opened from doesn't say (see whoseDoing).
 	PlacedBy string
+	// ByUser is that with no opener and no PlacedBy it's the user's doing, or
+	// follows a setting of theirs.
+	ByUser bool
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -565,6 +570,8 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 			if rec.OpenedFor = o.PlacedBy; o.Server == "" {
 				rec.Placed = placedBy(o.PlacedBy)
 			}
+		} else if o.ByUser {
+			rec.Placed = placedBy("")
 		}
 		return ts.addFirst(rec, first, "", false)
 	}
@@ -585,9 +592,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if by == from.Record.ID {
 		by = place.Record.ID
 	}
-	if by != "" {
-		rec.Placed = placedBy(by)
-	}
+	rec.Placed = placedBy(by)
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
 		rec.OpenedFor = by
@@ -707,6 +712,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec.Group = o.Group
 	rec.First = o.First
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
+	rec.Placed = &store.Placed{How: store.PlacedPlugin, By: plugin, At: time.Now().UnixMilli()}
 	if o.Resume != "" {
 		rec.Reopened = ts.lastWith(o.Resume)
 	}
@@ -800,7 +806,7 @@ func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener, agent strin
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true, OpenedBy: by, OpenedFor: agent}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by, OpenedFor: agent, Placed: placedBy(agent)}, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -940,6 +946,9 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	}
 	rec.Order = ts.nextOrderLocked()
 	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // a reopened tab's were the old program's
+	if rec.Placed == nil {
+		rec.Placed = &store.Placed{How: store.PlacedUnknown, At: time.Now().UnixMilli()}
+	}
 	if rec.Created == 0 {
 		rec.Created = time.Now().Unix()
 	}
@@ -1348,13 +1357,11 @@ func (ts *Tabs) MoveToProject(id, project, by string) []string {
 			continue
 		}
 		// With the project, so whoever is told of one is told of both.
-		var placed *store.Placed
-		if by != "" {
-			placed = &store.Placed{How: store.PlacedMoved, By: by, Was: r.ProjectID, At: time.Now().UnixMilli()}
-			if r.Placed != nil {
-				placed.At = max(placed.At, r.Placed.At+1)
-			}
+		placed := placedBy(by)
+		if placed.How == store.PlacedStarted {
+			placed.How, placed.Was = store.PlacedMoved, r.ProjectID
 		}
+		placed = placedAfter(r.Placed, placed)
 		if e := ts.tabs[r.ID]; e != nil {
 			e.tab.Record.ProjectID, e.tab.Record.Placed = project, placed
 		} else {

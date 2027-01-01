@@ -107,6 +107,9 @@ func (m *Model) openedGone(seq int) {
 
 // openedSeen takes tab id out of the line, as the user has been to it.
 func (m *Model) openedSeen(id string) {
+	if id != "" && id == m.showTab() {
+		m.toShow = wantShow{}
+	}
 	m.opened.tabs = slices.DeleteFunc(m.opened.tabs, func(t string) bool { return t == id })
 }
 
@@ -131,8 +134,11 @@ func (m *Model) openedTabs(ids []string) []protocol.TabInfo {
 }
 
 // goToOpened goes to the one tab an agent has just opened, or lists them when
-// there are more.
+// there are more. What an agent offers has the line, so it's that when there is one.
 func (m *Model) goToOpened() tea.Cmd {
+	if m.showUp() {
+		return m.takeShow()
+	}
 	tabs := m.openedNow()
 	switch len(tabs) {
 	case 0:
@@ -164,7 +170,7 @@ func (m *Model) openedKeyed() bool {
 	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != here && t.kind != toastNote {
 		return false
 	}
-	return !m.notesShowing() && m.waiting() == 0
+	return !m.notesShowing() && m.waiting() == 0 && !m.showUp()
 }
 
 // ---- the line ----
@@ -244,7 +250,12 @@ func (m *Model) withOpened(c barCount, room int) barCount {
 	if c.text != "" {
 		room -= ansi.StringWidth(c.text) + 2
 	}
-	line := m.openedBar(room, m.set.KeyHints)
+	line := ""
+	if m.showUp() {
+		line = m.showBar(room, m.set.KeyHints)
+	} else {
+		line = m.openedBar(room, m.set.KeyHints)
+	}
 	return c.after(line, barSpan{opened: true})
 }
 
