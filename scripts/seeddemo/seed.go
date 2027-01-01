@@ -25,6 +25,7 @@ type demoProject struct {
 	Sessions                       []demoSession
 	// Record is its main agent's record, if it has one.
 	Record *demoRecord
+	For    string // what it's for, as its settings have it
 }
 
 // demoSession is one session under a project's main agent. Cwd "" starts
@@ -177,7 +178,7 @@ var posts = []demoPost{
 
 // flips are the states seed-demo state gives once everything has started:
 // 5J1 waits on A, and R1 in book-clue-dev catch-up flags A.
-var flips = []struct{ Key, State, Text string }{
+var flips = []demoFlip{
 	{"5J1", "needs-you", "wants to run make test"},
 	{"R1", "flagged", "can't find the old release tag"},
 }
@@ -186,7 +187,7 @@ var flips = []struct{ Key, State, Text string }{
 // worktrees the branches checked out beside them.
 var (
 	repoNames = []string{"inout", "kitchen-timer", "foundry-game-cardboard", "book-clue-dev"}
-	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-642"}}
+	worktrees = []demoTree{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-642"}}
 )
 
 // seedMarker is the file that says seed-demo made a folder, so a second
@@ -196,8 +197,33 @@ const seedMarker = ".seed-demo"
 // callWait is the most time one server call gets.
 const callWait = 10 * time.Second
 
+// demo is what one throwaway is filled with.
+type demo struct {
+	projects  []demoProject
+	posts     []demoPost
+	postsIn   string // the project the posts are in
+	flips     []demoFlip
+	repos     []string
+	worktrees []demoTree
+	// The sessions settle waits for, by key: with a record read, waiting on
+	// the user and flagged. Either of the last two can be "".
+	records           []string
+	needsYou, flagged string
+}
+
+// demoFlip is a state seed-demo state gives once everything has started.
+type demoFlip struct{ Key, State, Text string }
+
+// demoTree is a branch checked out beside its repo.
+type demoTree struct{ Repo, Branch string }
+
+// canvas is the canvas's example.
+var canvas = demo{projects: example, posts: posts, postsIn: decisionsRevamp, flips: flips, repos: repoNames, worktrees: worktrees,
+	records: []string{decisionsRevamp, "1A1", "5K1"}, needsYou: "5J1", flagged: "R1"}
+
 // seeder fills one throwaway.
 type seeder struct {
+	demo
 	root      string // the throwaway's folder, above its state
 	decisions string
 	harness   string // the main harness's tab
@@ -206,67 +232,67 @@ type seeder struct {
 }
 
 // seed fills the throwaway named by the environment (guard has passed).
-func seed(out io.Writer) error {
-	s := &seeder{root: filepath.Dir(filepath.Clean(os.Getenv("INOUT_STATE_DIR"))),
+func seed(out io.Writer, d demo) (*seeder, error) {
+	s := &seeder{demo: d, root: filepath.Dir(filepath.Clean(os.Getenv("INOUT_STATE_DIR"))),
 		decisions: filepath.Clean(os.Getenv("INOUT_DECISIONS_DIR")), out: out, keys: map[string]string{}}
 	var err error
 	if s.harness, err = waitForHarness(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.makeFolders(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := ensureRoles(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.RemoveAll(s.decisions); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Join(s.decisions, "demo"), 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	// Decisions revamp's sessions that are done start after its posts: a
 	// post naming "all" wakes every session that has stopped, and each
 	// wake adds a "woke" post, which would make more than S04's five.
 	var later []func() error
-	for _, p := range example {
+	for _, p := range s.projects {
 		main, err := s.project(p)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, sess := range p.Sessions {
 			start := func() error { return s.session(p, main, sess) }
-			if p.Name == decisionsRevamp && strings.HasPrefix(sess.Scenario, "demo:done:") {
+			if p.Name == s.postsIn && strings.HasPrefix(sess.Scenario, "demo:done:") {
 				later = append(later, start)
 				continue
 			}
 			if err := start(); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	for _, p := range posts {
+	for _, p := range s.posts {
 		if err := s.post(p); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// A wake skips posts older than the session, counted in whole seconds.
 	time.Sleep(1100 * time.Millisecond)
 	for _, start := range later {
 		if err := start(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	for _, f := range flips {
+	for _, f := range s.flips {
 		if err := writeCommand(s.keys[f.Key], f.State, f.Text); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	fmt.Fprintf(out, "Seeded %d projects. Waiting for the server to show every state and record...\n", len(example))
+	fmt.Fprintf(out, "Seeded %d projects. Waiting for the server to show every state and record...\n", len(s.projects))
 	if err := s.settle(); err != nil {
-		return err
+		return nil, err
 	}
-	return s.agentNotes()
+	return s, s.agentNotes()
 }
 
 // waitForHarness is the main harness's tab, once the throwaway has opened it.
@@ -313,7 +339,7 @@ func (s *seeder) makeFolders() error {
 	if err := os.MkdirAll(filepath.Join(s.root, "folders", "general"), 0o700); err != nil {
 		return err
 	}
-	for _, name := range repoNames {
+	for _, name := range s.repos {
 		dir := filepath.Join(s.root, "repos", name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
@@ -331,7 +357,7 @@ func (s *seeder) makeFolders() error {
 			return err
 		}
 	}
-	for _, w := range worktrees {
+	for _, w := range s.worktrees {
 		repo := filepath.Join(s.root, "repos", w.Repo)
 		if err := git(repo, "worktree", "add", "-q", "-b", w.Branch, repo+"-"+w.Branch); err != nil {
 			return err
@@ -442,6 +468,11 @@ func (s *seeder) project(p demoProject) (string, error) {
 			return "", err
 		}
 	}
+	if p.For != "" {
+		if err := setForProject(made.Project, "about", p.For); err != nil {
+			return "", fmt.Errorf("%s: %w", p.Name, err)
+		}
+	}
 	return made.Tab, nil
 }
 
@@ -456,6 +487,13 @@ func (s *seeder) session(p demoProject, main string, sess demoSession) error {
 	args := map[string]string{"role": "builder", "prompt": sess.Scenario, "key": sess.Key, "title": sess.Title, "cwd": cwd}
 	if err := callFrom(main, "start-session", args, &tab); err != nil {
 		return fmt.Errorf("%s %s: %w", sess.Key, sess.Title, err)
+	}
+	s.keys[sess.Title] = tab
+	if sess.Key == "" {
+		// Without a key it's named for its role, so it's renamed as a user would.
+		if err := callFrom(tab, "update-tab", map[string]any{"name": sess.Title}, nil); err != nil {
+			return fmt.Errorf("naming %s: %w", sess.Title, err)
+		}
 	}
 	if sess.Key != "" {
 		s.keys[sess.Key] = tab
@@ -490,13 +528,13 @@ func (s *seeder) writeAuto(tab string, a demoAuto) error {
 // agentNotes puts each session's notes in its summary. It comes after
 // settle, as only a session whose Claude has started can have any.
 func (s *seeder) agentNotes() error {
-	for _, p := range example {
+	for _, p := range s.projects {
 		for _, sess := range p.Sessions {
 			if len(sess.Notes) == 0 {
 				continue
 			}
-			if err := callFrom(s.keys[sess.Key], "session-notes", map[string]any{"notes": sess.Notes}, nil); err != nil {
-				return fmt.Errorf("notes for %s: %w", sess.Key, err)
+			if err := callFrom(s.keys[sess.Title], "session-notes", map[string]any{"notes": sess.Notes}, nil); err != nil {
+				return fmt.Errorf("notes for %s: %w", sess.Title, err)
 			}
 		}
 	}
@@ -524,7 +562,7 @@ func (s *seeder) writeRecord(tab string, r demoRecord) error {
 func (s *seeder) post(p demoPost) error {
 	from := s.keys[p.From]
 	if p.From == "main" {
-		from = s.keys[decisionsRevamp]
+		from = s.keys[s.postsIn]
 	}
 	args := map[string]any{"kind": p.Kind, "text": p.Text, "affects": p.Affects, "summary": p.Summary, "replyTo": p.ReplyTo}
 	var id string
@@ -538,14 +576,17 @@ func (s *seeder) post(p demoPost) error {
 // with a state, the flips taken, and every record read. It prints what
 // still hasn't arrived if that takes too long.
 func (s *seeder) settle() error {
-	records := []string{s.keys[decisionsRevamp], s.keys["1A1"], s.keys["5K1"]}
+	var records []string
+	for _, key := range s.records {
+		records = append(records, s.keys[key])
+	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		m, err := snapshot()
 		if err != nil {
 			return err
 		}
-		missing := waitingOn(m, records, s.keys["5J1"], s.keys["R1"])
+		missing := waitingOn(m, records, s.keys[s.needsYou], s.keys[s.flagged])
 		if len(missing) == 0 {
 			fmt.Fprintln(s.out, "Every session shows its state and every record has been read.")
 			return nil
@@ -573,10 +614,10 @@ func waitingOn(m protocol.Message, records []string, needsYou, flagged string) [
 			missing = append(missing, "the record of "+byID[id].Name)
 		}
 	}
-	if byID[needsYou].State != "needs_you" {
+	if needsYou != "" && byID[needsYou].State != "needs_you" {
 		missing = append(missing, byID[needsYou].Name+" needing you")
 	}
-	if byID[flagged].Look == "" {
+	if flagged != "" && byID[flagged].Look == "" {
 		missing = append(missing, byID[flagged].Name+"'s flag")
 	}
 	return missing
@@ -590,7 +631,7 @@ func writeCommand(tab, state, text string) error {
 		return errors.New("no tab to send a command to")
 	}
 	switch state {
-	case "needs-you", "flagged", "working", "done", "tool", "call":
+	case "needs-you", "flagged", "working", "done", "tool", "call", "go":
 	default:
 		return fmt.Errorf("%q isn't a state: needs-you, flagged, working, done or tool", state)
 	}

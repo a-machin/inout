@@ -8,6 +8,8 @@
 //	seed-demo                   fill the throwaway
 //	seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
 //	seed-demo tool <key|tab id> <name> <json>   have that tab's fake Claude call an inout mcp tool
+//	seed-demo stage <scene>     play one of the README's GIFs (see scripts/gifs)
+//	seed-demo captions <scene> <font size> <dir>   the ffmpeg filter that writes that scene's captions
 //	seed-demo dump              print the throwaway's session and project facts as JSON
 //
 // Everything but fakebin refuses unless INOUT_STATE_DIR, INOUT_CONFIG_DIR
@@ -27,6 +29,8 @@ const usage = `usage: seed-demo fakebin <dir>
        seed-demo
        seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
        seed-demo tool <key|tab id> <name> <json>
+       seed-demo stage <scene>
+       seed-demo captions <scene> <font size> <dir>
        seed-demo dump`
 
 func main() {
@@ -54,13 +58,30 @@ func run(args []string, stdout, stderr io.Writer, home string) int {
 		fmt.Fprintln(stdout, dir)
 		return 0
 	}
+	// These only say what's in a scene, and touch no InOut.
+	if len(args) == 2 && args[0] == "length" {
+		n, err := sceneLength(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintln(stdout, n)
+		return 0
+	}
+	if len(args) == 4 && args[0] == "captions" {
+		if err := captions(stdout, args[1], args[2], args[3]); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
 	if err := guard(os.Getenv, home); err != nil {
 		return fail(err)
 	}
 	var err error
 	switch {
 	case len(args) == 0:
-		err = seed(stdout)
+		_, err = seed(stdout, canvas)
+	case args[0] == "stage" && len(args) == 2:
+		err = stage(args[1])
 	case args[0] == "dump" && len(args) == 1:
 		err = dump(stdout)
 	case args[0] == "state" && len(args) >= 3:

@@ -77,6 +77,7 @@ In code comments, A is the person using InOut.
 - **A test** that fails without it.
 - **Its docs.** Tests check that every key, setting and command in the docs is a real one, and that every key and setting is there. A setting's row is in [settings.md](docs/settings.md) and a key's in [keys.md](docs/keys.md).
 - **The [design guidelines](docs/design-guidelines.md)**, when it shows on screen. There's a list to go through at the end.
+- **New README pictures**, when it changes what they show. `scripts/gifs` records them all again from a real InOut in a throwaway, and `OUT=<folder> scripts/gifs <name>` records one somewhere else to look at first. Commit one only when it's right, as every version stays in the repo's history.
 - **A check on what it spends.** Anything that calls a model, starts a turn in a session or adds text to one goes through `internal/spend`, so that turning `tokenUse` down stops it, or makes it shorter or wait.
 - **Nothing slow in the window.** `internal/app` reads no files while it draws or takes a key.
 - **Made-up names only** in code, tests, pictures and commits. This repo is public.
