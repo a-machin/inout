@@ -966,13 +966,25 @@ func TestTheStripHandingBackUnderSomethingHoldsOnceThatGoes(t *testing.T) {
 	h.update(nil)
 	wantKeyTo(t, h, "after leaving", "a1")
 
-	h, _ = under("help")
+	// A click beside the help only closes it, as esc does, so it's held too, and
+	// the bar says why. A click on the chat after that is going on to it.
+	h, step = under("help")
 	at := h.m.progArea()
 	h.clicked(at.X, at.Y)
 	if h.m.shell.float != nil {
-		t.Fatal("the click on the chat didn't close the help")
+		t.Fatal("the click beside the help didn't close it")
 	}
-	wantKeyTo(t, h, "after a click on the chat", "a1")
+	if !strings.Contains(h.m.notice, "d1 was withdrawn") {
+		t.Errorf("after a click beside the help the bar says %q", h.m.notice)
+	}
+	wantKeyTo(t, h, "after a click beside the help", "")
+	paused(h, step)
+	wantKeyTo(t, h, "and after a pause", "a1")
+
+	h, _ = under("help")
+	h.clicked(at.X, at.Y)
+	h.clicked(at.X, at.Y)
+	wantKeyTo(t, h, "after a second click, on the chat", "a1")
 }
 
 // However often the link drops, a tab gets what was typed for it in the order

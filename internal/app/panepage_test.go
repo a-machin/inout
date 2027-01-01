@@ -454,7 +454,14 @@ func TestARepoSharesItsBoard(t *testing.T) {
 	if !slices.Equal(boards, []string{"Board · Winter reading q-board"}) {
 		t.Fatalf("listed %q", boards)
 	}
+	h.press("esc") // to normal mode, with the list still up
+	if !h.m.paletteUp() || !h.m.palette.input.Normal() {
+		t.Error("the first esc did more than leave insert mode")
+	}
 	h.press("esc")
+	if h.m.OpenFloatNow() != nil {
+		t.Fatal("the list is still up")
+	}
 	term := h.m.mainSplit().Term
 	x, y := term.X+term.W-5, term.Y+term.H/2
 	h.dragNamed("Board", x, y)
