@@ -4,6 +4,8 @@ package app
 // and drags are shellmouse.go's, the terminal's copy mode's (selection.go).
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -67,6 +69,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if press && m.outsideBox(c.X, c.Y) {
+		return m.pressOutside(c)
+	}
 	if press && (m.holdUnsplit(c) || m.holdEdge(c)) {
 		return nil // while arranging too, for its release
 	}
@@ -92,6 +97,36 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	return m.mouseUnder(msg)
 }
 
+// outsideBox reports whether a press at x, y is outside the box that's open, the
+// prefix menu or else a float, so closing that is all it does and nothing there
+// lights. The two bars and what floats over everything still take theirs. The
+// Changes page is no box: the columns beside it are in use, so a press there
+// closes it and goes on.
+func (m *Model) outsideBox(x, y int) bool {
+	sh, f := m.shellLayout(), m.shell.float
+	menu := m.mode == modePrefix && m.popupShown
+	if !menu && (f == nil || m.onChanges() || within(m.slotRect(f), x, y)) {
+		return false
+	}
+	if m.popupMode() || m.overPrefixMenu(x, y) || within(sh.Top, x, y) || within(sh.Bar, x, y) {
+		return false
+	}
+	return !slices.ContainsFunc(m.shell.overlays, func(o Overlay) bool { return within(m.overlayRect(o), x, y) })
+}
+
+// pressOutside is press c outside the box that's open, which closes the top one
+// and does no more.
+func (m *Model) pressOutside(c tea.MouseClickMsg) tea.Cmd {
+	m.deadPress = true // and what follows it
+	if m.mode == modePrefix && m.popupShown {
+		m.prefixOver()
+		return nil
+	}
+	m.prefixOver()
+	cmd, _ := m.floatMouse(c)
+	return cmd
+}
+
 // mouseUnder is mouse for what's under the pop-ups and overlays: the float,
 // then the blocks and the terminal.
 func (m *Model) mouseUnder(msg tea.MouseMsg) tea.Cmd {
@@ -110,7 +145,7 @@ func (m *Model) mouseUnder(msg tea.MouseMsg) tea.Cmd {
 		if m.shell.float != nil {
 			return cmd // the float it was over is up: nothing behind that gets it
 		}
-		closed = cmd // a press outside closed it: on as if it weren't up
+		closed = cmd // a press beside Changes closed it: on as if it weren't up
 	}
 	if press {
 		if cmd, handled := m.shellPress(c); handled {

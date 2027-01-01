@@ -268,9 +268,9 @@ func TestFloatSizes(t *testing.T) {
 	}
 }
 
-// A press outside the float closes it, then does what it does with no
-// float up; one inside goes to the float, from the float's top left.
-func TestClickOutsideFloatClosesAndActs(t *testing.T) {
+// A press outside the float closes it and does no more, and the next one is for
+// what was behind; one inside goes to the float, from the float's top left.
+func TestClickOutsideFloatOnlyCloses(t *testing.T) {
 	h := listWindow(t, "a1")
 	f := &testFloat{name: "f"}
 	h.m.OpenFloat(f)
@@ -288,7 +288,10 @@ func TestClickOutsideFloatClosesAndActs(t *testing.T) {
 	if h.m.OpenFloatNow() != nil || f.closed != 1 {
 		t.Fatalf("after a click outside: open %v, closed %d", h.m.OpenFloatNow(), f.closed)
 	}
-	wantOn(t, h, "pa", "a2", "a click on alpha two outside the float")
+	wantOn(t, h, "pa", "a1", "a click on alpha two outside the float")
+	h.clicked(40, 12)
+	h.follow(listTabs)
+	wantOn(t, h, "pa", "a2", "a click on alpha two with the float closed")
 }
 
 // termRect is the terminal's inside, as floats are given it.

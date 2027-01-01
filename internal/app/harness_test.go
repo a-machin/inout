@@ -340,8 +340,7 @@ func TestNewTabFromTheHarness(t *testing.T) {
 	wantHarness(t, h, "a new tab", "")
 }
 
-// The columns' edges show round the harness: a press there closes it and
-// goes to the row.
+// The columns' edges show round the harness: a press there only closes it.
 func TestClickBesideTheHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
@@ -350,7 +349,7 @@ func TestClickBesideTheHarness(t *testing.T) {
 	h.clicked(1, 9) // Beta's row in column 1
 	h.follow(listTabs)
 	wantHarness(t, h, "a click on Beta", "")
-	wantOn(t, h, "pb", "b3", "a click on Beta")
+	wantOn(t, h, "pa", "a1", "a click on Beta")
 }
 
 // Column 1's ✳ Harness row is marked while the main harness is up only.

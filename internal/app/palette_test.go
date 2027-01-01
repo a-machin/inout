@@ -1076,7 +1076,7 @@ func TestPaletteClickOutsideCloses(t *testing.T) {
 	if h.m.OpenFloatNow() != nil || h.m.palette != nil {
 		t.Fatal("a click outside left the palette open")
 	}
-	wantFocus(t, h, BlockList, "the click on column 2")
+	wantFocus(t, h, BlockTerminal, "the click on column 2")
 }
 
 func TestPaletteClickRowGoes(t *testing.T) {

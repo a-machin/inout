@@ -490,8 +490,9 @@ func (m *Model) overlayMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 }
 
 // floatMouse is mouse event msg with a float up: inside its rect it's the
-// float's. A press outside closes it and handled is false, so the press
-// goes on as if no float were up; motion and a release outside go nowhere.
+// float's. A press outside closes it, and handled is false, which only one beside
+// the Changes page goes on from (pressOutside); motion and a release outside go
+// nowhere.
 func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 	f := m.shell.float
 	r := m.slotRect(f)

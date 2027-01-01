@@ -119,6 +119,9 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if within(sh.Bar, x, y) {
 		return m.barHover(x)
 	}
+	if m.outsideBox(x, y) {
+		return hoverSpot{} // a click there only closes what's open
+	}
 	if s := m.unsplitHover(x, y); s.W > 0 {
 		return s
 	}
@@ -143,9 +146,6 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if f := m.shell.float; f != nil {
 		if r := m.slotRect(f); within(r, x, y) {
 			return hoverOf(m, f, r, x, y)
-		}
-		if !m.onChanges() {
-			return hoverSpot{} // a click there only closes the float
 		}
 	}
 	if m.mode == modeRename {

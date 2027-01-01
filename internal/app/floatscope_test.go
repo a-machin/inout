@@ -795,7 +795,7 @@ func TestPageTakenAwayStopsTyping(t *testing.T) {
 }
 
 // A click on a tab in the column shows it, at either width, and one outside
-// closes the float and counts where it landed.
+// only closes the float.
 func TestClicksInAFloat(t *testing.T) {
 	addPages(t, ProjectFloat, "one", "two")
 	for _, w := range []int{200, 90} {
@@ -818,7 +818,7 @@ func TestClicksInAFloat(t *testing.T) {
 	h.clicked(1, 9) // Beta's row in column 1
 	h.follow(listTabs)
 	wantNone(t, h, "a click on Beta")
-	wantOn(t, h, "pb", "b3", "a click on Beta")
+	wantOn(t, h, "pa", "a1", "a click on Beta")
 }
 
 // The frame, the tab's size and the titles, with the wide column and the
