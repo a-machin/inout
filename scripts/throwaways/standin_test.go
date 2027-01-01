@@ -34,6 +34,9 @@ func pretendInout(dir, command string) {
 			os.Exit(1)
 		}
 		fmt.Fprintf(f, "%s %s\n", command, in)
+		if bin := os.Getenv("INOUT_BIN"); bin != filepath.Join(dir, "b", "inout") {
+			fmt.Fprintf(f, "another inout: %s\n", bin)
+		}
 		f.Close()
 		b, _ := os.ReadFile(filepath.Join(dir, "t", "say-"+e.Name))
 		os.Stdout.Write(b)
@@ -60,7 +63,7 @@ func madeWithStandIn(t *testing.T) (dir string, env []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addStandIn(dir, self, time.Minute); err != nil {
+	if err := addStandIn(dir, self, 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	return dir, append(environ(dir, os.Environ(), false), "INOUT_TAB_ID=t1")
@@ -172,8 +175,11 @@ func TestTheStandInDoesWhatItsTold(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "t", "say-PreToolUse"), []byte("not that one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	inTab(t, dir, env)
+	inTab(t, dir, append(env, "INOUT_BIN=/elsewhere/inout"))
 	soon(t, "its start", func() bool { return strings.Contains(hooksRun(dir), "SessionStart") })
+	if strings.Contains(hooksRun(dir), "another inout") {
+		t.Errorf("its hooks would run another inout:\n%s", hooksRun(dir))
+	}
 	said, err := told(t, dir, `hook PreToolUse {"tool_name": "Bash"}`)
 	if err != nil || !strings.Contains(said, "not that one") || !strings.Contains(hooksRun(dir), `"tool_name":"Bash"`) {
 		t.Errorf("the hook: %q, %v", said, err)
@@ -368,6 +374,26 @@ func TestTheStandInAnswersWhatInOutRunsClaudeFor(t *testing.T) {
 	}
 }
 
+// A login shell in the throwaway finds the stand-in, whatever the system puts first.
+func TestALoginShellFindsTheStandIn(t *testing.T) {
+	dir, env := madeWithStandIn(t)
+	for _, shell := range []string{"/bin/zsh", "/bin/sh"} {
+		if _, err := os.Stat(shell); err != nil {
+			continue
+		}
+		c := exec.Command(shell, "-l", "-c", "command -v claude")
+		c.Env = append(slices.Clone(env), "PATH=/usr/bin:/bin:"+dir+"/b")
+		out, err := c.Output()
+		if want := dir + "/b/claude"; err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%s: %q, %v", shell, out, err)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "h", ".zprofile"))
+	if !strings.Contains(string(b), dir+"/b") {
+		t.Errorf("zsh's: %q", b)
+	}
+}
+
 // One with the stand-in isn't run with the user's own home.
 func TestTheStandInNeverHasTheRealHome(t *testing.T) {
 	dir, _ := madeWithStandIn(t)
@@ -389,6 +415,9 @@ func TestTheBoxTakesKeys(t *testing.T) {
 		{typed: []string{"\x1b[200~one\rtwo", "\x1b[2", "01~\r"}, sent: []string{"one\ntwo"}},
 		{typed: []string{"a\x1b[", "1;2Db"}, left: "ab"},
 		{typed: []string{"a\x1b\rb"}, left: "a\nb"},
+		{typed: []string{"a\x1b", "[200~b\x1b[201~"}, left: "ab"},
+		{typed: []string{"\x1b\x1b[200~b\x1b[201~"}, left: "b"},
+		{typed: []string{"\x1b", "b"}, left: "b"},
 		{typed: []string{"half\x03"}},
 		{typed: []string{"\r \r"}},
 		{typed: []string{"x\x04"}, left: "x"},

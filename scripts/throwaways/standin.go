@@ -84,6 +84,16 @@ func addStandIn(dir, program string, lasts time.Duration) error {
 	if err := root.Rename("b/claude.new", "b/claude"); err != nil {
 		return err
 	}
+	// A Mac's login shell puts the system's folders first on PATH, and there may be
+	// a real claude in one.
+	for _, name := range []string{"h/.zprofile", "h/.profile"} {
+		if _, err := root.Lstat(name); err == nil {
+			continue
+		}
+		if err := root.WriteFile(name, []byte("export PATH='"+dir+"/b':\"$PATH\"\n"), 0o600); err != nil {
+			return err
+		}
+	}
 	return replace(root, until, []byte(time.Now().Add(lasts).Format(time.RFC3339)+"\n"))
 }
 
@@ -147,7 +157,7 @@ func standInHome(exe string, getenv func(string) string) (string, error) {
 			return "", fmt.Errorf("%s isn't in the throwaway's folder, %s", k, dir)
 		}
 	}
-	return dir, nil
+	return dir, stillOn(dir) // KeptIn lets anything by once the folder's mark has gone
 }
 
 // standIn is the program run as claude.
@@ -290,10 +300,17 @@ func (s *session) run(prompt string) int {
 			s.box.raw = true
 		}
 	}
+	began := time.Now()
 	go func() {
 		for {
 			time.Sleep(time.Second)
-			if err := stillOn(s.dir); err != nil {
+			err := stillOn(s.dir)
+			if time.Since(began) > longest { // whatever the clock has been set to
+				err = errors.New("its time is up")
+			}
+			if err != nil {
+				// A terminal nobody reads can hold up what's written to it.
+				time.AfterFunc(2*time.Second, func() { os.Exit(0) })
 				restore()
 				fmt.Fprintln(os.Stderr, "\nInOut's stand-in for claude stopped:", err)
 				os.Exit(0)
@@ -400,6 +417,13 @@ func (s *session) add(name string, line any) {
 func (s *session) inout(ctx context.Context, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, filepath.Join(s.dir, "b", "inout"), args...)
 	c.WaitDelay = time.Second
+	// Made afresh, as INOUT_BIN has inout run another one for a plugin's hook.
+	c.Env = append(environ(s.dir, os.Environ(), false), "INOUT_BIN="+c.Path, "INOUT_TAB_ID="+s.tab)
+	for _, k := range []string{"INOUT_SOCKET", "INOUT_START_NOTE"} {
+		if v := os.Getenv(k); v != "" {
+			c.Env = append(c.Env, k+"="+v)
+		}
+	}
 	return c
 }
 

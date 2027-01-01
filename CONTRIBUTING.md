@@ -46,7 +46,7 @@ scripts/throwaway tell "$dir" <tab id> hook PreToolUse '{"tool_name": "Bash"}'
 scripts/throwaway tell "$dir" <tab id> tool whoami
 ```
 
-The start of `scripts/throwaway` lists the rest. The stand-in reads and writes only in the throwaway's folder, and stops when that has gone or after an hour (`--for 3h` gives it longer, up to four hours). Don't write a stand-in of your own: if this one lacks something, add it in `scripts/throwaways/standin.go`.
+The start of `scripts/throwaway` lists the rest. By itself the stand-in reads and writes only in the throwaway's folder (a tool you have it call, such as `send_to_tab`, does what that tool does). It stops when that has gone or after an hour (`--for 3h` gives it longer, up to four hours). Don't write a stand-in of your own: if this one lacks something, add it in `scripts/throwaways/standin.go`.
 
 ## Tests
 

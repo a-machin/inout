@@ -62,6 +62,11 @@ func (b *box) take(typed []byte) (sent []string, end bool) {
 				return sent, false
 			}
 			in = in[2+i+1:]
+		case c == 0x1b && len(in) == 1 && len(typed) > 1: // the rest of a key or a paste is to come
+			b.held = in
+			return sent, false
+		case bytes.HasPrefix(in, []byte("\x1b\x1b")):
+			in = in[1:]
 		case c == 0x1b: // esc, or alt and a key
 			in = in[min(2, len(in)):]
 		case c == '\r' || c == '\n':

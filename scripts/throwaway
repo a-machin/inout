@@ -24,8 +24,10 @@
 # tell prints what came back. It also takes slow 5s (how long a reply takes),
 # say, prompt and end. What's typed in the tab is answered with the reply, and the
 # hooks a real turn has are run. All they said is in <folder>/claude/<tab id>/log.
-# It touches nothing outside the folder, and stops when that has gone or its
-# time is up. It doesn't load a plugin's mod, draw questions or run commands.
+# By itself it touches nothing outside the folder and runs no command, and it stops
+# when the folder has gone or its time is up. A tool or hook you have it call does
+# what that one does: send_to_tab types in a real shell. It doesn't load a plugin's
+# mod or draw questions.
 #
 # What it runs has its own home, settings, state and decisions, and none of the
 # environment of the tab you're in. A real Claude is signed in only with your own
