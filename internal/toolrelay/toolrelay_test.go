@@ -953,7 +953,7 @@ func TestAnErrorToAnOpeningRequest(t *testing.T) {
 	const versions = `{"jsonrpc":"2.0","id":"probe","error":{"code":-32022,"message":"unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2027-01-01"}}}`
 	for _, c := range []struct{ asks, says, want string }{
 		{discover, versions, versions},
-		{hello, strings.Replace(versions, `"probe"`, `1`, 1), strings.Replace(versions, `"probe"`, `1`, 1)},
+		{hello, strings.Replace(versions, `"probe"`, `0`, 1), strings.Replace(versions, `"probe"`, `0`, 1)},
 		{discover, strings.Replace(versions, "2027-01-01", key, 1), ""},
 		{discover, strings.Replace(versions, "2027-01-01", MetaKey, 1), ""},
 	} {
