@@ -1,0 +1,305 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+)
+
+// kitchen is the web page's example: a main agent that's been open all day,
+// with what it has already had done. The sessions in its scene are ones it
+// starts itself.
+var kitchen = demo{
+	projects: []demoProject{
+		{Name: "Recipe app", For: "Recipes you can cook with what you have.", Shape: "planned", Cwd: "repos/recipe-app", Main: "demo:story:day:22\nthe weekly planner is good, merge it",
+			Sessions: []demoSession{{Title: "Weekly planner", Cwd: "repos/recipe-app-planner", Scenario: "demo:done::19\nplan a week of dinners"}}},
+		{Name: "Garden notes", For: "What to do in the garden, and when.", Shape: "single", Cwd: "repos/garden-notes", Main: "demo:working:Edit src/warnings.ts:26\nwarn me the evening before a frost"},
+	},
+	repos:     []string{"recipe-app", "garden-notes"},
+	worktrees: []demoTree{{"recipe-app", "search"}, {"recipe-app", "photos"}, {"recipe-app", "login"}, {"recipe-app", "planner"}},
+}
+
+func init() {
+	stories["day"] = day
+	stories["day-search"] = worker("Read src/search.ts", "Edit src/search.ts", "Bash npm test")
+	stories["day-photos"] = worker("Read src/photos.ts", "Write scripts/resize.ts", "Bash npm run resize")
+	stories["day-login"] = worker("Read src/login.ts", "Write migrations/007_sessions.sql", "Edit src/login.ts")
+}
+
+// worker does the first tool, then runs the next ones until it's told to
+// finish.
+func worker(first, next, last string) func(*fake, <-chan struct{}, <-chan byte) {
+	return func(f *fake, goOn <-chan struct{}, _ <-chan byte) {
+		f.does(first, "212 lines")
+		f.starts(next)
+		<-goOn
+		f.fire(f.s.postTool(next))
+		f.does(last, "Done")
+		f.say("● Done, and the tests pass.")
+		f.fire(f.s.stop())
+	}
+}
+
+// The colours Claude Code's own parts of the screen are drawn in. They're ones
+// of InOut's Dark theme, so that the page can show them in every other theme.
+const (
+	plain  = "\x1b[0m"
+	muted  = "\x1b[38;2;150;155;178m"
+	green  = "\x1b[38;2;158;206;106m"
+	bold   = "\x1b[1m"
+	behind = "\x1b[48;2;47;51;73m"
+)
+
+// chat is a conversation with its box for typing under it, drawn whole again
+// each time something is said, as Claude Code draws itself.
+type chat struct {
+	f     *fake
+	said  []string // by paragraph, each with its first two characters hanging
+	typed string
+	w, h  int
+}
+
+func (c *chat) draw() {
+	w, h, err := term.GetSize(os.Stdout.Fd())
+	if err != nil {
+		return
+	}
+	c.w, c.h = w, h
+	var lines []string
+	for _, p := range c.said {
+		lines = append(lines, c.wrap(p)...)
+		if !strings.HasPrefix(p, "●t ") {
+			lines = append(lines, "")
+		}
+	}
+	rule := muted + strings.Repeat("─", w) + plain
+	box := []string{rule, "❯ " + c.typed + "\x1b[7m \x1b[0m", rule}
+	room := h - len(box)
+	if len(lines) > room {
+		lines = lines[len(lines)-room:]
+	}
+	var b strings.Builder
+	b.WriteString("\x1b[?25l\x1b[H")
+	for _, l := range append(lines, box...) {
+		b.WriteString(l + "\x1b[K\r\n")
+	}
+	s := strings.TrimSuffix(b.String(), "\r\n") + "\x1b[J"
+	os.Stdout.WriteString(s)
+}
+
+// wrap breaks a paragraph into lines. The user's own are on a band, and a tool's
+// dot is green.
+func (c *chat) wrap(p string) []string {
+	mark, text, _ := strings.Cut(p, " ")
+	tool, yours := mark == "●t", mark == ">"
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(text) {
+		if len([]rune(line))+1+len([]rune(word)) > c.w-3 && line != "" {
+			lines, line = append(lines, line), ""
+		}
+		line = strings.TrimSpace(line + " " + word)
+	}
+	lines = append(lines, line)
+	for i, l := range lines {
+		lead := "  "
+		if i == 0 {
+			lead = map[bool]string{true: "❯ ", false: "● "}[yours]
+			if tool {
+				lead = green + "● " + plain
+			}
+		}
+		if yours {
+			lines[i] = behind + lead + l + strings.Repeat(" ", max(0, c.w-2-len([]rune(l)))) + plain
+			continue
+		}
+		if tool {
+			l = bold + l + plain
+		}
+		lines[i] = lead + l
+	}
+	return lines
+}
+
+func (c *chat) say(p string) {
+	c.said = append(c.said, p)
+	c.draw()
+}
+
+// asked is the next thing the user types and sends.
+func (c *chat) asked(keys <-chan byte) string {
+	for {
+		select {
+		case k := <-keys:
+			switch {
+			case k == '\r':
+				text := c.typed
+				c.typed = ""
+				c.said = append(c.said, "> "+text)
+				c.f.fire(c.f.s.promptSubmit(text))
+				c.draw()
+				time.Sleep(900 * time.Millisecond)
+				return text
+			case k >= ' ' && k < 127:
+				c.typed += string(k)
+			}
+			c.draw()
+		case <-time.After(200 * time.Millisecond):
+			if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && (w != c.w || h != c.h) {
+				c.draw()
+			}
+		}
+	}
+}
+
+// day is the main agent: asked for three things, it starts a session for each,
+// says how they're going, asks the one question that's the user's, and has it
+// all finished. It pushes only once it's told to.
+func day(f *fake, _ <-chan struct{}, keys <-chan byte) {
+	c := &chat{f: f, said: []string{"> the weekly planner is good, merge it", "● Merged into main. What's next?"}}
+	c.draw()
+	f.fire(f.s.stop())
+	answers := f.watch()
+	if _, err := f.tool1("decisions_session", map[string]any{"title": "Recipe app", "summary": "Finds recipes, and keeps them quick to open."}); err != nil {
+		c.say("● (seed-demo: " + err.Error() + ")")
+	}
+	repos := filepath.Dir(f.s.Cwd)
+	tabs := map[string]string{}
+	start := func(title, story, branch, ask string) {
+		f.fire(f.s.preTool("start_session"))
+		var tab string
+		err := call("start-session", f.s.Tab, map[string]string{"role": "builder", "title": title,
+			"prompt": "demo:story:" + story + ":14\n" + ask, "cwd": filepath.Join(repos, "recipe-app-"+branch)}, &tab)
+		if err == nil {
+			err = callFrom(tab, "update-tab", map[string]any{"name": title}, nil)
+		}
+		if err != nil {
+			c.say("● (seed-demo: " + err.Error() + ")")
+			return
+		}
+		tabs[title] = tab
+		f.fire(f.s.postTool("start_session"))
+		c.say("●t inout - start_session(" + title + ")")
+	}
+	finish := func(title string) { writeCommand(tabs[title], "go", "") }
+
+	c.asked(keys)
+	c.say("● That's two jobs that don't touch each other. I'd give each its own session and its own copy of the repo, and run them side by side. Shall I?")
+	f.fire(f.s.stop())
+
+	c.asked(keys)
+	start("Search by fridge", "day-search", "search", "let people find a recipe by what's in the fridge")
+	start("Faster photos", "day-photos", "photos", "make the photos load faster")
+	c.said = append(c.said, "● Both are working. I'll ask when something is yours to decide.")
+	c.draw()
+	f.fire(f.s.stop())
+
+	c.asked(keys)
+	start("Stay signed in", "day-login", "login", "keep people signed in for a week")
+	c.say("● That one's going too. It doesn't touch the other two.")
+	f.fire(f.s.stop())
+	finish("Faster photos")
+
+	c.asked(keys)
+	c.say("● Photos are done: the list opens right away. Sign-in is halfway.")
+	time.Sleep(600 * time.Millisecond)
+	if _, err := f.tool1("decisions_add", question); err != nil {
+		c.say("● (seed-demo: " + err.Error() + ")")
+		return
+	}
+	c.say("● Search works, and there's one thing to decide. It's below.")
+	f.fire(f.s.stop())
+	if err := f.take(<-answers); err != nil {
+		c.say("● (seed-demo: " + err.Error() + ")")
+		return
+	}
+	got, err := f.tool1("decisions_get", map[string]any{"id": "d1"})
+	if err != nil {
+		c.say("● (seed-demo: " + err.Error() + ")")
+		return
+	}
+	then := map[string]string{"Fewest things to buy first": "the omelette comes up first", "Highest rated first": "the lasagne comes up first"}
+	first := ""
+	// What was answered is after the options, which name both.
+	if i := strings.LastIndex(got, `"answer"`); i >= 0 {
+		for name := range then {
+			if strings.Contains(got[i:], name) {
+				first = name
+			}
+		}
+	}
+	if first == "" {
+		c.say("● (seed-demo: no answer in " + got + ")")
+		return
+	}
+	c.say("> You answered: " + first)
+	c.say("● Told Search by fridge: " + then[first] + ".")
+	finish("Search by fridge")
+	time.Sleep(1200 * time.Millisecond)
+	finish("Stay signed in")
+	time.Sleep(1800 * time.Millisecond)
+	f.fire(f.s.preTool("Bash npm test"))
+	c.say("●t Bash(npm test)")
+	time.Sleep(1200 * time.Millisecond)
+	f.fire(f.s.postTool("Bash npm test"))
+	c.say("● All three are done and merged into main. I tried them together and the tests pass. Shall I push it?")
+	f.fire(f.s.stop())
+
+	c.asked(keys)
+	f.fire(f.s.preTool("Bash git push"))
+	c.say("●t Bash(git push)")
+	time.Sleep(900 * time.Millisecond)
+	f.fire(f.s.postTool("Bash git push"))
+	c.say("● Pushed. What's next?")
+	f.fire(f.s.stop())
+}
+
+func types(from float64, text string) []step {
+	var out []step
+	for i, r := range text {
+		out = append(out, step{At: at(from + float64(i)*.045), Keys: string(r)})
+	}
+	return append(out, step{At: at(from + float64(len(text))*.045 + .5), Keys: enter})
+}
+
+func joined(parts ...[]step) []step {
+	var out []step
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+// The web page's scene, with each of the question's two answers. Its captions
+// name the moments the page needs to find.
+func dayScene(answer string) scene {
+	return scene{Start: "Recipe app", Length: at(53), Steps: joined(
+		types(1, "let people find a recipe by what's in the fridge, and make the photos load faster"),
+		[]step{{At: at(8), Caption: "plan"}},
+		types(9.5, "go ahead"),
+		types(16, "also keep people signed in for a week"),
+		types(22, "how's everything going?"),
+		[]step{{At: at(28.5), Keys: ctrlShiftD}, {At: at(30), Caption: "asked"}, {At: at(30.5), Keys: answer}, {At: at(31.5), Keys: enter, Caption: "sent"}},
+		types(47, "push it"),
+		[]step{{At: at(52), Caption: "end"}},
+	)}
+}
+
+// settingsScene opens Settings at the keys.
+var settingsScene = scene{Start: "Recipe app", Length: at(7), Steps: []step{
+	{At: at(.5), Keys: ctrlB}, {At: at(.8), Keys: ","}, {At: at(3), Keys: "prefix"}, {At: at(5), Caption: "end"},
+}}
+
+var pageScenes = map[string]scene{"settings": settingsScene, "fewest": dayScene("1"), "highest": dayScene("2")}
+
+func pageScene(name string) (scene, error) {
+	sc, ok := pageScenes[name]
+	if !ok {
+		return sc, fmt.Errorf("no scene for the page called %q", name)
+	}
+	return sc, nil
+}
