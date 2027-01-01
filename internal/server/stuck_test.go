@@ -170,13 +170,20 @@ func TestABlockingDecisionMakesACard(t *testing.T) {
 	if s := stuckOn(srv, x); s != nil {
 		t.Fatalf("a dismissed one came back as %+v", s)
 	}
+	held := func() *protocol.Stuck {
+		tabs := srv.tabsMessage(srv.tabs.List()).Tabs
+		return tabs[slices.IndexFunc(tabs, func(tab protocol.TabInfo) bool { return tab.ID == x })].HeldUp
+	}
+	if h := held(); h == nil || h.Decision != "Where the page lives" {
+		t.Fatalf("with the card dismissed it's held up by %+v", h)
+	}
 	attend("blocked on a decision", map[string]any{"id": "till/d6", "title": "How loud"}) // the same words
 	if s := stuckOn(srv, x); s == nil || s.Decision != "How loud" {
 		t.Fatalf("a new one brought %+v", s)
 	}
 	attend("")
-	if s := stuckOn(srv, x); s != nil {
-		t.Fatalf("answered, and the card is %+v", s)
+	if s := stuckOn(srv, x); s != nil || held() != nil {
+		t.Fatalf("answered, and the card is %+v, held up by %+v", s, held())
 	}
 }
 

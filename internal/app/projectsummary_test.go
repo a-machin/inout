@@ -49,7 +49,7 @@ func bigProject() ([]protocol.TabInfo, []protocol.ProjectInfo) {
 	tabs := []protocol.TabInfo{claude("main", "", "done"), claude("1A1", "Planner", "done"), claude("1B1", "Prices", "working"), claude("1C1", "List", "working"), claude("1D1", "Photos", "working")}
 	tabs[0].Record = &protocol.SessionRecord{Now: "read the forum"}
 	tabs[1].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ 1"}}
-	tabs[1].Stuck = &protocol.Stuck{ID: "d", At: agoAt(time.Hour), Decision: "Keep old plans?"}
+	tabs[1].HeldUp = &protocol.Stuck{ID: "d", At: agoAt(time.Hour), Decision: "Keep old plans?"}
 	tabs[2].Look, tabs[2].LookAt = "sign in", agoAt(time.Minute)
 	tabs[3].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ 1"}}
 	return tabs, []protocol.ProjectInfo{{ID: "p", Name: "Recipes", Main: "main", CardsDone: 3, CardsDoing: 2, CardsTodo: 1, NextCard: "Swap a meal",

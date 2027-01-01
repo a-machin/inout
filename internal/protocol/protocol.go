@@ -1222,6 +1222,9 @@ type TabInfo struct {
 	// Stuck is set while the tab's session, working by itself, can't go on without
 	// the user and they haven't dismissed the card that says so.
 	Stuck *Stuck `json:"stuck,omitempty"`
+	// HeldUp is the decisions the tab's session can't go on without, with no flag. Unlike
+	// Stuck it stays with the card dismissed, and while the user talks to the session.
+	HeldUp *Stuck `json:"heldUp,omitempty"`
 	// WhenStuck is the session's own way of saying it's stuck, "" for its
 	// project's.
 	WhenStuck string `json:"whenStuck,omitempty"`

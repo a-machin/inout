@@ -174,10 +174,11 @@ func (s *Server) blocked() map[string][]pluginCall {
 	return out
 }
 
-// stuckTabs is the card of each tab in list that has one. One about a session
+// stuckTabs is the card of each tab in list that has one, with blocked what plugins
+// call about. One about a session
 // the user is still talking to waits, and the windows are told once it's due.
-func (s *Server) stuckTabs(list []*Tab) map[string]*protocol.Stuck {
-	blocked, now := s.blocked(), s.now()
+func (s *Server) stuckTabs(list []*Tab, blocked map[string][]pluginCall) map[string]*protocol.Stuck {
+	now := s.now()
 	out := map[string]*protocol.Stuck{}
 	var next time.Time
 	for _, t := range list {

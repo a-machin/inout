@@ -148,13 +148,13 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 	}
 	var held *protocol.TabInfo
 	for i, t := range agents {
-		if t.Stuck != nil && t.Stuck.Decision != "" && (held == nil || t.Stuck.At < held.Stuck.At) {
+		if t.HeldUp != nil && t.HeldUp.Decision != "" && (held == nil || t.HeldUp.At < held.HeldUp.At) {
 			held = &agents[i]
 		}
 	}
 	n := decisionCount(m, tabs)
 	if held != nil {
-		n = max(n, 1+held.Stuck.More) // its badge can come later
+		n = max(n, 1+held.HeldUp.More) // its badge can come later
 	}
 	if n == 0 {
 		return nil
@@ -172,7 +172,7 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 		words = []string{head + ". Holding it up:", head + ":"}
 	}
 	rows := []listRow{summaryRow("◆", firstWhole(w-2, words...), w)}
-	for _, r := range wrapTo(cleanWhole(held.Stuck.Decision), w-2, lines) {
+	for _, r := range wrapTo(cleanWhole(held.HeldUp.Decision), w-2, lines) {
 		rows = append(rows, listRow{Kind: lrSummary, Left: "  " + r})
 	}
 	return rows
@@ -231,7 +231,7 @@ func countedRows(p protocol.ProjectInfo, agents []protocol.TabInfo) []listRow {
 	building, finished := 0, 0
 	for _, t := range agents {
 		switch {
-		case t.ID == p.Main || needsNow(t) || t.Stuck != nil || decisionBlocked(t):
+		case t.ID == p.Main || needsNow(t) || t.Stuck != nil || t.HeldUp != nil || decisionBlocked(t):
 		case t.State == "working":
 			building++
 		case t.State == "done" && !waitsNow(t):
