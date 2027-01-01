@@ -190,7 +190,7 @@ func TestNothingToResumeIsAShell(t *testing.T) {
 // refuses has codex refuse to resume, after wait.
 func refuses(t *testing.T, dir, wait string) (tries func() int) {
 	t.Helper()
-	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho x >> "+dir+"/tries\nsleep "+wait+"\necho 'no such conversation'\nexit 1\n"), 0o700))
+	changeStandIn(t, dir, "codex", "#!/bin/sh\necho x >> "+dir+"/tries\nsleep "+wait+"\necho 'no such conversation'\nexit 1\n")
 	return func() int {
 		b, _ := os.ReadFile(filepath.Join(dir, "tries"))
 		return strings.Count(string(b), "x")
@@ -259,7 +259,7 @@ func TestClosingAFailingResumeKeepsItClosed(t *testing.T) {
 // One that carried on and was used closes when it ends, as ever.
 func TestAnAgentThatCarriedOnClosesWhenItEnds(t *testing.T) {
 	_, ts, dir, id, _ := digging(t)
-	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\nread x\nexit 0\n"), 0o700))
+	changeStandIn(t, dir, "codex", "#!/bin/sh\nread x\nexit 0\n")
 	must(t, ts.Renew(id, restartRecord))
 	ts.setDraft(id, true)
 	ts.Get(id).Term.Paste("bye\r")
@@ -362,7 +362,7 @@ func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
 	} {
 		t.Run(what, func(t *testing.T) {
 			_, ts, dir, id, _ := digging(t)
-			must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho ready\nread x\n"+tc.ends+"\n"), 0o700))
+			changeStandIn(t, dir, "codex", "#!/bin/sh\necho ready\nread x\n"+tc.ends+"\n")
 			must(t, ts.Renew(id, restartRecord))
 			ts.mu.Lock()
 			e := ts.tabs[id]
@@ -385,7 +385,7 @@ func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
 // gets its conversation another time, not a shell, and its tab stays.
 func TestAnAgentEndedAsItStartedIsTriedAgain(t *testing.T) {
 	_, ts, dir, id, _ := digging(t)
-	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho \"$@\" >>'"+dir+"/runs'\nread x\nkill -TERM $$\n"), 0o700))
+	changeStandIn(t, dir, "codex", "#!/bin/sh\necho \"$@\" >>'"+dir+"/runs'\nread x\nkill -TERM $$\n")
 	must(t, ts.Renew(id, restartRecord))
 	was := ts.Get(id).Term
 	was.Paste("\r")

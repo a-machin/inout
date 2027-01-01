@@ -342,14 +342,17 @@ func TestSafeCut(t *testing.T) {
 // A float has no project of its own: it's in that of the tab it's over.
 func TestAFloatDoesntBringItsProjectBack(t *testing.T) {
 	srv, ts, ids, dir := oldSessions(t)
-	// Both in their folder's repo, as the server works out itself.
-	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = dir; return true })
 	float, err := ownedShell(ts, ids["loose"], dir)
 	must(t, err)
 	ts.update(float.Record.ID, func(r *store.TabRecord) bool {
-		r.Kind, r.ClaudeSession, r.Repo = "claude", "sf", dir
+		r.Kind, r.ClaudeSession = "claude", "sf"
 		r.Claude = &claude.Session{ID: "sf", State: claude.Done}
 		return true
+	})
+	// Both are in their folder's repo once the server has looked at each one's
+	// program. Until then one can be in /tmp and the other in /private/tmp.
+	eventually(t, 20*time.Second, "both tabs' repo", func() bool {
+		return ts.Get(ids["onework"]).Record.Repo == realPath(t, dir) && ts.Get(float.Record.ID).Record.Repo == realPath(t, dir)
 	})
 	// Opening the float is activity, which brings the project back by itself:
 	// the server has to be done with that before the project is archived.

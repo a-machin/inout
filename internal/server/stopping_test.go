@@ -264,7 +264,7 @@ func TestOneThatIsAlwaysEnded(t *testing.T) {
 func TestOneAlwaysEndedThatWaitsItsTurn(t *testing.T) {
 	_, ts, dir, id, _ := digging(t)
 	runs := filepath.Join(dir, "runs")
-	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho run >>'"+runs+"'\nsleep 0.2\nkill -KILL $$\n"), 0o700))
+	changeStandIn(t, dir, "codex", "#!/bin/sh\necho run >>'"+runs+"'\nsleep 0.2\nkill -KILL $$\n")
 	must(t, ts.Renew(id, restartRecord))
 	started := func() int { b, _ := os.ReadFile(runs); return strings.Count(string(b), "run") }
 	for n := 1; n < relaunches; n++ {

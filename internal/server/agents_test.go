@@ -43,6 +43,16 @@ func standIn(t *testing.T, dir, name string, paste bool) {
 	t.Setenv("STAND_IN_DIR", dir)
 }
 
+// changeStandIn has the next start of stand-in name run script. It's a new
+// file: a shell reads its script as it goes, so one that's still running would
+// carry on from the middle of the new one, or stop at its end.
+func changeStandIn(t *testing.T, dir, name, script string) {
+	t.Helper()
+	at := filepath.Join(dir, "bin", name)
+	must(t, os.WriteFile(at+".new", []byte(script), 0o700))
+	must(t, os.Rename(at+".new", at))
+}
+
 // startsOf is each start of a stand-in in tab id: its folder, then its arguments.
 func startsOf(t *testing.T, dir, id string, want int) [][]string {
 	t.Helper()
