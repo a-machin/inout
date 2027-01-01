@@ -30,7 +30,7 @@ const (
 	prefix = "inout-try-"
 )
 
-const settingsFile = `{"notify": false, "autoUpdate": false, "improvements": {"enabled": false}, "plugins": {"notes": {"record": false}}}
+const settingsFile = `{"notify": false, "lookForUpdates": false, "improvements": {"enabled": false}, "plugins": {"notes": {"record": false}}}
 `
 
 const usage = `usage: scripts/throwaway new | run [--real-home] <folder> <program> [arguments] | list <folder> | stop <folder> | remove <folder>

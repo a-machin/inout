@@ -47,13 +47,16 @@ func TestEveryFlagReadIsInTheHelp(t *testing.T) {
 	}
 }
 
-// The address inout update gives for the clone is the one the README has.
-func TestCloneHintIsTheReadmes(t *testing.T) {
-	readme, err := os.ReadFile("../../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(readme), cloneHint) {
-		t.Errorf("the README doesn't have %q", cloneHint)
+// The README, the install page and the script itself have the same line.
+func TestTheInstallLineIsOne(t *testing.T) {
+	const line = "curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh"
+	for _, file := range []string{"README.md", "docs/install.md", "install.sh"} {
+		b, err := os.ReadFile("../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), line) {
+			t.Errorf("%s doesn't have %q", file, line)
+		}
 	}
 }

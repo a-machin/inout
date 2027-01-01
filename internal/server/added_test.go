@@ -38,20 +38,20 @@ func TestArchiveAfterHours(t *testing.T) {
 	}
 }
 
-// With autoUpdate off InOut looks for no release, and looks again once it's on.
-func TestAutoUpdateOff(t *testing.T) {
+// With lookForUpdates off InOut looks for no release, and looks again once it's on.
+func TestLookForUpdatesOff(t *testing.T) {
 	var calls atomic.Int32
 	srv, _ := updServer(t, installs("v0.2.0", &calls))
 	srv.upd.every = 5 * time.Millisecond
 	set := srv.tabs.cfg()
-	set.AutoUpdate = false
+	set.LookForUpdates = false
 	srv.tabs.setSettings(set)
 	go srv.runUpdater()
 	time.Sleep(100 * time.Millisecond)
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("it looked %d times while off", n)
 	}
-	set.AutoUpdate = true
+	set.LookForUpdates = true
 	srv.tabs.setSettings(set)
 	eventually(t, 3*time.Second, "a look for a release", func() bool { return calls.Load() > 0 })
 }

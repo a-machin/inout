@@ -92,7 +92,7 @@ func copyBeside(src, dest string) (string, error) {
 // Undo puts dest.old back in dest's place, and records undone (the release
 // being taken off) as failed in the state file at statePath. Without that,
 // the next check would see the same newer release and install it again. Run
-// then skips it, as it does a release that didn't build, until there's a
+// then skips it, as it does a release that failed its checks, until there's a
 // newer one or the update is forced. An empty undone or statePath records
 // nothing.
 //

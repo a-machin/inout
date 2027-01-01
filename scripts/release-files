@@ -1,0 +1,56 @@
+#!/bin/sh
+# Builds what a release has to download, in bin/release:
+#   scripts/release-files <tag>
+# A program for each kind of computer, the release's notes, the licences of what
+# is built in, and a checksum of each. install.sh and the updater
+# (internal/update/release.go) read them by these names. It uploads nothing.
+set -eu
+
+tag=${1:?which tag?}
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$repo"
+out=bin/release
+rm -rf "$out"
+mkdir -p "$out"
+
+for kind in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
+	echo "Building $tag for $kind"
+	# No cgo, so the Linux ones run on any Linux, and a Mac can build them all.
+	CGO_ENABLED=0 GOOS=${kind%-*} GOARCH=${kind#*-} VERSION=$tag OUT=bin/release-$kind/inout scripts/build
+	gzip -9nc "bin/release-$kind/inout" >"$out/inout-$tag-$kind.gz"
+	rm -rf "bin/release-$kind"
+done
+
+cp "docs/release-notes-$tag.md" "$out/notes.md" 2>/dev/null || {
+	echo "There's no docs/release-notes-$tag.md." >&2
+	exit 1
+}
+
+# Most of what's built in asks for its licence to go with it.
+go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{with .Replace}}{{.Dir}}{{else}}{{.Dir}}{{end}}{{end}}{{end}}' ./cmd/inout ./cmd/inout-hold |
+	sort -u | while read -r path dir; do
+	[ -n "$path" ] || continue
+	found=
+	for f in "$dir"/LICEN[CS]E* "$dir"/COPYING* "$dir"/NOTICE*; do
+		[ -f "$f" ] || continue
+		found=1
+		printf '\n==== %s\n\n' "$path"
+		cat "$f"
+	done
+	[ -n "$found" ] || echo "$path has no licence file in $dir" >&2
+done >"$out/licences.txt"
+{
+	printf '\n==== Go\n\n'
+	cat "$(go env GOROOT)/LICENSE"
+} >>"$out/licences.txt"
+
+cd "$out"
+if command -v sha256sum >/dev/null 2>&1; then
+	sha256sum -- * >checksums.tmp
+else
+	shasum -a 256 -- * >checksums.tmp
+fi
+grep -v ' checksums.tmp$' checksums.tmp >checksums.txt
+rm checksums.tmp
+echo "Built in $out:"
+ls -l | awk 'NR > 1 { print "  " $5, $NF }'

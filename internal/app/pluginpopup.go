@@ -359,7 +359,16 @@ func (c *confirmation) answers() []confirmAnswer {
 
 // otherAnswer shows all that a command's question is about, or less of it again.
 func (c *confirmation) otherAnswer() confirmAnswer {
-	return confirmAnswer{"v", "v", map[bool]string{false: "see all of it", true: "see less"}[c.whole]}
+	label := "see all of it"
+	switch {
+	case c.whole && c.otherLabel != "":
+		label = "back"
+	case c.whole:
+		label = "see less"
+	case c.otherLabel != "":
+		label = c.otherLabel
+	}
+	return confirmAnswer{"v", "v", label}
 }
 
 // confirmRoom is how wide a row in the question's box can be.

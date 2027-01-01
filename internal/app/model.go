@@ -519,6 +519,7 @@ type confirmation struct {
 	from              *protocol.Message // a command's question as it came
 	other             string            // the body v puts in place of this one, "" for none
 	whole             bool              // v has
+	otherLabel        string            // what v is called, "" for "see all of it"
 	opened            time.Time         // when a command's opened, whatever has been typed at it since
 	asked             string            // the question a command waits on (see ask.go), "" for the window's own
 	stuck             string            // the Stuck.ID the box is about (stuckbox.go), "" for any other question

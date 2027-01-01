@@ -199,9 +199,11 @@ type Settings struct {
 	Column2Width int `json:"column2Width"`
 	// WheelLines is how many lines one step of the mouse's wheel scrolls.
 	WheelLines int `json:"wheelLines"`
-	// AutoUpdate is whether InOut looks for a new release and installs it by
-	// itself. `inout update` works either way.
-	AutoUpdate bool `json:"autoUpdate"`
+	// LookForUpdates is whether InOut looks for a new release by itself, and
+	// AutoUpdate whether it installs one without asking. `inout update` works
+	// either way.
+	LookForUpdates bool `json:"lookForUpdates"`
+	AutoUpdate     bool `json:"autoUpdate"`
 	// StopPkill is whether inout hook refuses an agent's command that uses
 	// pkill or killall.
 	StopPkill bool `json:"stopPkill"`
@@ -312,7 +314,7 @@ func plainDefaults() Settings {
 		Column1Width:      layout.Col1Max,
 		Column2Width:      layout.Col2Max,
 		WheelLines:        3,
-		AutoUpdate:        true,
+		LookForUpdates:    true,
 		StopPkill:         true,
 		StopServerCopies:  true,
 

@@ -1,8 +1,10 @@
 #!/bin/sh
-# Tags the next version of main and pushes main and the tag to origin and
-# github. github is public, so it first looks through what would go up
-# (scripts/check-push).
-#   scripts/release [--dry-run]
+# Tags the next version of main, pushes main and the tag to origin and github,
+# and puts what scripts/release-files builds on github as the release. github is
+# public, so it first looks through what would go up (scripts/check-push).
+#   scripts/release [--dry-run]   --dry-run builds the files and uploads nothing
+#   scripts/release --files <tag> puts up the files of a tag that's pushed
+#                                 already, when that part failed
 #   BUMP=patch|minor|major  which part of the version to raise (default patch)
 #   READ=<commit>           you've read what scripts/check-push found up to there
 #   SKIP_LINUX=1            leave out the Linux tests, which need Docker: the
@@ -14,14 +16,38 @@ set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
 
+die() { echo "$*" >&2; exit 1; }
+
+# publish puts the files of tag $1 on github as a release. It's a draft until they
+# are all up, so nobody is given half of one.
+publish() {
+	gh release create "$1" bin/release/* --repo a-machin/inout --verify-tag --draft --title "InOut $1" \
+		--notes-file "docs/release-notes-$1.md" &&
+		gh release edit "$1" --repo a-machin/inout --draft=false --latest
+}
+
 dry=0
 case "${1:-}" in
 	--dry-run) dry=1 ;;
+	--files)
+		tag=${2:?which tag?}
+		[ "$(git rev-parse HEAD)" = "$(git rev-parse "$tag^{commit}")" ] || die "Check out $tag first."
+		[ -z "$(git status --porcelain --untracked-files=no)" ] || die "There are uncommitted changes - commit or stash them first."
+		scripts/release-files "$tag"
+		printf 'Put these on github as the release %s? [y/N] ' "$tag"
+		answer=
+		read -r answer || true
+		case "$answer" in
+			y | Y) ;;
+			*) echo "Nothing uploaded."; exit 0 ;;
+		esac
+		publish "$tag" || die "That failed. If there's a draft of $tag on github, delete it before trying again."
+		echo "Released $tag."
+		exit 0
+		;;
 	"") ;;
-	*) echo "Usage: scripts/release [--dry-run]" >&2; exit 1 ;;
+	*) echo "Usage: scripts/release [--dry-run | --files <tag>]" >&2; exit 1 ;;
 esac
-
-die() { echo "$*" >&2; exit 1; }
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "Not on main - switch to main first."
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "There are uncommitted changes - commit or stash them first."
@@ -37,6 +63,11 @@ $among"
 fi
 git remote get-url github >/dev/null 2>&1 ||
 	die "No remote called github - add it with: git remote add github git@github.com:a-machin/inout.git"
+if [ "$dry" = 0 ]; then
+	# Found out now, not once the tag is public.
+	command -v gh >/dev/null 2>&1 || die "gh isn't installed, and it puts the release's files on github."
+	gh auth status --hostname github.com >/dev/null 2>&1 || die "gh isn't signed in to github: gh auth login"
+fi
 git fetch --quiet --tags origin || die "Could not fetch origin."
 # Pruned, so a github that was emptied doesn't look as if it still has it all.
 git -c fetch.pruneTags=false fetch --quiet --prune github || die "Could not fetch github."
@@ -97,13 +128,14 @@ tag=v$next
 [ "$(git rev-parse HEAD)" = "$commit" ] && [ "$(git rev-parse main)" = "$commit" ] ||
 	die "main moved while this ran, so what's there now wasn't checked. Nothing tagged: run it again."
 short=$(git rev-parse --short "$commit")
+scripts/release-files "$tag" || die "The release's files weren't built. Nothing tagged."
 
 if [ "$dry" = 1 ]; then
-	echo "Release $tag: tag main ($short) and push main and the tag to origin and github"
+	echo "Release $tag: tag main ($short), push main and the tag to origin and github, and put the files above on github"
 	exit 0
 fi
 
-printf 'Release %s: tag main (%s) and push main and the tag to origin and github? [y/N] ' "$tag" "$short"
+printf 'Release %s: tag main (%s), push main and the tag to origin and github, and put the files above on github? [y/N] ' "$tag" "$short"
 answer=
 read -r answer || true
 case "$answer" in
@@ -131,4 +163,6 @@ for remote in origin github; do
 		exit 1
 	fi
 done
+publish "$tag" || die "The tag $tag is pushed, but its files aren't up, so nobody can install it yet.
+Delete the draft of $tag on github if there is one, then: git checkout $tag && scripts/release --files $tag"
 echo "Released $tag."

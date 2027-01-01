@@ -319,3 +319,21 @@ func TestAnAsksAnswersAreFadedUntilTheyWork(t *testing.T) {
 		t.Error("a key that starts the wait again doesn't fade them")
 	}
 }
+
+// A question with a word of its own for what v shows has it on that key, and v
+// back from there.
+func TestAskNamesWhatVShows(t *testing.T) {
+	h, now := noteHarness(t)
+	q := askMsg("q1", true)
+	q.Name, q.Text, q.Whole = "InOut v0.2.0 is out. Install it?", "You have v0.1.0.", "Faster.\n\nAll of it is at https://till.example/v0.2.0"
+	q.Choices = []protocol.Choice{{Key: "y", Label: "install it"}, {Key: "n", Label: "not now"}, {Key: "v", Label: "what's new"}}
+	h.server(q)
+	*now = now.Add(time.Second)
+	if got := h.plain(); !strings.Contains(got, "v what's new") || strings.Contains(got, "Faster.") {
+		t.Errorf("asked:\n%s", got)
+	}
+	h.press("v")
+	if got := h.plain(); !strings.Contains(got, "Faster.") || !strings.Contains(got, "v back") {
+		t.Errorf("after v:\n%s", got)
+	}
+}

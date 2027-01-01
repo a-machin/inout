@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -14,61 +13,37 @@ import (
 	"github.com/AaronMachin/inout/internal/update"
 )
 
-func gitIn(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
-
 type updateRig struct {
-	env           updateEnv
-	home, state   string
-	remote, clone string
-	swaps         int
-	asks          []string
-	answer        bool
+	env         updateEnv
+	home, state string
+	newest      string // the newest release there is
+	swaps       int
+	asks        []string
+	answer      bool
 }
 
-// newUpdateRig is a temp home and state folder, a remote with annotated
-// tags v0.1.0 and v0.2.0 and a clone of it as <state>/source. The build is
-// the one the test pretends to be running.
+// newUpdateRig is a temp home and state folder with v0.2.0 the newest release.
+// The build is the downloaded one the test pretends to be running.
 func newUpdateRig(t *testing.T, running string) *updateRig {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
-	t.Setenv("GIT_AUTHOR_NAME", "Test")
-	t.Setenv("GIT_AUTHOR_EMAIL", "t@example.test")
-	t.Setenv("GIT_COMMITTER_NAME", "Test")
-	t.Setenv("GIT_COMMITTER_EMAIL", "t@example.test")
 	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	t.Setenv("INOUT_SOCKET", "")
 	t.Setenv("INOUT_TAB_ID", "")
-	r := &updateRig{home: t.TempDir(), state: t.TempDir()}
+	r := &updateRig{home: t.TempDir(), state: t.TempDir(), newest: "v0.2.0"}
 	t.Setenv("HOME", r.home)
-	r.remote = filepath.Join(t.TempDir(), "remote")
-	os.MkdirAll(r.remote, 0o755)
-	gitIn(t, r.remote, "init", "-q", "-b", "main")
-	for _, tag := range []string{"v0.1.0", "v0.2.0"} {
-		os.WriteFile(filepath.Join(r.remote, "README"), []byte(tag), 0o644)
-		gitIn(t, r.remote, "add", "-A")
-		gitIn(t, r.remote, "commit", "-q", "-m", tag)
-		gitIn(t, r.remote, "tag", "-a", tag, "-m", tag)
-		if tag == "v0.1.0" {
-			r.clone = filepath.Join(r.state, "source")
-			if out, err := exec.Command("git", "clone", "-q", r.remote, r.clone).CombinedOutput(); err != nil {
-				t.Fatalf("clone: %v %s", err, out)
-			}
-		}
-	}
 	os.MkdirAll(filepath.Join(r.home, ".local", "bin"), 0o755)
 	exe := filepath.Join(r.home, ".local", "bin", "inout")
 	os.WriteFile(exe, []byte("new"), 0o755)
 	r.env = updateEnv{
-		goos: "darwin", home: r.home, stateDir: r.state, exe: exe,
-		version: running, source: r.clone,
+		home: r.home, stateDir: r.state, exe: exe,
+		build: update.Build{Version: running, Downloaded: true}, url: "https://releases.example",
+		run: func(_ context.Context, o update.Options) (update.Result, error) {
+			if !update.Newer(r.newest, o.Version) {
+				return update.Result{From: o.Version, Note: "up to date"}, nil
+			}
+			return update.Result{From: o.Version, To: r.newest, Installed: !o.Look}, nil
+		},
 		ask:  func(q string) bool { r.asks = append(r.asks, q); return r.answer },
 		swap: func(context.Context) error { r.swaps++; return nil },
 	}
@@ -90,7 +65,7 @@ func TestUpdateCheckReportsNewerTag(t *testing.T) {
 	if r.swaps != 0 {
 		t.Error("--check swapped the server")
 	}
-	r.env.version = "v0.2.0"
+	r.env.build.Version = "v0.2.0"
 	out, _, _ = r.run("--check")
 	if !strings.Contains(out, "Up to date") {
 		t.Errorf("up to date build:\n%s", out)
@@ -99,7 +74,7 @@ func TestUpdateCheckReportsNewerTag(t *testing.T) {
 
 func TestUpdateIneligibleExplains(t *testing.T) {
 	r := newUpdateRig(t, "abc1234-dirty")
-	r.env.source = "" // not from a checkout at all
+	r.env.build.Downloaded = false // and nothing says where it's from
 	out, _, code := r.run()
 	if code != 1 || !strings.Contains(out, "Not updating: this is a build of abc1234-dirty") {
 		t.Errorf("exit %d\n%s", code, out)
@@ -112,8 +87,7 @@ func TestUpdateIneligibleExplains(t *testing.T) {
 func TestUpdateOwnBuildAsksAndStopsOnNo(t *testing.T) {
 	r := newUpdateRig(t, "abc1234")
 	own := t.TempDir()
-	os.MkdirAll(filepath.Join(own, ".git"), 0o755)
-	r.env.source = own
+	r.env.build = update.Build{Version: "abc1234", Source: own}
 	r.env.run = func(context.Context, update.Options) (update.Result, error) {
 		t.Error("ran after n")
 		return update.Result{}, nil
@@ -125,11 +99,10 @@ func TestUpdateOwnBuildAsksAndStopsOnNo(t *testing.T) {
 	}
 }
 
-func TestUpdateOwnBuildYesRunsForcedAgainstClone(t *testing.T) {
+func TestUpdateOwnBuildYesInstallsTheRelease(t *testing.T) {
 	r := newUpdateRig(t, "abc1234")
 	own := t.TempDir()
-	os.MkdirAll(filepath.Join(own, ".git"), 0o755)
-	r.env.source = own
+	r.env.build = update.Build{Version: "abc1234", Source: own}
 	r.answer = true
 	var got update.Options
 	r.env.run = func(_ context.Context, o update.Options) (update.Result, error) {
@@ -137,7 +110,7 @@ func TestUpdateOwnBuildYesRunsForcedAgainstClone(t *testing.T) {
 		return update.Result{From: o.Version, To: "v0.2.0", Installed: true}, nil
 	}
 	out, _, code := r.run()
-	if code != 0 || !got.Force || got.Dir != r.clone || r.swaps != 1 {
+	if code != 0 || !got.Force || got.URL != r.env.url || got.Look || r.swaps != 1 {
 		t.Errorf("exit %d opts %+v swaps %d\n%s", code, got, r.swaps, out)
 	}
 	if got.Dest != filepath.Join(r.home, ".local", "bin", "inout") {
@@ -145,23 +118,9 @@ func TestUpdateOwnBuildYesRunsForcedAgainstClone(t *testing.T) {
 	}
 }
 
-func TestUpdateOwnBuildWithoutCloneSaysHow(t *testing.T) {
-	r := newUpdateRig(t, "abc1234")
-	own := t.TempDir()
-	os.MkdirAll(filepath.Join(own, ".git"), 0o755)
-	r.env.source = own
-	os.RemoveAll(r.clone)
-	_, errs, code := r.run()
-	if code != 1 || !strings.Contains(errs, "git clone https://github.com/a-machin/inout ~/.local/share/inout/source") || len(r.asks) != 0 {
-		t.Errorf("exit %d asks %v\n%s", code, r.asks, errs)
-	}
-}
-
 func TestUpdateOwnBuildNoTerminal(t *testing.T) {
 	r := newUpdateRig(t, "abc1234")
-	own := t.TempDir()
-	os.MkdirAll(filepath.Join(own, ".git"), 0o755)
-	r.env.source, r.env.ask = own, nil
+	r.env.build, r.env.ask = update.Build{Version: "abc1234", Source: t.TempDir()}, nil
 	_, errs, code := r.run()
 	if code != 1 || !strings.Contains(errs, "terminal") {
 		t.Errorf("exit %d\n%s", code, errs)
@@ -170,6 +129,7 @@ func TestUpdateOwnBuildNoTerminal(t *testing.T) {
 
 func TestUpdateBusy(t *testing.T) {
 	r := newUpdateRig(t, "v0.1.0")
+	r.env.run = nil // the real one
 	// Another update holds the lock, as update.Run takes it.
 	f, err := os.OpenFile(filepath.Join(r.state, "update.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
@@ -198,7 +158,7 @@ func TestUpdateRunFailureAndNothingNew(t *testing.T) {
 		return update.Result{To: "v0.3.0", Failed: true}, errors.New("boom")
 	}
 	_, errs, code := r.run()
-	if code != 1 || !strings.Contains(errs, "v0.3.0 didn't build") || r.swaps != 0 {
+	if code != 1 || !strings.Contains(errs, "v0.3.0 failed its checks") || r.swaps != 0 {
 		t.Errorf("exit %d\n%s", code, errs)
 	}
 }
@@ -234,7 +194,7 @@ func TestUpdateBadFlag(t *testing.T) {
 	}
 }
 
-// A release recorded as failed is built again by inout update: run by hand
+// A release recorded as failed is tried again by inout update: run by hand
 // is the retry, so it must pass Force even on a build that updates itself.
 func TestUpdateByHandRetriesAFailedRelease(t *testing.T) {
 	r := newUpdateRig(t, "v0.1.0")

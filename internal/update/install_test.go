@@ -178,7 +178,7 @@ func TestUndoWhenOldIsTheSameFile(t *testing.T) {
 
 func TestRunSkipsUndoneTag(t *testing.T) {
 	s := newSetup(t)
-	s.r.release("v0.2.0", 0)
+	s.r.release("v0.2.0", program("v0.2.0", 0))
 	if res, err := s.run(false); err != nil || !res.Installed {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
@@ -204,7 +204,7 @@ func TestRunSkipsUndoneTag(t *testing.T) {
 		t.Fatalf("installed build says %q", got)
 	}
 
-	s.r.release("v0.3.0", 0)
+	s.r.release("v0.3.0", program("v0.3.0", 0))
 	if res, err := s.run(false); err != nil || res.To != "v0.3.0" || !res.Installed {
 		t.Fatalf("a newer release should install: %+v, %v", res, err)
 	}

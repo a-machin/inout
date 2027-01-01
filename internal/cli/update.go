@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -20,25 +19,23 @@ import (
 )
 
 var updateFlags = []flagDoc{
-	{"--check", "", "Only fetch, and say whether there's a newer release"},
+	{"--check", "", "Only look, and say whether there's a newer release"},
 	{"--undo", "", "Put the previous build (inout.old) back and swap the server"},
 }
 
 var updateUsage = usage{
-	what:     "Fetches InOut's releases into its own copy of the source (~/.local/share/inout/source) and builds the newest, if it's newer than this one. It takes this one's place, with this one kept as inout.old, and the server restarts as it. Tabs keep running.",
+	what:     "Downloads the newest release of InOut, if it's newer than this one, and checks it. It takes this one's place, with this one kept as inout.old, and the server restarts as it. Tabs keep running.",
 	forms:    []string{"inout update [--check | --undo]"},
 	flags:    updateFlags,
 	examples: []string{"inout update", "inout update --check"},
 }
 
-// cloneHint is how to make InOut's own clone when there isn't one.
-const cloneHint = "git clone https://github.com/a-machin/inout ~/.local/share/inout/source"
-
 // updateEnv is everything inout update reads from the machine.
 type updateEnv struct {
-	goos, home, stateDir, exe string
-	version, source           string
-	tab                       string // INOUT_TAB_ID
+	home, stateDir, exe string
+	build               update.Build
+	url                 string // where the releases are
+	tab                 string // INOUT_TAB_ID
 	// ask is a y/n question for A; nil when there's no terminal.
 	ask func(string) bool
 	// swap replaces the running server with the installed build.
@@ -54,8 +51,8 @@ func Update(args []string, stdout, stderr io.Writer, getenv func(string) string)
 		home = h
 	}
 	return runUpdate(args, updateEnv{
-		goos: runtime.GOOS, home: home, stateDir: paths.StateDir(), exe: inoutPath(),
-		version: version.Version, source: version.Source, tab: getenv("INOUT_TAB_ID"),
+		home: home, stateDir: paths.StateDir(), exe: inoutPath(),
+		build: thisBuild(), url: version.Releases, tab: getenv("INOUT_TAB_ID"),
 		ask:  askOnTerminal(stdout),
 		swap: swapServer,
 	}, stdout, stderr)
@@ -76,25 +73,9 @@ func swapServer(ctx context.Context) error {
 	return nil
 }
 
-// isCheckout says whether dir is a git checkout.
-func isCheckout(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
-}
-
-func samePath(a, b string) bool {
-	ra, err := filepath.EvalSymlinks(a)
-	if err != nil {
-		ra = filepath.Clean(a)
-	}
-	rb, err := filepath.EvalSymlinks(b)
-	if err != nil {
-		rb = filepath.Clean(b)
-	}
-	return ra == rb
+// thisBuild is the build that's running.
+func thisBuild() update.Build {
+	return update.Build{Version: version.Version, Source: version.Source, Downloaded: version.Downloaded != ""}
 }
 
 func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
@@ -122,7 +103,6 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	clone := filepath.Join(e.stateDir, "source")
 	dest := filepath.Join(e.home, ".local", "bin", "inout")
 	statePath := filepath.Join(e.stateDir, "update.json")
 
@@ -157,57 +137,43 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 				return fail("another InOut was installed while you were being asked, so nothing was changed: run it again")
 			}
 		}
-		if err := update.Undo(dest, statePath, e.version); err != nil {
+		if err := update.Undo(dest, statePath, e.build.Version); err != nil {
 			return fail("%v", err)
 		}
 		say("Put the previous build back at %s.", tilde(dest, e.home))
 		return swap(ctx, e, say, fail)
 	}
 
+	run := e.run
+	if run == nil {
+		run = update.Run
+	}
 	// A hand-run is the retry for a release recorded as failed.
-	force := true
-	ok, why := update.Eligible(e.goos, e.version, e.source, e.stateDir, e.exe, e.home)
-	own := !ok && isCheckout(e.source) && !samePath(e.source, clone)
-	switch {
-	case check:
-		// Fetching changes nothing of A's, so any build with a clone may.
-		if !isCheckout(clone) {
-			return fail("there's no clone at %s to check. Make one with: %s", tilde(clone, e.home), cloneHint)
+	o := update.Options{URL: e.url, Dest: dest, Version: e.build.Version, StatePath: statePath, Log: stdout, Force: true}
+	if check {
+		// Looking changes nothing of the user's, so any build may.
+		o.Look = true
+		res, err := run(ctx, o)
+		switch {
+		case err != nil:
+			return fail("%v", err)
+		case res.To != "":
+			say("%s is newer than this build (%s). Run inout update to install it.", res.To, e.build.Version)
+		default:
+			say("Up to date: there's no release newer than this build, %s.", e.build.Version)
 		}
-	case ok:
-	case own:
-		if !isCheckout(clone) {
-			return fail("%s\nThere's no clone to update from. Make one with: %s", why, cloneHint)
-		}
-	default:
+		return 0
+	}
+	ok, why := update.Eligible(e.build, e.exe, e.home)
+	own := !e.build.Downloaded && e.build.Source != ""
+	if !ok && !own {
 		say("Not updating: %s.", why)
 		return 1
 	}
 
-	if check {
-		say("Fetching tags into %s", tilde(clone, e.home))
-		if err := update.Fetch(ctx, clone); err != nil {
-			return fail("%v", err)
-		}
-		tags, err := update.Tags(ctx, clone)
-		if err != nil {
-			return fail("%v", err)
-		}
-		newest := update.Newest(tags)
-		switch {
-		case newest == "":
-			say("No release tags found in the clone.")
-		case update.Newer(newest, e.version):
-			say("%s is newer than this build (%s). Run inout update to install it.", newest, e.version)
-		default:
-			say("Up to date: this build is %s and the newest release is %s.", e.version, newest)
-		}
-		return 0
-	}
-
-	body := "It builds the newest release and, if that is newer than this one, installs it and restarts InOut onto it. Tabs carry on. inout update --undo puts this one back."
+	body := "It downloads the newest release and, if that is newer than this one, installs it and restarts InOut onto it. Tabs carry on. inout update --undo puts this one back."
 	if own {
-		body = fmt.Sprintf("This replaces your own build from %s.\n\n%s", e.source, body)
+		body = fmt.Sprintf("This replaces your own build from %s.\n\n%s", e.build.Source, body)
 	}
 	theirs, code, goOn := agreed(protocol.AskUpdate, body, "update it")
 	if !goOn {
@@ -217,27 +183,20 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 		if e.ask == nil {
 			return fail("%s\nRun this in a terminal to be asked about replacing it.", why)
 		}
-		if !e.ask(fmt.Sprintf("This replaces your own build from %s. Go on?", e.source)) {
+		if !e.ask(fmt.Sprintf("This replaces your own build from %s. Go on?", e.build.Source)) {
 			say("Left your build alone.")
 			return 0
 		}
 	}
 
-	run := e.run
-	if run == nil {
-		run = update.Run
-	}
-	say("Fetching tags and building any newer release in %s", tilde(clone, e.home))
-	res, err := run(ctx, update.Options{
-		Dir: clone, Dest: dest, Version: e.version, StatePath: statePath,
-		Log: stdout, Force: force,
-	})
+	say("Looking for a newer release at %s", e.url)
+	res, err := run(ctx, o)
 	switch {
 	case errors.Is(err, update.ErrBusy):
 		fmt.Fprintln(stderr, "inout update: an update is already running")
 		return 1
 	case err != nil && res.Failed:
-		return fail("%s didn't build or pass its checks: %v", res.To, err)
+		return fail("%s failed its checks: %v", res.To, err)
 	case err != nil:
 		return fail("%v", err)
 	case !res.Installed:

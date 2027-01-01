@@ -69,7 +69,11 @@ The first runs one package. The second runs the tests with either word in their 
 
 ## Running your own build every day
 
-`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never updates itself. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits. The first time, run `~/.local/bin/inout setup` after it, which connects Claude Code and checks your `PATH`.
+`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never looks for releases, and `inout update` asks before it puts one in its place. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits. The first time, run `scripts/setup` instead, which does the same and then runs `inout setup`: that connects Claude Code and checks your `PATH`.
+
+## Releases
+
+A maintainer makes one with `scripts/release`, which runs the tests, builds InOut for the four kinds of computer, tags `main` and puts the files on GitHub. `scripts/release --dry-run` builds the files in `bin/release` and uploads nothing. Each release needs its notes first, in `docs/release-notes-<tag>.md`, as InOut shows them when it asks about the release.
 
 ## Where things are
 
