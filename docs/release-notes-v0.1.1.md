@@ -8,7 +8,7 @@ curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh
 
 ## What's new
 
-- **How much a session decides is always on screen.** It's a small slider in the bottom border of the decisions pane, under the session you're in, and in the big Decisions view (`ctrl+b` then `D`). It goes from "Nothing" to "Everything it can". Click a stop to move it, or press `ctrl+b` then `U` to set it for the session or its whole project, and how you're told when a session is stuck. Nothing moves it but you. A push, a deploy or a message to someone waits for you wherever it's set.
+- **How much a session decides is always on screen.** It's a small slider in the bottom border of the decisions pane, under the session you're in, and in the big Decisions view (`ctrl+b` then `D`). It goes from "Nothing" to "Everything it can". Click a stop to move it, or press `ctrl+b` then `U` to set it for the session or its whole project, and how you're told when a session is stuck. Nothing moves it but you. Wherever it's set, a session is told to ask you before a push, a deploy or a message to someone.
 - **Every question in a project, in one place.** Go to the project's main agent and press `ctrl+shift+d`: its own questions come first, then its sessions', each with who asked. One that's holding up work goes before the rest. Your answer goes to the session that asked.
 - **No more "None pending" while something waits.** In a session with no questions of its own, the pane says "None here · 2 waiting in this project", and `ctrl+shift+d` opens those.
 

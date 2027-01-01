@@ -84,7 +84,7 @@ Each InOut project has a step, and a session can have one of its own over it. Wi
 | 3 All but what's hard to undo | Claude takes its own calls on anything else |
 | 4 Everything it can | Claude takes its own calls on everything that stays on this Mac |
 
-A push, a pull request, a deploy or a message to someone waits for you on every step, 4 too. So do questions, and things only you can do.
+On every step, 4 too, a session is told to ask you before a push, a pull request, a deploy or a message to someone. Questions, and things only you can do, always wait for you.
 
 There are three ways to change it:
 
