@@ -1,10 +1,10 @@
 #!/bin/sh
 # Records the web page's InOut again: a real window in a throwaway of its own,
 # with a made-up project and stand-in Claude sessions. What it shows is written
-# to site/screens as text, with the theme's name for each colour. The scene is
+# to site/screens as text, with the theme's name for each colour. The scenes are
 # in scripts/seeddemo/page.go.
 #
-#   scripts/site-screens                     every size, with each answer
+#   scripts/site-screens                     every one, which takes about 20 minutes
 #   scripts/site-screens phone-fewest        just that one
 #   OUT=/tmp/try scripts/site-screens        somewhere else, to look at first
 #
@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd -P)
 out=${OUT:-$repo/site/screens}
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
-[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest wide-settings wide-slider phone-slider
+[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest mid-fewest wide-settings wide-slider phone-slider
 work=$(mktemp -d /tmp/inout-screens.XXXXXX)
 dir=
 clean() {
@@ -27,6 +27,7 @@ trap 'exit 1' INT TERM
 for one in "$@"; do
 	case $one in
 	wide-*) size="148 38" ;;
+	mid-*) size="62 38" ;;
 	phone-*) size="46 36" ;;
 	*) echo "site-screens: there's no $one" >&2; exit 2 ;;
 	esac
@@ -34,7 +35,8 @@ for one in "$@"; do
 	cp "$work/seed-demo" "$dir/b/seed-demo"
 	cp "$work/seed-demo" "$dir/b/claude"
 	echo "site-screens: recording $one" >&2
-	"$repo/scripts/throwaway" run "$dir" seed-demo record "${one#*-}" $size "$work/$one.json" || { cat "$dir/s/seed-demo.log" >&2; exit 1; }
-	{ printf '(window.SCREENS ||= {})["%s"] = ' "$one"; cat "$work/$one.json"; echo ';'; } >"$out/$one.js"
+	"$repo/scripts/throwaway" run "$dir" seed-demo record "${one#*-}" $size "$work/$one.js" || { cat "$dir/s/seed-demo.log" >&2; exit 1; }
 	clean
+	# The lists beside a wide window come with the other, which is written last.
+	mv "$work"/*.js "$out/"
 done

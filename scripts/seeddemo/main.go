@@ -19,7 +19,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,11 +89,7 @@ func run(args []string, stdout, stderr io.Writer, home string) int {
 		if _, err = fmt.Sscan(args[2]+" "+args[3], &cols, &rows); err != nil {
 			break
 		}
-		var f *os.File
-		if f, err = os.Create(args[4]); err != nil {
-			break
-		}
-		err = errors.Join(record(args[1], cols, rows, f), f.Close())
+		err = record(args[1], cols, rows, args[4])
 	case args[0] == "dump" && len(args) == 1:
 		err = dump(stdout)
 	case args[0] == "state" && len(args) >= 3:

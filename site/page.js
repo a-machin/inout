@@ -34,30 +34,32 @@
 
   const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const colour = c => c[0] === '#' ? c : `var(--${c})`;
-  function span([text, fg, bg, how]) {
+  function span([text, style], styles) {
+    let [fg, bg, how] = styles[style];
     if (how.includes('i')) [fg, bg] = [bg || 'background', fg || 'text'];
-    const style = (fg ? `color:${colour(fg)};` : '') + (bg ? `background:${colour(bg)};` : '');
+    const css = (fg ? `color:${colour(fg)};` : '') + (bg ? `background:${colour(bg)};` : '');
     const cls = (how.includes('b') ? 'b' : '') + (how.includes('u') ? ' u' : '');
     // An emoji is two characters wide in a terminal, whatever its font thinks.
     const body = esc(text).replace(/\p{Extended_Pictographic}/gu, c => c.length > 1 ? `<i class="emoji">${c}</i>` : c);
-    return style || cls ? `<span${cls ? ` class="${cls}"` : ''} style="${style}">${body}</span>` : body;
+    return css || cls ? `<span${cls ? ` class="${cls}"` : ''} style="${css}">${body}</span>` : body;
   }
   // The pieces of a row between two columns.
   function cut(row, x, w) {
     const out = [];
     let at = 0;
-    for (const [text, ...rest] of row) {
+    for (let i = 0; i < row.length; i += 2) {
+      const text = row[i];
       let keep = '';
       for (const c of text) {
         const wide = c.length > 1 ? 2 : 1;
         if (at >= x && at + wide <= x + w) keep += c;
         at += wide;
       }
-      if (keep) out.push([keep, ...rest]);
+      if (keep) out.push([keep, row[i + 1]]);
     }
     return out;
   }
-  const words = row => row.map(p => p[0]).join('');
+  const words = row => row.filter((_, i) => i % 2 === 0).join('');
 
   // A piece of a recording in el: w columns from x, and h rows from y.
   class Screen {
@@ -66,9 +68,11 @@
       if (rec === this.rec && x === this.x && y === this.y && w === this.w && h === this.h) return this;
       if (h !== this.h || w !== this.w) {
         this.el.style.setProperty('--cols', w);
+        this.el.style.setProperty('--rows', h);
         this.el.innerHTML = '<div></div>'.repeat(h);
         this.drawn = [];
       }
+      if (rec !== this.rec) this.drawn = [];
       Object.assign(this, { rec, x, y, w, h, next: 0, rows: [] });
       return this;
     }
@@ -80,7 +84,7 @@
         const row = this.rows[this.y + i];
         if (!row || this.drawn[i] === row) continue;
         this.drawn[i] = row;
-        this.el.children[i].innerHTML = cut(row, this.x, this.w).map(span).join('');
+        this.el.children[i].innerHTML = cut(row, this.x, this.w).map(p => span(p, this.rec.styles)).join('');
       }
       return this;
     }
@@ -88,7 +92,16 @@
   const rowsAt = (rec, ms) => { const rows = []; for (const f of rec.frames) { if (f.at > ms && rows.length) break; Object.assign(rows, f.rows); } return rows; };
   const rowWith = (rec, ms, text) => rowsAt(rec, ms).findIndex(r => words(r).includes(text));
 
-  const S = window.SCREENS, phone = S['phone-fewest'], wide = S['wide-fewest'];
+  // Each recording is loaded as what needs it comes near.
+  const S = (window.SCREENS ||= {}), loading = {};
+  const load = n => S[n] ? Promise.resolve() : loading[n] ||= new Promise((done, failed) => {
+    const s = document.createElement('script');
+    s.src = `screens/${n}.js`;
+    s.onload = done;
+    s.onerror = () => { delete loading[n]; s.remove(); failed(new Error(n)); };
+    document.head.append(s);
+  });
+  const near = (el, then) => new IntersectionObserver((es, watch) => { if (es.some(e => e.isIntersecting)) { watch.disconnect(); then(); } }, { rootMargin: '900px' }).observe(el);
 
   // ---- The window at the top ----
 
@@ -109,14 +122,17 @@
   ];
   let clock = 0, playing = false, waited = 0, answer = '', seen = true, last = 0, kind = '', caption = '', buttons = '';
   const name = () => `${narrow.matches ? 'phone' : 'wide'}-${answer || 'fewest'}`;
-  const rec = () => S[name()] || S[name().replace('highest', 'fewest')];
+  const rec = () => S[name()];
+  // What the window at the top needs for an answer: on a phone, the sessions too.
+  const needs = which => Promise.all(narrow.matches ? [load('phone-' + which), load('lists-' + which)] : [load('wide-' + which)]);
   const asking = () => !answer && clock >= rec().marks.asked;
 
   function draw() {
+    if (!rec() || narrow.matches && !S['lists-' + (answer || 'fewest')]) return;
     const r = rec(), ms = Math.min(clock, r.marks.end);
     stage.show(r).at(ms);
     if (narrow.matches) {
-      const w = S[name().replace('phone', 'wide')] || wide, y = rowWith(w, ms, 'SESSIONS ');
+      const w = S['lists-' + (answer || 'fewest')], y = rowWith(w, ms, 'SESSIONS ');
       strip.show(w, { ...SESSIONS, y, h: 5 }).at(ms);
     }
     const now = SAYS.findLast(([t]) => ms >= (typeof t === 'string' ? r.marks[t] : t))[1];
@@ -131,11 +147,11 @@
     }
     id('stage').classList.toggle('asks', asking());
   }
-  const load = n => S[n] ? Promise.resolve() : new Promise(done => { const s = document.createElement('script'); s.src = `screens/${n}.js`; s.onload = s.onerror = done; document.head.append(s); });
   async function reply(which) {
     if (!asking()) return;
-    await Promise.all([load('wide-' + which), load('phone-' + which)]);
-    answer = S['wide-' + which] && S['phone-' + which] ? which : 'fewest';
+    await needs(which).catch(() => { which = 'fewest'; });
+    if (!asking()) return;
+    answer = which;
     clock = rec().marks.asked;
     playing = true;
     draw();
@@ -143,13 +159,13 @@
   function tick(now) {
     const by = Math.min(now - last, 250);
     last = now;
-    if (playing && seen && !document.hidden) {
+    if (playing && seen && !document.hidden && rec()) {
       if (asking()) {
         waited += by;
         if (waited > WAIT) reply('fewest');
       } else {
         clock += by * SPEED;
-        if (!answer && clock >= rec().marks.asked) { clock = rec().marks.asked; waited = 0; load('wide-highest'); load('phone-highest'); }
+        if (!answer && clock >= rec().marks.asked) { clock = rec().marks.asked; waited = 0; needs('highest').catch(() => {}); }
         if (clock >= rec().marks.end) playing = false;
       }
       draw();
@@ -173,29 +189,44 @@
     else if (i >= one && one > 0 && i < two) reply('fewest');
   });
   new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; }, { threshold: .1 }).observe(id('stage'));
-  narrow.addEventListener('change', draw);
-  if (still.matches) clock = phone.marks.asked;
-  draw();
-  requestAnimationFrame(now => { last = now; if (!still.matches) setTimeout(() => { playing = true; }, 900); tick(now); });
+  const begin = () => needs(answer || 'fewest').then(draw, () => { id('caption').textContent = "The window didn't load. Reload the page to try again."; });
+  narrow.addEventListener('change', begin);
+  begin().then(() => {
+    if (still.matches && rec()) { clock = rec().marks.asked; draw(); }
+    requestAnimationFrame(now => { last = now; if (!still.matches) setTimeout(() => { playing = true; draw(); }, 900); tick(now); });
+  });
 
   // ---- Pieces of it, beside the words ----
 
-  // From the row with one text to the row with another, or a number of rows.
-  function piece(el, rec, ms, from, to, { x = 0, w = rec.cols, up = 0, down = 0 } = {}) {
-    const rows = rowsAt(rec, ms).map(words);
+  // From the row with one text to the row with another, or a number of rows, at a
+  // moment that's so long after a mark.
+  function piece(el, rec, [mark, more], from, to, { x = 0, w = rec.cols, up = 0 } = {}) {
+    const ms = (rec.marks[mark] || 0) + more, rows = rowsAt(rec, ms).map(words);
     const y = Math.max(0, rows.findIndex(r => r.includes(from)) - up);
-    const h = typeof to === 'number' ? to : rows.findLastIndex(r => r.includes(to)) - y + 1 + down;
-    new Screen(id(el)).show(rec, { x, w, y, h }).at(ms);
+    const h = typeof to === 'number' ? to : rows.findLastIndex(r => r.includes(to)) - y + 1;
+    (el.screen ||= new Screen(el)).show(rec, { x, w, y, h }).at(ms);
   }
-  const m = phone.marks, inside = { x: 1, w: 44 };
-  piece('pic-ask', phone, m.plan + 900, 'let people find', 'side by side', inside);
-  piece('pic-change', phone, 21000, 'go ahead', 'the other two', inside);
-  piece('pic-go', wide, 20500, 'SESSIONS ', 5, SESSIONS);
-  piece('pic-question', phone, m.asked, 'Decisions · 1', '╰');
-  piece('pic-answer', phone, m.sent + 900, '◆ Decisions', '╰');
-  piece('pic-done', phone, 45500, 'Bash(npm test)', 'push it?', inside);
-  piece('pic-back', wide, m.asked, 'EVERYTHING', 16, { x: 0, w: 30 });
-  piece('pic-settings', S['wide-settings'], 4900, 'First key of a shortcut', 20, { x: 38, w: 49, up: 1 });
+  const PIECES = {
+    change: ['fewest', ['plan', 13000], 'go ahead', 'other two'],
+    ask: ['fewest', ['plan', 900], 'let people find', 'side by side'],
+    go: ['lists', ['plan', 12500], 'PROJECTS', 'Faster photos'],
+    question: ['fewest', ['asked', 0], 'Decisions · 1', '╰'],
+    answer: ['fewest', ['sent', 900], '◆ Decisions', '╰'],
+    done: ['fewest', ['sent', 14000], 'Bash(npm test)', 'push it?'],
+    back: ['lists', ['asked', 0], 'EVERYTHING', 16],
+    settings: ['settings', ['', 4900], 'First key of a shortcut', 18],
+  };
+  for (const [name, [what, ...rest]] of Object.entries(PIECES)) {
+    const el = id('pic-' + name);
+    const show = async () => {
+      const n = what === 'lists' ? 'lists-fewest' : what === 'settings' ? 'wide-settings' : `${narrow.matches ? 'phone' : 'mid'}-${what}`;
+      await load(n);
+      // A phone has room for one of the two lists.
+      if (what === 'lists' && narrow.matches) name === 'go' ? piece(el, S[n], rest[0], 'SESSIONS ', 5, SESSIONS) : piece(el, S[n], ...rest, { w: 31 });
+      else piece(el, S[n], ...rest, what === 'settings' ? { x: 38, w: 50 } : {});
+    };
+    near(el, () => { show().catch(() => {}); narrow.addEventListener('change', () => show().catch(() => {})); });
+  }
 
   // ---- How much it decides ----
 
@@ -208,11 +239,16 @@
   let moment = '2';
   id('sift').innerHTML = SAMPLES.map(([t]) => `<li><span>${t}</span><b></b></li>`).join('');
   id('tells').innerHTML = TELLS.map(([k, t]) => `<button type="button" data-tell="${k}" aria-pressed="${k === 'card'}">${t}</button>`).join('');
-  function drawTrust() {
-    const r = S[narrow.matches ? 'phone-slider' : 'wide-slider'], ms = r.marks[moment];
+  async function drawTrust() {
+    drawSift();
+    const n = narrow.matches ? 'phone-slider' : 'wide-slider';
+    await load(n);
+    const r = S[n], ms = r.marks[moment];
     const rows = rowsAt(r, ms).map(words), y = rows.findIndex(t => t.includes('Just Project harness')), x = rows[y].indexOf('╭', narrow.matches ? 1 : 30);
     const bottom = rows.findIndex((t, i) => i > y && t[x] === '╰');
     trust.show(r, { x, y, w: rows[bottom].indexOf('╯', x) - x + 1, h: bottom - y + 1 }).at(ms);
+  }
+  function drawSift() {
     range.setAttribute('aria-valuetext', STEPS[range.value - 1]);
     [...id('sift').children].forEach((li, i) => { const you = +range.value < SAMPLES[i][1]; li.className = you ? 'you' : ''; li.lastChild.textContent = you ? 'asks you' : 'settles it'; });
   }
@@ -225,8 +261,8 @@
     range.value = 2; // where the slider was when this was recorded
     drawTrust();
   });
-  narrow.addEventListener('change', drawTrust);
-  drawTrust();
+  drawSift();
+  near(id('pic-trust'), () => { drawTrust().catch(() => {}); narrow.addEventListener('change', () => drawTrust().catch(() => {})); });
 
   // ---- Copying the install line ----
 

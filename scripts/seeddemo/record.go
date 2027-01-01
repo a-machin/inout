@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"image/color"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,20 +24,56 @@ import (
 // characters in each row and the theme's name for each colour, so the page can
 // draw them in any of InOut's themes. Only rows that changed are kept.
 type recording struct {
-	Cols   int            `json:"cols"`
-	Rows   int            `json:"rows"`
-	Marks  map[string]int `json:"marks"` // milliseconds from the start
-	Frames []frame        `json:"frames"`
+	Cols  int            `json:"cols"`
+	Rows  int            `json:"rows"`
+	Marks map[string]int `json:"marks"` // milliseconds from the start
+	// Styles is each way text is drawn: its colour, the colour behind it, and b
+	// for bold, d dim, i the other way round and u underlined.
+	Styles [][3]string `json:"styles"`
+	Frames []frame     `json:"frames"`
+
+	known map[[3]string]int
 }
 
+// frame is the rows that changed, each as text and its style's number by turns.
 type frame struct {
-	At   int             `json:"at"`
-	Rows map[int][]piece `json:"rows"`
+	At   int           `json:"at"`
+	Rows map[int][]any `json:"rows"`
 }
 
-// piece is some text, its colour, the colour behind it and how it's drawn: b
-// for bold, d dim, i the other way round, u underlined.
+// piece is some text and how it's drawn.
 type piece [4]string
+
+// pack is row as a recording keeps it.
+func (r *recording) pack(row []piece) []any {
+	out := []any{}
+	for _, p := range row {
+		style := [3]string{p[1], p[2], p[3]}
+		n, ok := r.known[style]
+		if !ok {
+			n = len(r.Styles)
+			r.known[style], r.Styles = n, append(r.Styles, style)
+		}
+		out = append(out, p[0], n)
+	}
+	return out
+}
+
+// write puts rec in file as a script the page can load from a folder as well
+// as a site, under the file's name.
+func (r *recording) write(file string) error {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "(window.SCREENS ||= {})[%q] = ", strings.TrimSuffix(filepath.Base(file), ".js"))
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
+		return err
+	}
+	return os.WriteFile(file, b.Bytes(), 0o644)
+}
+
+// lists is how wide the projects and the sessions are beside a session.
+const lists = 66
 
 // named gives the theme's names for its colours. Where two names have one
 // colour the first here has it.
@@ -53,6 +91,7 @@ func named() map[string]string {
 	return out
 }
 
+// rowOf is the cells of row y up to cols.
 func rowOf(emu *vt.Emulator, y, cols int, names map[string]string) []piece {
 	var out []piece
 	of := func(c color.Color) string {
@@ -98,8 +137,9 @@ func rowOf(emu *vt.Emulator, y, cols int, names map[string]string) []piece {
 }
 
 // record plays one of the page's scenes in a real window of cols by rows, and
-// writes what it showed to w.
-func record(name string, cols, rows int, w io.Writer) error {
+// writes what it showed to file. A window wide enough for the lists has those
+// alone written too, beside it as lists-<scene>.js, for a phone's page.
+func record(name string, cols, rows int, file string) error {
 	sc, err := pageScene(name)
 	if err != nil {
 		return err
@@ -157,8 +197,23 @@ func record(name string, cols, rows int, w io.Writer) error {
 	time.Sleep(wait)
 
 	names := named()
-	rec := recording{Cols: cols, Rows: rows, Marks: map[string]int{}}
-	was := make([]string, rows)
+	rec := &recording{Cols: cols, Rows: rows, Marks: map[string]int{}, known: map[[3]string]int{}}
+	side := &recording{Cols: lists, Rows: rows, Marks: rec.Marks, known: map[[3]string]int{}}
+	// take keeps the rows of the first so many columns that aren't as they were.
+	take := func(r *recording, was []string, at int) {
+		f := frame{At: at, Rows: map[int][]any{}}
+		for y := range rows {
+			row := rowOf(emu, y, r.Cols, names)
+			b, _ := json.Marshal(row)
+			if string(b) != was[y] {
+				was[y], f.Rows[y] = string(b), r.pack(row)
+			}
+		}
+		if len(f.Rows) > 0 {
+			r.Frames = append(r.Frames, f)
+		}
+	}
+	was, sideWas := make([]string, rows), make([]string, rows)
 	start := time.Now()
 	next := 0
 	for time.Since(start) < sc.Length {
@@ -172,20 +227,19 @@ func record(name string, cols, rows int, w io.Writer) error {
 			}
 			next++
 		}
-		f := frame{At: int(time.Since(start).Milliseconds()), Rows: map[int][]piece{}}
+		now := int(time.Since(start).Milliseconds())
 		mu.Lock()
-		for y := range rows {
-			r := rowOf(emu, y, cols, names)
-			b, _ := json.Marshal(r)
-			if string(b) != was[y] {
-				was[y], f.Rows[y] = string(b), r
-			}
+		take(rec, was, now)
+		if cols > lists {
+			take(side, sideWas, now)
 		}
 		mu.Unlock()
-		if len(f.Rows) > 0 {
-			rec.Frames = append(rec.Frames, f)
-		}
 		time.Sleep(40 * time.Millisecond)
 	}
-	return json.NewEncoder(w).Encode(rec)
+	if _, asks := rec.Marks["asked"]; cols > lists && asks {
+		if err := side.write(filepath.Join(filepath.Dir(file), "lists-"+name+".js")); err != nil {
+			return err
+		}
+	}
+	return rec.write(file)
 }
