@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -35,45 +34,44 @@ func slidersOn(t *testing.T, w, rows int, tab string) *harness {
 	return h
 }
 
-func TestTheRowSaysBoth(t *testing.T) {
-	h := cardHarness(t, 160, 45, stuckTabs())
-	row := func(tab string, w int) string {
-		tabInfo, _ := h.m.toastTab(tab)
-		f := sessionFacts{Tab: tabInfo}
-		f.Decides, f.Tells = h.m.decidesWords(tabInfo)
-		return decidesRow(f, w, lipgloss.NewStyle()).text()
-	}
-	if got := row("a", 60); got != "When stuck: card" {
-		t.Errorf("before the plugin says anything: %q", got)
-	}
-	said(h, eggSteps())
-	for _, c := range []struct {
-		tab  string
-		w    int
-		want string
-	}{
-		{"a", 60, "Decides: the easy ones · Tells you: card"},
-		{"a", 33, "Decides: easy · Tells you: card"},
-		{"b", 60, "Decides: everything it can · Tells you: card"},
-		{"c", 60, "Decides: nothing · Tells you: card"},
-		{"d", 60, ""},
-	} {
-		if got := row(c.tab, c.w); got != c.want {
-			t.Errorf("%s in %d: %q, want %q", c.tab, c.w, got, c.want)
+// The sessions list says how much the project decides and how the user hears, in
+// the words that fit, and each of its two buttons opens what it names.
+func TestTheProjectsListSaysBoth(t *testing.T) {
+	h := ledWindow(t, 160, eggSteps())
+	words := func(w int) string { return h.m.decidesRows("p1", w)[0].Left }
+	for w, want := range map[int]string{60: "Decides: the easy ones · Tells you: card", 34: "Decides: easy · Tells you: card"} {
+		if got := words(w); got != want {
+			t.Errorf("in %d: %q, want %q", w, got, want)
 		}
+	}
+	h.m.set.TokenUse = "low"
+	if got := words(80); !strings.Contains(got, settlesNothing) {
+		t.Errorf("on low token use: %q", got)
+	}
+	h.m.decides = nil
+	if got := words(60); got != "When stuck, tells you: card" {
+		t.Errorf("with no plugin: %q", got)
+	}
+	if rows := h.m.decidesRows("gone", 60); rows != nil {
+		t.Errorf("for no project: %v", rows)
 	}
 }
 
-// The row is in the Session block and a click on it opens the sliders.
+// Both buttons are in the sessions list, and a click on each opens what it names.
 func TestTheRowOpensTheSliders(t *testing.T) {
-	h := cardHarness(t, 160, 45, stuckTabs())
-	said(h, eggSteps())
-	h.m.goTo("a")
+	h := ledWindow(t, 160, eggSteps())
+	h.m.project, h.m.shell.scope = "p1", ScopeProject
 	h.update(nil)
 	x, y := h.pointAt("Decides:")
 	h.clicked(x, y)
-	if f := h.m.OpenFloatNow(); f == nil || f.Name() != "decides" {
+	if f, ok := h.m.OpenFloatNow().(*decidesFloat); !ok || !f.ofProject || f.project != "p1" {
 		t.Fatalf("a click opened %v:\n%s", f, h.plain())
+	}
+	h.press("esc")
+	x, y = h.pointAt("Project settings")
+	h.clicked(x, y)
+	if p := h.m.settingsPage; !h.m.placeShowing() || p.here != "p1" {
+		t.Errorf("a click on the other didn't open the project's settings:\n%s", h.plain())
 	}
 }
 

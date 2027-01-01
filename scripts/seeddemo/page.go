@@ -23,7 +23,58 @@ var kitchen = demo{
 	worktrees: []demoTree{{"recipe-app", "search"}, {"recipe-app", "photos"}, {"recipe-app", "login"}, {"recipe-app", "planner"}},
 }
 
+// week is the web page's example of several projects at once: one going, one to
+// come back to, whose sessions have told each other things, and a new one.
+var week = demo{
+	projects: []demoProject{
+		{Name: "Recipe app", For: "Recipes you can cook with what you have.", Shape: "planned", Cwd: "repos/recipe-app", Main: "demo:story:going:31\nlet people find a recipe by what's in the fridge",
+			Sessions: []demoSession{{Title: "Search by fridge", Cwd: "repos/recipe-app-search", Scenario: "demo:working:Edit src/search.ts:22"},
+				{Title: "Faster photos", Cwd: "repos/recipe-app-photos", Scenario: "demo:done::18"}}},
+		{Name: gardenNotes, For: "What to do in the garden, and when.", Shape: "planned", Cwd: "repos/garden-notes", Main: "demo:story:where:34\nwarn me the evening before a frost",
+			Sessions: []demoSession{{Key: "1A1", Title: "Frost warnings", Cwd: "repos/garden-notes-frost", Scenario: "demo:working:Bash npm test:27"},
+				{Key: "1B1", Title: "Watering times", Cwd: "repos/garden-notes-watering", Scenario: "demo:working:Edit src/watering.ts:21"}}},
+		{Name: "Book club", For: "A page for the book club's dates and votes.", Shape: "single", Cwd: "repos/book-club", Main: "demo:done::12\nlet members vote for the next book"},
+	},
+	posts: []demoPost{
+		{"1A1", "decision", "A frost warning goes out at 6 in the evening, from the forecast for the garden's postcode.", []string{"1B"},
+			"You'll be warned about a frost at 6 in the evening, in time to cover things up.", ""},
+		{"1B1", "question", "Do you keep the forecast, or ask for it each time?", []string{"1A"}, "", ""},
+		{"1A1", "note", "It's kept for an hour. Read it with forecast() in src/weather.ts.", []string{"1B"}, "", "p2"},
+		{"1B1", "contract", "nextWatering(bed) gives the day, or nothing when rain is due.", []string{"1A"},
+			"Watering reminders skip the days when rain is due.", ""},
+	},
+	postsIn:   gardenNotes,
+	repos:     []string{"recipe-app", "garden-notes", "book-club"},
+	worktrees: []demoTree{{"recipe-app", "search"}, {"recipe-app", "photos"}, {"garden-notes", "frost"}, {"garden-notes", "watering"}},
+}
+
+const gardenNotes = "Garden notes"
+
+// going is a main agent in the middle of a job.
+func going(f *fake, _ <-chan struct{}, keys <-chan byte) {
+	c := &chat{f: f, said: []string{"> let people find a recipe by what's in the fridge, and make the photos load faster", "●t inout - start_session(Search by fridge)", "●t inout - start_session(Faster photos)", "● Photos are done: the list opens right away. Search is still going, and I'm reading how it sorts."}}
+	c.draw()
+	f.starts("Read src/search.ts")
+	c.asked(keys)
+}
+
+// where is a main agent the user comes back to and asks where things are.
+func where(f *fake, _ <-chan struct{}, keys <-chan byte) {
+	c := &chat{f: f, said: []string{"> warn me the evening before a frost, and when to water", "●t inout - start_session(Frost warnings)", "●t inout - start_session(Watering times)", "● Both are working. You can leave this with me."}}
+	c.draw()
+	f.fire(f.s.stop())
+	c.asked(keys)
+	c.say("● Frost warnings work, and the last tests are running. You'll get one at 6 in the evening.")
+	time.Sleep(700 * time.Millisecond)
+	c.say("● Watering times is about halfway. It skips the days when rain is due, using the forecast that Frost warnings already fetches.")
+	time.Sleep(700 * time.Millisecond)
+	c.say("● Nothing is waiting for you.")
+	f.fire(f.s.stop())
+	c.asked(keys)
+}
+
 func init() {
+	stories["where"], stories["going"] = where, going
 	stories["day"] = day
 	stories["day-search"] = worker("Read src/search.ts", "Edit src/search.ts", "Bash npm test")
 	stories["day-photos"] = worker("Read src/photos.ts", "Write scripts/resize.ts", "Bash npm run resize")
@@ -304,10 +355,10 @@ const (
 	left, right, down = "\x1b[D", "\x1b[C", "\x1b[B"
 )
 
-// sliderScene moves the two sliders of how much a session decides to every
-// stop. The page shows the box from the first mark on.
+// sliderScene moves the two sliders of how much a project's sessions decide to
+// every stop. The page shows the box from the first mark on.
 var sliderScene = scene{Start: "Recipe app", Length: at(14), Steps: []step{
-	{At: at(.2), Keys: ctrlAltP}, {At: at(1), Keys: "how much this session decides"}, {At: at(2.5), Keys: enter},
+	{At: at(.2), Keys: ctrlAltP}, {At: at(1), Keys: "how much sessions decide"}, {At: at(2.5), Keys: enter},
 	{At: at(4), Caption: "start"},
 	{At: at(4.5), Keys: left}, {At: at(5.3), Caption: "1"},
 	{At: at(5.5), Keys: right}, {At: at(6.3), Caption: "2"},
@@ -319,7 +370,17 @@ var sliderScene = scene{Start: "Recipe app", Length: at(14), Steps: []step{
 	{At: at(11.6), Keys: right}, {At: at(12.4), Caption: "box"},
 }}
 
-var pageScenes = map[string]scene{"slider": sliderScene, "settings": settingsScene, "fewest": dayScene("1"), "highest": dayScene("2")}
+// projectsScene goes from one project to another, asks its main agent where it
+// got to, and opens its forum.
+var projectsScene = scene{In: &week, Start: "Recipe app", Length: at(26), Steps: joined([]step{
+	{At: at(.1), Caption: "start"},
+	{At: at(1.5), Keys: ctrlB}, {At: at(1.8), Keys: "o"}, {At: at(2.3), Caption: "picker"},
+	{At: at(4), Keys: down}, {At: at(5), Keys: enter}, {At: at(5.8), Keys: ctrlShiftS}, {At: at(6.6), Caption: "there"}},
+	types(8, "where did we get to?"),
+	[]step{{At: at(14), Caption: "told"}, {At: at(18), Keys: ctrlB}, {At: at(18.3), Keys: "f"}, {At: at(19.2), Caption: "forum"}, {At: at(25), Caption: "end"}},
+)}
+
+var pageScenes = map[string]scene{"projects": projectsScene, "slider": sliderScene, "settings": settingsScene, "fewest": dayScene("1"), "highest": dayScene("2")}
 
 func pageScene(name string) (scene, error) {
 	sc, ok := pageScenes[name]

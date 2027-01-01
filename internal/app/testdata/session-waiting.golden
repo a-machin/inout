@@ -39,12 +39,12 @@
 │                              ││ the vim keys are in?              ││                                                                                                                                 │
 │                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││                                                                                                                                 │
 │                              ││ ◌ 4 Vim keys                      ││                                                                                                                                 │
-│                              ││   +4 more                         ││                                                                                                                                 │
+│                              ││   5 Tests and handover            ││                                                                                                                                 │
+│                              ││   +3 more                         ││                                                                                                                                 │
 │                              ││ Claude's notes · 14:02            ││                                                                                                                                 │
 │                              ││ - Left paste out, it needs a      ││                                                                                                                                 │
 │                              ││   server change                   ││                                                                                                                                 │
 │                              ││ - Check ctrl+c in the box first   ││                                                                                                                                 │
-│                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
-╰──────────────────────────────╯│ When stuck: card                  ││                                                                                                                                 │
+╰──────────────────────────────╯│ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help                                                                                                                                         ● 1 needs you ^⇧g go to it

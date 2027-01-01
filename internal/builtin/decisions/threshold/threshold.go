@@ -57,8 +57,13 @@ func Name(s Step) string {
 	return names[s]
 }
 
-// StepName is the label the user sees for a step: "2 The easy ones".
-func StepName(s Step) string { return fmt.Sprintf("%d %s", int(s), Name(s)) }
+// Decides is a step as the user reads it, in the words of InOut's own notices: "decides
+// the easy ones". It has no number, which beside a plan's "4 of 6" reads as progress.
+// Claude is told the number, as it asks for a step by that.
+func Decides(s Step) string {
+	n := Name(s)
+	return "decides " + strings.ToLower(n[:1]) + n[1:]
+}
 
 // Allows is what a step lets Claude do, after its name, in words that suit
 // both the person and Claude.

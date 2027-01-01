@@ -60,7 +60,7 @@ func TestCOpensClaudesCallsAndTellsServeALookWasHad(t *testing.T) {
 	a := &acts{}
 	m := started(t, Config{Act: a.act})
 	m, _ = m.Update(callsSnapshot(now))
-	if first := strings.Split(view(m), "\n")[0]; !strings.HasSuffix(first, " · C 3 calls") {
+	if first := strings.Split(view(m), "\n")[0]; !strings.Contains(first, " · C 3 calls · ") {
 		t.Errorf("header %q", first)
 	}
 	m = press(t, m, "C")
