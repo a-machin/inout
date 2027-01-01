@@ -68,7 +68,7 @@ var reviewed = map[string]spot{
 	"internal/starting/starting.go Detached":                    {1, "InOut's own server"},
 	"internal/tabprog/swap.go NewSwap":                          {1, "becomes the inout installed now"},
 	"internal/tabprog/swap.go installedBuild":                   {1, "inout version"},
-	"internal/update/git.go command":                            {1, "git and the build, for an update"},
+	"internal/update/probe.go command":                          {1, "a downloaded inout, asked for its version and hold --can-resume"},
 
 	// Text in sessions.
 	"internal/cli/hook.go writeOutput":                        {2, "passes on what the server's hook answer has, and the note on flagging the tab"},
