@@ -83,14 +83,10 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[0]; r.Left != "Decisions revamp" || !r.Bold {
 		t.Errorf("first row %+v, want the project's name in bold", r)
 	}
-	i := 1 + len(harnessTexts(rows)) + 1 // one says nobody has said what it's about
-	if i < 3 {
-		t.Fatalf("nothing on what the main agent is doing: %q", colLefts(rows))
+	i := slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrHeading })
+	if i < 2 || slices.ContainsFunc(rows[1:i], func(r listRow) bool { return !r.Summary }) {
+		t.Fatalf("the project's summary isn't under its name: %q", colLefts(rows))
 	}
-	if r := rows[i]; r.Left != "◌1 ●1" {
-		t.Errorf("counts row %+v, want ◌1 ●1", r)
-	}
-	i++
 	if r := rows[i]; r.Kind != lrHeading || r.Left != "PROJECT" || !r.Selectable {
 		t.Errorf("project heading %+v", r)
 	}
@@ -128,109 +124,6 @@ func TestProjectRowsOrder(t *testing.T) {
 		if r.Kind == lrSession && (r.Tab == "f" || r.Tab == "m") {
 			t.Errorf("the forum or harness is a session row: %+v", r)
 		}
-	}
-}
-
-func TestCountsDoneOnlyWhenIdle(t *testing.T) {
-	tabs, projects := planned()
-	projects[0].Working, projects[0].NeedsYou = 0, 0
-	h := colWindow(t, tabs, projects, "p")
-	var counts string
-	for _, r := range colRows(h) {
-		if strings.HasPrefix(r.Left, "✓") {
-			counts = r.Left
-		}
-	}
-	if counts != "✓1" {
-		t.Errorf("counts row %q, want ✓1", counts)
-	}
-}
-
-func TestMainAgentLine(t *testing.T) {
-	prompted := colNow.Add(-time.Minute).Unix()
-	cases := []struct {
-		name string
-		tab  *protocol.TabInfo
-		want string
-	}{
-		{"now alone", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x"}}, "Now: fixing x"},
-		{"both", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Now: fixing x"},
-		{"an old now", &protocol.TabInfo{PromptAt: prompted, Record: &protocol.SessionRecord{Now: "fixing x", UpdatedAt: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}}, "At 11:42: fixing x"},
-		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Main agent: s"},
-		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
-		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
-		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Main agent: needs you"},
-		{"done", &protocol.TabInfo{State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}, "Main agent: idle, last spoke 11:42"},
-		{"none", nil, "No main agent running."},
-	}
-	for _, c := range cases {
-		if got := mainAgentLine(c.tab, colNow); got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
-// harnessTexts is the rows on what the main agent is doing (and the "No main
-// agent"/"No plan" ones), between the one saying nobody has said what the
-// project is about and the counts.
-func harnessTexts(rows []listRow) []listRow {
-	var out []listRow
-	for _, r := range rows[1:] {
-		if r.Kind != lrText || strings.HasPrefix(r.Left, "◌") || strings.HasPrefix(r.Left, "●") || strings.HasPrefix(r.Left, "✓") {
-			break
-		}
-		if !strings.HasPrefix(r.Left, noAbout) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func TestHarnessLineRows(t *testing.T) {
-	tabs, projects := planned()
-	// No record: the state in words.
-	tabs[1].Record = nil
-	h := colWindow(t, tabs, projects, "p")
-	if got := harnessTexts(colRows(h)); len(got) != 1 || got[0].Left != "Main agent: working 4m" {
-		t.Errorf("%+v", got)
-	}
-	// Main isn't in the tabs, and Main empty.
-	for _, main := range []string{"gone", ""} {
-		projects[0].Main = main
-		h = colWindow(t, tabs, projects, "p")
-		rows := colRows(h)
-		if got := harnessTexts(rows); len(got) != 1 || got[0].Left != "No main agent running." {
-			t.Errorf("Main %q: %+v", main, got)
-		}
-		for _, r := range rows {
-			if r.Kind == lrHarness && r.Tab != "" {
-				t.Errorf("Main %q: harness row has tab %q", main, r.Tab)
-			}
-		}
-	}
-}
-
-func TestHarnessLineWrapsToTwo(t *testing.T) {
-	tabs, projects := planned()
-	tabs[1].Record = &protocol.SessionRecord{Now: strings.Repeat("word ", 40)}
-	h := colWindow(t, tabs, projects, "p")
-	got := harnessTexts(colRows(h))
-	if len(got) != 2 || !strings.HasSuffix(got[1].Left, "…") {
-		t.Fatalf("rows %+v, want two, the second ending …", got)
-	}
-}
-
-func TestEmptyProjectNoPlan(t *testing.T) {
-	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}, {ID: "f", Kind: "forum", ProjectID: "p"}}
-	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
-	got := harnessTexts(parts(h))
-	if len(got) != 1 || got[0].Left != "No plan yet" || !got[0].Dim {
-		t.Errorf("%+v", got)
-	}
-	tabs[0].State = "working"
-	h = colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
-	if got = harnessTexts(parts(h)); len(got) != 1 || got[0].Left != "Main agent: working" {
-		t.Errorf("at work: %+v", got)
 	}
 }
 
@@ -1019,29 +912,6 @@ func TestRowMarksEachAttentionSource(t *testing.T) {
 		if right != c.want {
 			t.Errorf("%s: the row says %q, want %q", c.name, right, c.want)
 		}
-	}
-}
-
-// What the main agent is doing now is there, and its summary isn't, as that
-// was read as what the project is about. The strip gives it one row.
-func TestProjectSaysWhatItsMainAgentIsDoing(t *testing.T) {
-	tabs, projects := planned()
-	tabs[1].Record = &protocol.SessionRecord{Summary: "9 of 12 workstreams done.", Now: "esc back to Claude (5J1) and the text box (5K1)."}
-	h := colWindow(t, tabs, projects, "p")
-	var got []string
-	for _, r := range harnessTexts(colRows(h)) {
-		got = append(got, r.Left)
-	}
-	want := []string{"Now: esc back to Claude (5J1) and", "the text box (5K1)."}
-	if !slices.Equal(got, want) {
-		t.Errorf("wide: %q, want %q", got, want)
-	}
-	h.update(tea.WindowSizeMsg{Width: 130, Height: 40})
-	if !h.m.narrow() {
-		t.Fatal("130 wide isn't the strip")
-	}
-	if rows := harnessTexts(colRows(h)); len(rows) != 1 || !strings.HasPrefix(rows[0].Left, "Now: esc back") {
-		t.Errorf("strip: %+v", rows)
 	}
 }
 

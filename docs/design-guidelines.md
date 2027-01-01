@@ -70,7 +70,8 @@ Somebody who has never used InOut should know from a row in Settings, help or th
 
 25. **Agents can add and the user stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves the user, or covers what the user is typing in.
 26. **What an agent adds is marked as the agent's and the user can clear it.**
-27. **Summaries say what the user can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
+27. **The project comes before the session.** The sessions list leads with the project's summary, and the Session block is a line or two until the user opens it. What a project's summary says is counted from its board, forum, decisions and sessions, never one session's account of itself. With one agent open the two are about the same work, so the project's says it, from that agent's plan, and the block leaves it out.
+    **Summaries say what the user can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
 
 ## Themes
 

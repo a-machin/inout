@@ -303,11 +303,11 @@ func TestSessionBlockHeight(t *testing.T) {
 		}
 		return r.H
 	}
-	if got := rows(sessionWindow(t, "a", sessionTabs())); got != 18 {
-		t.Errorf("a bare session is %d rows, want 18", got)
-	}
-	if got := rows(sessionWindow(t, "k", notesTabs())); got != 18 {
-		t.Errorf("the spec's drawing is %d rows, want 18", got)
+	// A line or two, the same for each session.
+	for _, on := range []string{"a", "f", "z", "main"} {
+		if got := rows(sessionWindow(t, on, sessionTabs())); got != 4 {
+			t.Errorf("%s is %d rows, want 4", on, got)
+		}
 	}
 	long := notesTabs()
 	long[3].AgentNotes = nil
@@ -319,17 +319,21 @@ func TestSessionBlockHeight(t *testing.T) {
 	// Three rows of summary and question, a plan and five notes shown whole
 	// would be more than the cap, so it's the cap: 24.
 	tall := sessionWindow(t, "k", long)
-	if got := rows(tall); got != 18 {
+	if got := rows(tall); got != 2+questionRows+1 {
+		t.Errorf("one that asks is %d rows, want its question whole and a line", got)
+	}
+	open := func(h *harness) *harness { h.press("ctrl+b", "O"); return h }
+	if got := rows(open(tall)); got != 18 {
 		t.Errorf("a full block is %d rows without the keys, want 18", got)
 	}
 	tall.m.Focus(BlockSession)
 	if got := rows(tall); got != 24 {
 		t.Errorf("a full block is %d rows at 48 of column 2, want its cap of 24", got)
 	}
-	if got := rows(sessionWindowSize(t, 200, 46, "k", long)); got != 16 {
+	if got := rows(open(sessionWindowSize(t, 200, 46, "k", long))); got != 16 {
 		t.Errorf("at 44 rows of column 2 the block is %d rows, want 16", got)
 	}
-	if got := rows(sessionWindowSize(t, 200, 22, "k", long)); got != 7 {
+	if got := rows(open(sessionWindowSize(t, 200, 22, "k", long))); got != 7 {
 		t.Errorf("at 20 rows of column 2 the block is %d rows, want 7", got)
 	}
 	// The list above takes what's left and keeps its highlighted row.

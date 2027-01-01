@@ -266,11 +266,6 @@ func TestScrollBarDrawn(t *testing.T) {
 	if got := bar(); !strings.HasPrefix(got, "│") || !strings.HasSuffix(got, "┃") {
 		t.Errorf("at the bottom the bar is %q", got)
 	}
-	// The harness's words are wrapped clear of the bar, not cut by it.
-	h.press("g", "g")
-	if text := col2Text(h); !strings.Contains(text, "Now: esc back to Claude") || !strings.Contains(text, "the text box (5K1)") || strings.Contains(text, "and…") {
-		t.Errorf("the summary under the bar:\n%s", text)
-	}
 	h = decisionsWindow(t, boardSessions(), "1A1")
 	if strings.Contains(col2Text(h), "┃") {
 		t.Errorf("a bar on a list that fits:\n%s", col2Text(h))
@@ -386,15 +381,12 @@ func TestLongTitleCut(t *testing.T) {
 func TestCountsRowIsItsOwnKind(t *testing.T) {
 	h := decisionsWindow(t, boardSessions(), "5K1")
 	m, base := h.m, lipgloss.NewStyle()
-	if r := rowWith(t, colRows(h), "◌3"); r.Kind != lrCounts || m.listText(r, base) != m.stateText(r.Left, base) {
-		t.Errorf("the counts row: %+v", r)
-	}
 	words := listRow{Kind: lrText, Left: "◌3 ●1"}
 	if got, want := m.listText(words, base), base.Foreground(m.theme.Text).Render(words.Left); got != want {
 		t.Errorf("text like counts is drawn %q, want %q", got, want)
 	}
 	every := everythingWindow(t)
-	if r := rowWith(t, colRows(every), "◌5"); r.Kind != lrCounts {
+	if r := rowWith(t, colRows(every), "◌5"); r.Kind != lrCounts || every.m.listText(r, base) != every.m.stateText(r.Left, base) {
 		t.Errorf("Everything's counts row: %+v", r)
 	}
 }

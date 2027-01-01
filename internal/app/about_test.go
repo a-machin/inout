@@ -21,8 +21,8 @@ const panesAbout = "See two or more sessions side by side\nin one window."
 
 func leftsOf(rows []listRow) string { return strings.Join(colLefts(rows), "\n") }
 
-// A project's block says what it's about, then, quieter, what its main agent
-// is doing now, and never passes that off as what it's about.
+// A project's summary starts with what it's for, and never passes off what its
+// main agent last did or said as that.
 func TestProjectSaysWhatItsAbout(t *testing.T) {
 	tabs, projects := planned()
 	tabs[1].Record = &protocol.SessionRecord{Summary: "Everything is in local main.", Now: "prefix s being fixed after review"}
@@ -36,19 +36,19 @@ func TestProjectSaysWhatItsAbout(t *testing.T) {
 	}
 	aboutSays(h, "p", panesAbout)
 	rows = colRows(h)
-	want := "See two or more sessions side by\nside in one window.\nNow: prefix s being fixed after\nreview"
-	if got := leftsOf(rows[1:5]); got != want {
+	want := "See two or more sessions side by\nside in one window."
+	if got := leftsOf(rows[1:3]); got != want || rows[1].Dim || rows[2].Dim {
 		t.Fatalf("%q, want %q", got, want)
 	}
-	if rows[1].Dim || rows[2].Dim || !rows[3].Dim || !rows[4].Dim {
-		t.Error("what it's about should be plain and what's going on dim")
+	if got := leftsOf(rows); strings.Contains(got, "prefix s") {
+		t.Errorf("what its main agent last did stands for the project:\n%s", got)
 	}
 }
 
 // Without a main agent there's still the settings page.
 func TestNoAboutAndNoMainAgent(t *testing.T) {
 	h := colWindow(t, nil, []protocol.ProjectInfo{{ID: "p", Name: "New"}}, "p")
-	if got := leftsOf(colRows(h)[1:3]); got != "No description yet. ^b . adds one\nNo main agent running." {
+	if got := leftsOf(colRows(h)[1:2]); got != "No description yet. ^b . adds one" {
 		t.Errorf("%q", got)
 	}
 }

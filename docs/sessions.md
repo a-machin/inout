@@ -53,7 +53,9 @@ A row never moves to another heading while you're using the list: not while it o
 
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window ("How much a model can hold" in Settings).
 
-The Session block says more about the open session, or about a harness while its row is highlighted:
+The Session block, under the sessions list, is a line or two on the open session, or on a harness while its row is highlighted: what it's doing, its step of how many, and how full its context is (`◌ working 9m · step 3 of 5 · 24%`). A question or a flag shows whole. When it's the only one in its project, [the project's summary](projects.md#the-projects-summary) says what it's doing and the block doesn't say it again.
+
+Click the block, or go down to it from the end of the list, and it opens to say the rest. The prefix then `O` keeps it open for every session, and again closes it. Open, it has:
 
 - its state in words, with the tool it's running (`◌ working 2m · Edit text.go`)
 - how far its work has got and why (`Building: 3 files not committed, changed since its last tests`)
@@ -63,7 +65,7 @@ The Session block says more about the open session, or about a harness while its
 - the notes Claude has left, and how full its context is
 - once it has finished, what's known of the tests that failed in its last run of `scripts/test` (`Tests at 14:02: TestSaveDraft failed, and passes without its change`)
 
-It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record.
+Open, it takes up to three eighths of the column, and up to half while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record.
 
 Send a message with 3 to 20 separate things in it (numbered, or a line each starting with `-`) and the block keeps them as a list: "You said 5 things · 1 no answer · 4 done", then the ones not settled. The session is asked to answer each by its number, and InOut reads the answers from its reply. A point is only done when the reply says "done" or "answered" by its number, so one answered in other words shows as no answer. `p` on the block, or a click on the line, opens them in full with what the session said of each: `m` shows your whole message, `x` dismisses a point and `X` all of that message's. `?1` on the session's row means it finished with one of them unanswered, and goes with your next message. Points not settled stay until they are or you dismiss them. Messages with no list, or with more than 20 things, and what agents type aren't tracked. While token use is low the session isn't asked, so a point it doesn't happen to answer by number shows as "not matched". Asking takes about 90 tokens when your message has its own numbers. Without them the session is given some, which takes about 125 for 3 points and 340 for 20.
 

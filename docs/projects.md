@@ -12,6 +12,22 @@ In the sessions list the sessions that need you or are working come first, then 
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus and there's room, or what has the keys instead, such as "copy mode".
 
+### The project's summary
+
+The sessions list starts with where the project has got to, so you don't have to open a session to know:
+
+- what it's for, which is its description
+- how far it has got: `12 of 22 done, 5 going` counts the project's own cards on the board, once one has been started
+- how many decisions wait for you, whichever session asked, with the one that has held a session up longest (`◆ 2 decisions wait. Holding up 1C1`)
+- the sessions that need you for something else, and what for
+- the sessions at work
+- what finished last, from cards moved to done and `status` posts in the forum
+- what's next, the first card to do
+
+With one session open, or only the main agent, the project's work is that session's. So how far it has got, what's being done and what's next come from its plan. When a second one starts, the summary goes over to the project's own.
+
+InOut counts all of it, so nothing is asked of a model and it's the same with token use on low. What isn't known is left out. In a short window what has finished goes first, and the decisions that wait move over the bar.
+
 **Making one:** `n` in the projects list starts a new project. Type its name, and it starts with a main agent in the planner role. A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project the sessions list is on.
 
 **Archiving one:** `a` in the projects list closes its tabs (asking first), keeps its folder and moves it to Archived, where `u` restores it. A project that has been finished and quiet for a while archives itself, and then its tabs stay open, hidden with it (see `archiveAfterHours` in Settings and state).
