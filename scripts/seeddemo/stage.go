@@ -44,6 +44,7 @@ type step struct {
 
 // scene is one GIF: the session it starts in and what happens.
 type scene struct {
+	In     *demo // kitchen when it's left out
 	Start  string
 	Steps  []step
 	Length time.Duration

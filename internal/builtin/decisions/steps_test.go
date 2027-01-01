@@ -269,6 +269,9 @@ func TestAYesInThePaneRaisesTheSessionsStep(t *testing.T) {
 			}
 			handedOver(t, r)
 			waitStep(r, "t1", "p1", c.want)
+			if c.want == 4 {
+				p.until("what it decides now", func(s pane.Snapshot) bool { return s.Notice == "The session now decides everything it can." })
+			}
 			time.Sleep(50 * time.Millisecond)
 			s := threshold.NewSteps(r.dir)
 			if s.For("t1", "p1") != c.want || s.For("t2", "p1") != 2 {
@@ -335,6 +338,28 @@ func TestTheSameStepAgainIsToldAgain(t *testing.T) {
 	two := told(host, 2)
 	if len(two) != 2 || two[0]["text"] != two[1]["text"] || two[0]["id"] == two[1]["id"] {
 		t.Errorf("told %v, want the same line under two ids", two)
+	}
+}
+
+// What t in a pane says it did, which the user reads: what is decided, by name.
+func TestChangingAStepInThePaneSaysWhatItDecides(t *testing.T) {
+	k, _, _ := keeperRig(t, resting)
+	k.Start()
+	for _, want := range []string{
+		"This project now decides all but what's hard to undo. Claude takes its own calls on anything else.",
+		"This project now decides everything it can. Claude takes its own calls on everything that stays on this Mac.",
+		"This project now decides nothing. Claude takes none of its own calls. This session keeps its own: it decides everything it can.",
+	} {
+		if strings.Contains(want, "keeps its own") {
+			k.Set("", "t1", 4)
+		}
+		said, err := k.Next("p1", "t1")
+		if err != nil || said != want {
+			t.Errorf("said %q %v, want %q", said, err, want)
+		}
+	}
+	if said, err := k.Next("", "t1"); err != nil || said != "This session now decides nothing. Claude takes none of its own calls." {
+		t.Errorf("said %q %v", said, err)
 	}
 }
 

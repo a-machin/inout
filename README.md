@@ -91,7 +91,7 @@ InOut runs as you, and so does every agent in it. It guards against an agent's m
 
 ## Known limits
 
-- This is a first release, used mostly on a Mac so far. It's built for Linux too, but this release hasn't been tested there.
+- It's new, and changes often. It's been used mostly on a Mac so far. It's built for Linux too, but hasn't been tested there yet.
 - Main agents, summaries and weekly suggestions work only with Claude Code.
 - It wants a wide window: 140 columns shows everything. Under that the projects list gets narrower, under 120 both lists become a thin strip, and under 86 only the session shows.
 - Codex support is written from Codex's own documentation and help, and hasn't been tried in a real session. It doesn't pick up its conversation after a restart unless you [add a hook](docs/agents.md).

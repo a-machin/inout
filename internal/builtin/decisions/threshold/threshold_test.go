@@ -232,7 +232,7 @@ func TestAskingForAStepIsNeverTaken(t *testing.T) {
 }
 
 func TestStepNames(t *testing.T) {
-	if StepName(4) != "4 Everything it can" || StepName(1) != "1 Nothing" {
+	if Decides(4) != "decides everything it can" || Decides(3) != "decides all but what's hard to undo" || Decides(1) != "decides nothing" {
 		t.Fatal("names")
 	}
 	for s := Step(1); s <= 4; s++ {

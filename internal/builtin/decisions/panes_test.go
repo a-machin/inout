@@ -343,7 +343,7 @@ func TestStepCycles(t *testing.T) {
 	for _, want := range []int{3, 4, 1, 2} {
 		p.act(pane.Action{Do: "step", Project: "p1", Tab: "t1"})
 		s := p.until("the next step", func(s pane.Snapshot) bool { return s.Step == want })
-		if len(s.Every) != 1 || s.Every[0].Name != "InOut" || s.Every[0].Step != want {
+		if len(s.Every) != 1 || s.Every[0].Name != "InOut" || s.Every[0].Step != want || s.Every[0].Decides != s.Decides || s.Decides != threshold.Decides(threshold.Step(want)) {
 			t.Errorf("every %+v", s.Every)
 		}
 		if got := threshold.NewSteps(r.dir).For("t1", "p1"); int(got) != want {

@@ -7,7 +7,7 @@ import (
 func everyFixture() []Project {
 	counter = 30
 	return []Project{
-		{Name: "InOut", Step: 2, StepName: "The easy ones", Tabs: []EveryTab{
+		{Name: "InOut", Step: 2, Decides: "decides the easy ones", Tabs: []EveryTab{
 			{ID: "t2", Number: 2, Name: "🗳 Decisions plugin", ProjectID: "p1", Session: "s2", Decisions: []Decision{mk(title("Pane layout")), mk(title("Tab badge"))}},
 			{ID: "t3", Number: 3, Name: "🎛 Top bar", Session: "s3", Calls: 2},
 		}},
@@ -20,7 +20,7 @@ func everyFixture() []Project {
 func TestEveryDrawsProjectsThenTabsThenClosedSessions(t *testing.T) {
 	out := everyLines(everyFixture(), "", 60, true)
 	want := []string{
-		"■ InOut · step 2, The easy ones",
+		"■ InOut · decides the easy ones",
 		"  2 🗳 Decisions plugin · 2 waiting",
 		"▌    d31  Pane layout",
 		"▌    d32  Tab badge",
@@ -38,11 +38,23 @@ func TestEveryDrawsProjectsThenTabsThenClosedSessions(t *testing.T) {
 	eq(t, "first", out.First, "row:/d31")
 	eq(t, "a row's target", out.Targets["row:/d32"], target{Project: "InOut", ProjectID: "p1", Step: 2, Tab: "t2", Session: "s2"})
 	eq(t, "a closed row's target", out.Targets["row:/f/cp/d33"], target{Project: "invoice-tools", Closed: true, Session: "s9"})
-	if s := seg(out, "■ InOut · step 2, The easy ones"); s == nil || !s.Style.Bold {
+	if s := seg(out, "■ InOut · decides the easy ones"); s == nil || !s.Style.Bold {
 		t.Errorf("project heading %+v", s)
 	}
 	if n := len(out.Foot); n != 2 || out.Foot[1].Text() != "enter open · g go to tab · t step · h hide · tab this tab" {
 		t.Errorf("foot:\n%s", out)
+	}
+}
+
+// A session on a step of its own says what it decides, in the project's words. None
+// gives a step's number, which reads as a plan's progress.
+func TestEverySaysWhatASessionOnItsOwnStepDecides(t *testing.T) {
+	every := []Project{{Name: "InOut", Step: 4, Decides: "decides everything it can", Tabs: []EveryTab{{ID: "t2", Number: 2, Name: "Top bar", Step: 1, Decides: "decides nothing"}}}}
+	out := everyLines(every, "", 80, true)
+	for _, want := range []string{"■ InOut · decides everything it can", "  2 Top bar · nothing waiting · decides nothing"} {
+		if !hasText(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
 	}
 }
 
