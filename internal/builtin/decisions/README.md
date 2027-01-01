@@ -105,7 +105,7 @@ An agent can't raise a step by where it puts a session:
 | You open it | The project's |
 | You move it | The project's, unless you've set the session its own |
 | A plugin opens it, or InOut can't say who did | No higher than step 2, or the step it had if it's a closed session brought back |
-| Claude is started in a tab that's already open, and InOut can't say who by | No higher than step 2, or the step the tab was on if that's lower. It keeps that when somebody known starts Claude in it later, if it's a closed session brought back |
+| Claude is started in a tab that's already open, and InOut can't say who by | No higher than step 2, or the step the tab was on if that's lower. If it's a closed session brought back, it keeps that when another tab starts Claude in it later |
 | It's moved and InOut can't say who did | It keeps the step it was on if that's lower than the project's |
 
 A move the plugin didn't see (it was off, or several came at once) counts as an agent's when it can't tell, so a session can be on a lower step than it should be, which the slider puts right. It can still miss a few, as InOut only says where a session was last: an agent moving one three times or more unseen, through a project on a lower step in the middle, a session whose starter moved unseen, and one closed and reopened twice unseen, which loses the step you set for it. It keeps the last 500 closed tabs, so once a closed shell on step 1 is older than those, what it started can go up to step 2. And a session InOut couldn't say who moved or reopened, but that was right to stay on step 4, leaves its tab on 4 for the next Claude started there by nobody known.
