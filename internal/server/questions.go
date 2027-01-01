@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -28,7 +29,7 @@ func rowsOf(tm *term.Term) (rows []string, at int) {
 func near(rows []string, at, n int) (out []string) {
 	if at >= 0 && at < len(rows) {
 		out = append(out, rows[at])
-		if promptEnd.MatchString(rows[at]) {
+		if promptEnd().MatchString(rows[at]) {
 			return out
 		}
 	}
@@ -45,6 +46,13 @@ func bare(row string) string {
 	return strings.Trim(row, " │┃|╎┌┐└┘├┤╭╮╰╯─━")
 }
 
+// onceRegexp is a pattern made when it's first used. Every inout that starts sets up
+// what this package has, each tab's holder and each hook too, and few ask anything of a
+// screen.
+func onceRegexp(pattern string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })
+}
+
 const (
 	askRows    = 4  // where a question can be, from the bottom
 	choiceRows = 12 // and a list of choices
@@ -53,25 +61,25 @@ const (
 var (
 	// promptEnd is a prompt with nothing typed at it, a shell's or psql's say. A lone >
 	// is where some programs have an answer typed.
-	promptEnd = regexp.MustCompile(`(^\s*[$#%]|\S.*[$#%>])\s*$|^>>>`)
+	promptEnd = onceRegexp(`(^\s*[$#%]|\S.*[$#%>])\s*$|^>>>`)
 	// asksHere is a row that ends in a question: "Go on?", "overwrite b? (y/n [n])",
 	// "Is this OK? (yes)", "Press RETURN to continue".
-	asksHere = regexp.MustCompile(`(?i)(\?|[\[(](yn|y|yes|n|no)([/|,][a-z\[\]]+)*( ?[\[(][a-z]+[\])])?[\])]|\b(press|type|enter|hit)\b.*\b(confirm|continue|proceed|accept|agree|approve|cancel|abort|delete)\b.*|\bonly 'yes' will be accepted\b.*)[\s:>›❯.]*$`)
+	asksHere = onceRegexp(`(?i)(\?|[\[(](yn|y|yes|n|no)([/|,][a-z\[\]]+)*( ?[\[(][a-z]+[\])])?[\])]|\b(press|type|enter|hit)\b.*\b(confirm|continue|proceed|accept|agree|approve|cancel|abort|delete)\b.*|\bonly 'yes' will be accepted\b.*)[\s:>›❯.]*$`)
 	// shellAsksYou is a shell's own yes or no, as zsh's before "rm *". A prompt can end
 	// in ? as well.
-	shellAsksYou = regexp.MustCompile(`(?i)[\[(](nyae|yn|ny|y/n)[\])][\s:?]*$`)
+	shellAsksYou = onceRegexp(`(?i)[\[(](nyae|yn|ny|y/n)[\])][\s:?]*$`)
 	// choosesHere is a row that starts as a question or a choice does. onePicked and oneOther are
 	// the picked and the others of a list, which only count beside each other: a test
 	// run has rows that start with either.
-	choosesHere = regexp.MustCompile(`^(\? +\S|[◻◼] +\S|● .*○)`)
-	onePicked   = regexp.MustCompile(`^[●◉] +\S`)
-	oneOther    = regexp.MustCompile(`^[○◯] +\S`)
+	choosesHere = onceRegexp(`^(\? +\S|[◻◼] +\S|● .*○)`)
+	onePicked   = onceRegexp(`^[●◉] +\S`)
+	oneOther    = onceRegexp(`^[○◯] +\S`)
 	// pickedFile is a file's name after ❯, as vitest has.
-	pickedFile = regexp.MustCompile(`❯\s+\S*(/|:\d)`)
+	pickedFile = onceRegexp(`❯\s+\S*(/|:\d)`)
 	// pythonLine is a line of code at python's prompt.
-	pythonLine = regexp.MustCompile(`^(>>>|\.\.\.)`)
+	pythonLine = onceRegexp(`^(>>>|\.\.\.)`)
 	// lettered is an answer to pick by its letter: "[O]pen Read-Only, (E)dit anyway".
-	lettered = regexp.MustCompile(`[\[(][A-Za-z][\])][a-z]`)
+	lettered = onceRegexp(`[\[(][A-Za-z][\])][a-z]`)
 )
 
 // secretAsked names something secret. "code" needs a word with it, as countries have one.
@@ -80,20 +88,20 @@ const secretAsked = `(?i)(^|[^a-z])(password|passphrase|passcode|pin|otp|2fa|tok
 var (
 	// secretHere is a row that asks for something secret, with nothing typed after it but
 	// what hides it.
-	secretHere = regexp.MustCompile(secretAsked + `('[^']*'|"[^"]*"|[^:?›'"])*[:?›]\s*(\[(input is )?hidden\])?[\s*•●▪]*$`)
+	secretHere = onceRegexp(secretAsked + `('[^']*'|"[^"]*"|[^:?›'"])*[:?›]\s*(\[(input is )?hidden\])?[\s*•●▪]*$`)
 	// secretBox is a box or a step with something secret as its heading.
-	secretBox = regexp.MustCompile(`^\s*[┌╭◆].*` + secretAsked)
+	secretBox = onceRegexp(`^\s*[┌╭◆].*` + secretAsked)
 	// hiddenTyping is a row with nothing on it but what hides what's typed.
-	hiddenTyping = regexp.MustCompile(`^[\s*•●▪_]*$`)
+	hiddenTyping = onceRegexp(`^[\s*•●▪_]*$`)
 )
 
 // showsAsk is whether a program whose screen is rows, with its cursor on row at, seems
 // to ask something.
 func showsAsk(rows []string, at int) bool {
-	asks := func(row string) bool { return asksHere.MatchString(bare(row)) }
+	asks := func(row string) bool { return asksHere().MatchString(bare(row)) }
 	// A shell's own prompt can be ❯ too, at the edge.
 	chooses := func(row string) bool {
-		return picked.MatchString(row) && !pickedFile.MatchString(row) || choosesHere.MatchString(bare(row))
+		return picked.MatchString(row) && !pickedFile().MatchString(row) || choosesHere().MatchString(bare(row))
 	}
 	choices := near(rows, at, choiceRows)
 	if slices.ContainsFunc(near(rows, at, askRows), asks) || slices.ContainsFunc(choices, chooses) || asksSecret(rows, at) {
@@ -101,7 +109,7 @@ func showsAsk(rows []string, at int) bool {
 	}
 	for i := 1; i < len(choices); i++ {
 		a, b := bare(choices[i-1]), bare(choices[i])
-		if onePicked.MatchString(a) && oneOther.MatchString(b) || oneOther.MatchString(a) && onePicked.MatchString(b) {
+		if onePicked().MatchString(a) && oneOther().MatchString(b) || oneOther().MatchString(a) && onePicked().MatchString(b) {
 			return true
 		}
 	}
@@ -115,8 +123,8 @@ func asksSecret(rows []string, at int) bool {
 		return true
 	}
 	for _, r := range slices.Backward(rows) {
-		if !hiddenTyping.MatchString(bare(r)) {
-			return isSecret(r) || secretBox.MatchString(r)
+		if !hiddenTyping().MatchString(bare(r)) {
+			return isSecret(r) || secretBox().MatchString(r)
 		}
 	}
 	return false
@@ -124,17 +132,17 @@ func asksSecret(rows []string, at int) bool {
 
 func isSecret(row string) bool {
 	row = bare(row)
-	return secretHere.MatchString(row) && !pythonLine.MatchString(row)
+	return secretHere().MatchString(row) && !pythonLine().MatchString(row)
 }
 
 // choicesShown is what a question says can be typed, as in "Go on? [y/N]", or is taken if
 // nothing is.
-var choicesShown = regexp.MustCompile(`^(\s*(\[[^\]]*\]|\([^)]*\)))+\s*[:?›>]?`)
+var choicesShown = onceRegexp(`^(\s*(\[[^\]]*\]|\([^)]*\)))+\s*[:?›>]?`)
 
 // beganAnswer is whether row is a question with something typed after it.
 func beganAnswer(row string) bool {
 	for i, r := range row {
-		if r == ' ' && strings.TrimSpace(choicesShown.ReplaceAllString(row[i:], "")) != "" && asksHere.MatchString(row[:i]) {
+		if r == ' ' && strings.TrimSpace(choicesShown().ReplaceAllString(row[i:], "")) != "" && asksHere().MatchString(row[:i]) {
 			return true
 		}
 	}
@@ -160,5 +168,5 @@ func editorAsks(rows []string, at int) bool {
 		return false
 	}
 	letters := strings.Join(rows[max(at-3, 0):at+1], " ")
-	return editorSecret(rows, at) || len(lettered.FindAllString(letters, 2)) == 2
+	return editorSecret(rows, at) || len(lettered().FindAllString(letters, 2)) == 2
 }
