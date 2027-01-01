@@ -708,6 +708,18 @@ func TestTheReasonBoxIsOneLine(t *testing.T) {
 	}
 }
 
+// A reason goes as it was typed: two spaces, a full-width one and a joined emoji.
+func TestTheReasonIsSentAsTyped(t *testing.T) {
+	const why = "two  spaces,\u3000a wide one and \U0001f469\u200d\U0001f373"
+	m, a := inPanel(t, panelSnap(impact("easy-to-undo")))
+	m, _ = ovPress(t, m, "1", "enter")
+	m = typeText(t, m, why)
+	_, _ = ovPress(t, m, "enter")
+	if r := lastAct(t, a).Reason; r != why {
+		t.Errorf("reason %q, want %q", r, why)
+	}
+}
+
 // Not sure asks Claude to explain, which isn't going against its pick.
 func TestNotSureNeverAsksWhy(t *testing.T) {
 	m, a := inPanel(t, panelSnap(impact("easy-to-undo"), func(d *Decision) { d.Options[2].Label = "Not sure, explain more" }))

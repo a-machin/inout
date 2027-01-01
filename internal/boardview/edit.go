@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
@@ -45,7 +46,7 @@ type editor struct {
 }
 
 func (e *editor) text() board.Text {
-	return board.Text{Title: strings.TrimSpace(e.title.Value()), Notes: strings.TrimSpace(e.notes.Value())}
+	return board.Text{Title: unseen.TypedLine(e.title.Value()), Notes: strings.TrimSpace(e.notes.Value())}
 }
 
 // changed reports whether there's something in it that isn't on the card.
@@ -58,7 +59,7 @@ func (e *editor) from(was board.Text) { e.was, e.shown = was, asBoxed(was) }
 func asBoxed(t board.Text) board.Text {
 	notes := textbox.New(textbox.Opts{MaxLines: 1})
 	notes.SetValue(t.Notes)
-	return board.Text{Title: strings.Join(strings.Fields(t.Title), " "), Notes: strings.TrimSpace(notes.Value())}
+	return board.Text{Title: unseen.TypedLine(t.Title), Notes: strings.TrimSpace(notes.Value())}
 }
 
 func (e *editor) draft() Draft {
@@ -89,7 +90,7 @@ func (m *Model) typing() bool { return m.box != nil || m.edit != nil }
 func (m *Model) begin(e *editor, text board.Text) {
 	e.title = textbox.New(textbox.Opts{MaxLines: titleRows})
 	e.notes = textbox.New(textbox.Opts{MaxLines: 1})
-	e.title.SetValue(strings.Join(strings.Fields(text.Title), " "))
+	e.title.SetValue(unseen.TypedLine(text.Title))
 	e.notes.SetValue(text.Notes)
 	e.goTo(false)
 	m.edit = e
@@ -200,7 +201,6 @@ func (m *Model) editPaste(msg tea.PasteMsg) tea.Cmd {
 func (m *Model) save() tea.Cmd {
 	e := m.edit
 	text := e.text()
-	text.Title = strings.Join(strings.Fields(text.Title), " ")
 	if e.ref != "" && !e.changed() {
 		m.dropDraft(e.draft())
 		m.closeEditor()

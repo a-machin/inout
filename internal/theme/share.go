@@ -27,7 +27,7 @@ func Share(files configfile.Folder, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := configfile.Change{Key: "name", Value: CleanName(f.Name)}
+	name := configfile.Change{Key: "name", Value: KeptName(f.Name)}
 	own := 0
 	for _, l := range f.Layers {
 		if l.Own {

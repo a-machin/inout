@@ -4,18 +4,21 @@ package app
 // just made, one someone sent, or one of the person's renamed.
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // themeName is a name being typed.
 type themeName struct {
 	input       *Input
 	title, note string
+	was         string       // the name it opened with
 	shows       *theme.Theme // the theme it's for, nil for the selected one
 	// save writes the theme under a name and gives its id. use is whether the
 	// window then takes it. save runs beside Update (fileWork).
@@ -29,7 +32,7 @@ func (m *Model) nameTheme(n *themeName, name string) {
 		m.themes.said = "This window has no folder to keep a theme of yours in."
 		return
 	}
-	n.input = NewInput(name, m.set.Vim)
+	n.input, n.was = NewInput(name, m.set.Vim), name
 	m.themes.name = n
 	m.settingsPage.aside = false
 }
@@ -47,7 +50,7 @@ func (m *Model) themeRename() {
 	}
 	disk := m.files.themes
 	m.nameTheme(&themeName{title: "Rename " + r.Name, note: "The file keeps its name, " + r.ID + ".json.",
-		save: func(name string) (string, error) { return r.ID, theme.Rename(disk, r.ID, name) }}, r.Name)
+		save: func(name string) (string, error) { return r.ID, theme.Rename(disk, r.ID, name) }}, cmp.Or(r.called, r.Name))
 }
 
 func (m *Model) themeNameKey(k, text string) tea.Cmd {
@@ -59,9 +62,13 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 	case Editing:
 		return nil
 	}
-	name := theme.CleanName(n.input.Value())
+	name := unseen.TypedLine(n.input.Value())
 	if name == "" {
 		p.said = "It needs a name."
+		return nil
+	}
+	if why := theme.TooLong(name); why != "" && name != n.was { // one it opened with can have a number after it
+		p.said = why
 		return nil
 	}
 	save := func() (string, error) { return n.save(name) }
@@ -77,7 +84,7 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 		return nil
 	}
 	m.themeWrite(save, func(got string) string {
-		if got != name {
+		if name := theme.CleanName(name); got != name {
 			return "There's already a " + name + ", so it's saved as " + got + "."
 		}
 		return "Saved as " + got + "."

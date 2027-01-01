@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/decisions/pane"
 	"github.com/AaronMachin/inout/internal/builtin/decisions/store"
 	"github.com/AaronMachin/inout/internal/builtin/decisions/tools"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What the user does on a decision and in Claude's calls, applied by serve with the
@@ -831,7 +832,7 @@ func (h *panes) withdraw(window string, a pane.Action) {
 		tab = t.ID
 	}
 	h.deps.holds.HoldKind(deliver.HoldWithdraw, h.tabOn(window), tab, d.Session, []string{key}, []string{d.ID}, func(hd deliver.Hold) {
-		h.withdrawHeld(window, hd, st, strings.TrimSpace(a.Reason))
+		h.withdrawHeld(window, hd, st, unseen.Typed(a.Reason))
 	})
 	h.changed()
 }

@@ -17,7 +17,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -72,9 +71,8 @@ func problemAbout(problem, key string) bool { return strings.Contains(problem, "
 // has, its name and repo, among the settings a project can have.
 func (m *Model) projectPageRows(id string) []settingRow {
 	info := m.projectInfo(id)
-	called, hidden := noneHidden(info.Name) // the value is what's edited, so it can't say so itself
-	name := settingRow{key: "name", label: "Name", kind: rowText, value: claude.OneLine(called),
-		about: "What the project is called everywhere in InOut." + unseen.Note(hidden)}
+	name := settingRow{key: "name", label: "Name", kind: rowText, value: unseen.TypedLine(info.Name),
+		about: "What the project is called everywhere in InOut."}
 	if isHome(info) {
 		name.kind, name.value, name.about = rowFixed, m.projectName(id), "This is the repo's own project, so it's named after the repo's folder."
 	}
@@ -300,6 +298,9 @@ func (m *Model) settingWords(r settingRow, v any) string {
 	}
 	switch v := v.(type) {
 	case string:
+		if r.project != "" && r.key == "name" {
+			v = cleanLine(v) // it's kept as it was typed
+		}
 		return cmp.Or(v, r.empty)
 	case []string:
 		return strings.Join(v, " ")
@@ -387,7 +388,12 @@ func (m *Model) projectSave(r settingRow, v any) {
 // has taken it.
 func (m *Model) projectTyped(r settingRow, typed string) {
 	p := m.settingsPage
-	if typed == strings.TrimSpace(p.opened) {
+	tidy := strings.TrimSpace
+	if r.key == "name" {
+		tidy = unseen.TypedLine // a name can begin with a space of its own
+	}
+	typed = tidy(typed)
+	if typed == tidy(p.opened) {
 		// Untouched: what's from the main settings stays theirs, and a change
 		// made elsewhere meanwhile stands.
 		p.input, p.box = nil, nil

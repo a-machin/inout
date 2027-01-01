@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // escAfter is how soon after esc has closed Settings another is one too many.
@@ -126,7 +127,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 				refused = m.setCarry(typed)
 			} else if m.budgeting != "" {
 				refused = m.setBudget(m.budgeting, typed)
-			} else if name := strings.TrimSpace(m.input.Value()); name != "" {
+			} else if name := unseen.TypedLine(typed); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
 			}
 			if refused != "" {

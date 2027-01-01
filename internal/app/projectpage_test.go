@@ -205,10 +205,10 @@ func TestProjectPageRefusedName(t *testing.T) {
 	h := projectPage(t)
 	goToRow(t, h, "Name")
 	h.press("enter")
-	h.typed(" two")
+	h.typed(" two\u3000")
 	h.press("enter")
 	m := sentSet(t, h)
-	if m.Name != "name" || !strings.HasSuffix(m.Text, " two") {
+	if m.Name != "name" || !strings.HasSuffix(m.Text, " two\u3000") {
 		t.Fatalf("it sent %+v", m)
 	}
 	h.server(protocol.Message{Type: protocol.TypeError, ID: m.ID, Text: `another project is called "Panes two"`})

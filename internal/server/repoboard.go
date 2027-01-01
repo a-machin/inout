@@ -339,7 +339,7 @@ func (s *Server) boardNamed(r store.TabRecord, name string, old bool) (string, e
 	}
 	for _, same := range []func(p work.Project) bool{
 		func(p work.Project) bool { return p.ID == name },
-		func(p work.Project) bool { return strings.EqualFold(p.Name, name) },
+		func(p work.Project) bool { return work.SameName(p.Name, name) },
 	} {
 		var found []work.Project
 		for _, p := range live {

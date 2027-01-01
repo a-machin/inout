@@ -215,7 +215,7 @@ func (m *Model) noPins() {
 // leaves copy mode.
 func (m *Model) takeRegionFor(r region, id string) {
 	m.takeJob(&copyJob{tab: m.scroll.tab, owner: m.focused, use: takeCommand, region: r,
-		command: id, source: m.sourceOf(m.scroll.tab)})
+		command: id, source: cmp.Or(m.sourceOf(m.scroll.tab), "a selection")}) // with none it counts as typed
 }
 
 // sourceOf is where text from terminal id comes from: its running command,

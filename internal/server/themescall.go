@@ -104,6 +104,9 @@ func (s *Server) themesDone(caller string, a themesAsked) (any, error) {
 	default:
 		return nil, fmt.Errorf("no action is called %q: make, change, rename, delete or undo, and none lists them", a.Action)
 	}
+	if err := showsAll(a.Name); err != nil {
+		return nil, err
+	}
 	if a.Action != "undo" && a.Change != "" {
 		return nil, errors.New("change goes with undo")
 	}
@@ -213,7 +216,7 @@ func makeTheme(files configfile.Folder, from, name string, colours map[string]st
 				called = "My theme" // its id comes from it
 			}
 		}
-		id, err := copied.Save(cmp.Or(theme.CleanName(name), called))
+		id, err := copied.Save(cmp.Or(theme.KeptName(name), called))
 		if err != nil || len(colours) == 0 {
 			return id, err
 		}
@@ -231,7 +234,7 @@ func makeTheme(files configfile.Folder, from, name string, colours map[string]st
 	for name, c := range colours {
 		d.Set(name, c)
 	}
-	return d.Save(cmp.Or(theme.CleanName(name), d.Name))
+	return d.Save(cmp.Or(theme.KeptName(name), d.Name))
 }
 
 // ownTheme is the text of the user's file for theme id, nil for none.

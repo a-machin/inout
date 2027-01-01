@@ -293,3 +293,14 @@ func TestMarkForgives(t *testing.T) {
 		}
 	}
 }
+
+func TestAddLineKeepsWhatWasTyped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "20261205-abcd.md")
+	const typed = "10\u00a0000 kr  \u05d0\u200f(1)"
+	if err := AddLine(path, typed, at); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, path); got != "- 09:07 "+typed+"\n" {
+		t.Errorf("got %+q", got)
+	}
+}

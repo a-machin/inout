@@ -103,7 +103,7 @@ func (f *saveForm) answered(m *Model, why string) {
 		return
 	}
 	m.CloseFloat()
-	name := strings.Join(strings.Fields(f.boxes[0].Value()), " ")
+	name := cleanWhole(f.boxes[0].Value())
 	if f.remove {
 		m.notice = "Removed " + cleanWhole(f.was.Name)
 		return

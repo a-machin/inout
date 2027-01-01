@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // tabNumberScore ranks a tab found by its number above any name match.
@@ -1230,8 +1231,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
 		if it.arg != "" && it.action == keys.RenameTab && m.shell.float == nil {
-			if m.focused != "" && !m.staysPut(m.focused) {
-				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
+			if name := unseen.TypedLine(it.arg); name != "" && m.focused != "" && !m.staysPut(m.focused) {
+				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: name})
 			}
 			return nil
 		}

@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -553,7 +554,11 @@ func startableRole(name string) (roles.Role, error) {
 // project-grow share; only the last two give key main.
 func (s *Server) openSession(caller string, role roles.Role, o Opening) (*Tab, error) {
 	o.Kind, o.Role = "claude", role
-	o.Key, o.Title = claude.OneLine(o.Key), claude.OneLine(o.Title)
+	title := claude.OneLine
+	if caller == "" { // the user's, such as a project's name
+		title = unseen.TypedLine
+	}
+	o.Key, o.Title = claude.OneLine(o.Key), title(o.Title)
 	o.Name = strings.TrimSpace(o.Key + " " + o.Title)
 	if o.Key == "" {
 		o.Name = role.Label

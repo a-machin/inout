@@ -742,7 +742,7 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 
 func (f *changesFloat) Paste(m *Model, text string) bool {
 	if f.filter != nil {
-		f.filter.Insert(cleanWhole(text))
+		f.filter.Insert(pastedSearch(text))
 		f.top, f.moved = 0, true
 	}
 	return true

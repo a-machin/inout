@@ -41,7 +41,7 @@ func (m *Model) projectSettingsArrived(now []protocol.ProjectSettings) {
 	for _, p := range now {
 		for _, problem := range p.Problems {
 			if !slices.Contains(was[p.ID], problem) {
-				said = append(said, p.Name+"'s "+problem)
+				said = append(said, cleanLine(p.Name)+"'s "+problem)
 			}
 		}
 	}

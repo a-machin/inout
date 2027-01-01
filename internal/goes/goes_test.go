@@ -11,7 +11,7 @@ func filter() Ask {
 
 func TestTidy(t *testing.T) {
 	a, err := filter().Tidy()
-	if err != nil || a.Name != "Recipe filter" || strings.Join(a.Ways, "|") != "A float|A row on top|A page" {
+	if err != nil || a.Name != "Recipe  filter" || strings.Join(a.Ways, "|") != "A float|A row on top|A page" {
 		t.Fatalf("%+v, %v", a, err)
 	}
 	for why, change := range map[string]func(*Ask){
@@ -30,6 +30,25 @@ func TestTidy(t *testing.T) {
 		if _, err := a.Tidy(); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%q gave %v", why, err)
 		}
+	}
+}
+
+// What the user types stays as it is, but for what a terminal would act on.
+func TestTidyKeepsWhatIsTyped(t *testing.T) {
+	const persian, family, chinese = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\U0001f469\u200d\U0001f467", "\u3000\u3000\u4f60\u597d"
+	job := chinese + "  two  spaces\n\tand a tab\u00a0" + family + "\nodd\u200bone"
+	a, err := Ask{Name: "a " + persian, Job: "\n" + job + " \r\n", Ways: []string{family + "  " + persian, "b\u200bc\nd", "\u200b", "e\x1b[31m"}}.Tidy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != "a "+persian || a.Job != job || strings.Join(a.Ways, "|") != family+"  "+persian+"|b\u200bc d|e[31m" {
+		t.Errorf("it became %+q", a)
+	}
+	if again, err := a.Tidy(); err != nil || again.Name != a.Name || again.Job != a.Job || strings.Join(again.Ways, "|") != strings.Join(a.Ways, "|") {
+		t.Errorf("tidied again it became %+q, %v", again, err)
+	}
+	if _, err := (Ask{Name: "\u200b", Job: "x", Ways: []string{"a", "b"}}).Tidy(); err == nil {
+		t.Error("a name with nothing to see in it is taken")
 	}
 }
 

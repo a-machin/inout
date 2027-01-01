@@ -136,6 +136,7 @@ func TestGoesRefusedBeforeAsking(t *testing.T) {
 		"needs --direction":          with(filterGoes(), "size", "large"),
 		"a branch taken-go-2":        with(filterGoes(), "name", "Taken"),
 		"-folder-go-1 already":       with(filterGoes(), "name", "Folder"),
+		"on line 1, after \"Tag\"":   with(filterGoes(), "name", "Tag\u200bs"),
 		"has to start in a git repo": with(filterGoes(), "cwd", t.TempDir()),
 	} {
 		if _, asked, fail := yesCall(t, srv, "goes", caller, askYes, args); !strings.Contains(fail, want) || len(asked) != 0 {
@@ -147,6 +148,43 @@ func TestGoesRefusedBeforeAsking(t *testing.T) {
 	}
 	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, with(with(filterGoes(), "size", "large"), "direction", "A filter, not a search"))
 	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "you said about it: “A filter, not a search”")
+}
+
+// A session's words are cleaned with a note, and the user's in the form stay as typed.
+func TestGoesWordsThatDontShow(t *testing.T) {
+	srv, ts, caller, _ := goesWorld(t)
+	ways := []string{"A\u200b float", "A page"}
+	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, with(with(filterGoes(), "job", "Fix\u200b it"), "ways", ways))
+	askedOnce(t, asked, "Start 2 sessions on Recipe filter, each going about it differently?", "Fix it (1 hidden character taken out)\n1. A float (1 hidden character taken out)")
+
+	// With nothing in it to see it's as if it wasn't given.
+	for want, args := range map[string]map[string]any{
+		"at least 2 ways":  with(filterGoes(), "ways", []string{"\u200b", "A page"}),
+		"it needs the job": with(filterGoes(), "job", "\u200b"),
+	} {
+		if _, asked, fail := yesCall(t, srv, "goes", caller, askNo, args); !strings.Contains(fail, want) || len(asked) != 0 {
+			t.Errorf("want %q: %q, asked %d times", want, fail, len(asked))
+		}
+	}
+
+	c := windowOn(t, srv, caller)
+	g := protocol.Goes{Name: "Tag\u200bs", Job: "Fix\u200b it", Ways: ways}
+	ask := func(do string) protocol.Goes {
+		t.Helper()
+		g.Do = do
+		sent := g
+		c.send(protocol.Message{Type: protocol.TypeGoes, ID: do, Tab: caller, Project: "recipes", Goes: &sent})
+		return *c.next("the answer to "+do, func(m protocol.Message) bool { return m.Type == protocol.TypeGoes && m.ID == do }).Goes
+	}
+	g.Plan = ask(protocol.GoesCheck).Plan
+	if got := ask(protocol.GoesStart); got.Why != "" || got.Set == "" {
+		t.Fatalf("the form's gave %+v", got)
+	}
+	set := srv.goesCopy()[0]
+	all := strings.Join(ts.Get(set.Goes[0].Tab).Record.Argv, "\n")
+	if set.Name != "Tag\u200bs" || set.Goes[0].Way != ways[0] || !strings.Contains(all, "Fix\u200b it") || !strings.Contains(all, ways[0]) {
+		t.Errorf("the form's are %+v, started with %+q", set, all)
+	}
 }
 
 // With one worktree that can't be made none is started, and those made go.
@@ -183,7 +221,7 @@ func TestGoesYesWhenTheFiguresMove(t *testing.T) {
 func TestGoesJobCantHideTheCost(t *testing.T) {
 	srv, _, caller, _ := goesWorld(t)
 	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, with(filterGoes(), "job", "Fix a typo\x00"))
-	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "Fix a typo\n1. A float", "about 3 times what one session would use on it")
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "Fix a typo (1 hidden character taken out)\n1. A float", "about 3 times what one session would use on it")
 }
 
 func TestGoesThatCantBeSaved(t *testing.T) {

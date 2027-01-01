@@ -1662,6 +1662,13 @@ func TestCommandRuns(t *testing.T) {
 	if got := heard(msgs, "command/run")[2]; got["ask"] != "client-1/ask-1" {
 		t.Fatalf("command/run with an ask %v", got)
 	}
+	// What the user typed in the palette is known as theirs, and a selection isn't.
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.reset", Tab: id, Text: "picked\u200b", Source: "go test"})
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.reset", Tab: id, Text: " typed\u200b "})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 5 })
+	if got := srv.lastTyped("fake"); !slices.Equal(got, []string{"typed\u200b"}) {
+		t.Fatalf("the user's own words are %+q", got)
+	}
 
 	waitPlugin(t, srv, "crashy", plugin.StateStopped)
 	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "crashy.reset", Tab: id})

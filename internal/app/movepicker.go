@@ -21,6 +21,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/unseen"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // movePickerW and movePickerH are the move picker's size, border included.
@@ -487,7 +489,11 @@ func (p *movePicker) pick(m *Model, r moveRow) tea.Cmd {
 // create asks the server for the project named in the box, which the
 // session moves to once it's made (pickersTabs). No name makes nothing.
 func (p *movePicker) create(m *Model) tea.Cmd {
-	name := strings.TrimSpace(cleanLine(p.filter.Value()))
+	name := unseen.TypedLine(p.filter.Value()) // as the server keeps it (pickersTabs)
+	if err := work.NameTooLong(name); err != nil {
+		m.notice = upperFirst(err.Error())
+		return nil
+	}
 	if name != "" {
 		known := map[string]bool{}
 		for _, info := range m.projects {

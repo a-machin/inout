@@ -699,3 +699,16 @@ func TestRestoreTakesTheLastDeleted(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 }
+
+func TestTitleIsKeptAsTyped(t *testing.T) {
+	b, _ := open(t)
+	const typed = "\u8cb7\u3044\u7269\u3000\u30ea\u30b9\u30c8 a  b \u05d0\u200f(1)"
+	c := add(t, b, Card{Title: " " + typed + " "}, t0)
+	if c.Title != typed {
+		t.Errorf("added as %+q", c.Title)
+	}
+	again := typed + "\u00a0km"
+	if u, err := b.Update(c.ID, Change{Title: &again}, t0); err != nil || u.Title != again {
+		t.Errorf("changed to %+q, %v", u.Title, err)
+	}
+}

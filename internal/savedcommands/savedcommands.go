@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 const (
@@ -134,7 +135,7 @@ type Ask struct {
 
 // Tidy is a with its name and text as they'd be kept, or why they can't be.
 func (a Ask) Tidy() (Ask, error) {
-	a.Name, a.Text = strings.Join(strings.Fields(a.Name), " "), strings.TrimSpace(a.Text)
+	a.Name, a.Text = unseen.TypedLine(a.Name), strings.TrimSpace(a.Text)
 	if a.Name == "" {
 		return a, errors.New("it needs a name")
 	}
@@ -152,9 +153,10 @@ var drawnAsNothing = &unicode.RangeTable{R16: []unicode.Range16{
 }}
 
 // allowed is why a command can't be kept as it is, nil when it can. What can't
-// be seen is refused, as the user has to be able to read all of what they copy.
+// be seen is refused, as the user has to be able to read all of what they copy. A name
+// can have the joiners and spaces that a language or an emoji is written with.
 func allowed(name, text string) error {
-	unseen := func(r rune) bool {
+	blank := func(r rune) bool {
 		return !unicode.IsPrint(r) || unicode.In(r, drawnAsNothing, unicode.Variation_Selector)
 	}
 	switch {
@@ -164,7 +166,8 @@ func allowed(name, text string) error {
 		return fmt.Errorf("a command is at most %d characters. A longer one is better as a script", MaxText)
 	case strings.ContainsAny(text, "\r\n"):
 		return errors.New("it has to be one line. && joins two commands")
-	case !utf8.ValidString(name) || !utf8.ValidString(text) || strings.ContainsFunc(name+text, unseen):
+	case !utf8.ValidString(name) || !utf8.ValidString(text) || strings.ContainsFunc(text, blank),
+		unseen.Hidden(name) > 0, strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(drawnAsNothing, r) }):
 		return errors.New("it has a character in it that can't be seen")
 	case name == "" || text == "":
 		return errors.New("it's empty")
@@ -219,14 +222,17 @@ func (s *Store) Save(a Ask, now time.Time) (Command, error) {
 	}
 	var out Command
 	err = s.change(func(f *file) error {
-		same := slices.IndexFunc(f.Commands, func(c Command) bool { return strings.EqualFold(c.Name, a.Name) })
+		same := unseen.IndexAlike(len(f.Commands), func(i int) string { return f.Commands[i].Name }, a.Name)
 		at := same
 		switch {
 		case a.ID != "":
 			if at = find(f, a.ID, a.From); at < 0 {
 				return ErrChanged
 			}
-			if same >= 0 && same != at {
+			// Two saved before names were compared like this can each still be changed.
+			if a.Name != f.Commands[at].Name && slices.ContainsFunc(f.Commands, func(c Command) bool {
+				return c.ID != f.Commands[at].ID && unseen.Alike(c.Name, a.Name)
+			}) {
 				return ErrTaken
 			}
 		case same >= 0 && !(a.Agent && a.Replace):

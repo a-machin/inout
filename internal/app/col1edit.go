@@ -18,6 +18,8 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/unseen"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 type editKind int
@@ -80,11 +82,12 @@ func (m *Model) newProject() tea.Cmd {
 }
 
 // startRename turns project row r into a field holding its name.
-func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
+func (b *projectsBlock) startRename(m *Model, r col1Row) tea.Cmd {
+	name := unseen.TypedLine(m.projectInfo(r.Project).Name) // as it is, not as it's drawn
 	box := textbox.New(textbox.Opts{SingleLine: true})
-	box.SetValue(r.Label)
+	box.SetValue(name)
 	b.list.seen = -1 // scroll to it, wherever the wheel had gone
-	b.edit = &rowEdit{kind: editRename, row: r.key(), project: r.Project, name: r.Label, box: box, back: BlockProjects}
+	b.edit = &rowEdit{kind: editRename, row: r.key(), project: r.Project, name: name, box: box, back: BlockProjects}
 	return nil
 }
 
@@ -225,6 +228,12 @@ func (b *projectsBlock) editDo(m *Model, a keys.Action) tea.Cmd {
 	e := b.edit
 	switch a {
 	case keys.ListOpen:
+		if e.box != nil {
+			if err := work.NameTooLong(unseen.TypedLine(e.box.Value())); err != nil {
+				m.notice = upperFirst(err.Error())
+				return nil
+			}
+		}
 		b.submit(m, e)
 	case keys.ListBack:
 	default:
@@ -248,7 +257,7 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 		m.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: e.project})
 		return
 	}
-	name := strings.TrimSpace(e.box.Value())
+	name := unseen.TypedLine(e.box.Value()) // as the server keeps it (projectMade)
 	if name == "" || name == e.name {
 		return
 	}

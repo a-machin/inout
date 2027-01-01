@@ -460,7 +460,7 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 	p := m.settingsPage
 	switch k.String() {
 	case "enter", "ctrl+m":
-		m.projectTyped(r, strings.TrimSpace(p.box.Value()))
+		m.projectTyped(r, p.box.Value())
 		return nil
 	case "esc":
 		if m.mayLeave("esc") {

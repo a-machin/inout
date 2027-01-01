@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // tailSize is how much of a note's end is read to see how it ends.
@@ -42,7 +43,7 @@ var heading = regexp.MustCompile(`^#[\t ]+(.*)$`)
 // blank line unless the note is empty, already ends in one, or ends in
 // another such line, so lines added one after another make one list.
 func AddLine(path, text string, now time.Time) error {
-	text = strings.Join(strings.Fields(text), " ")
+	text = unseen.TypedLine(text)
 	last, size, err := lastLine(path)
 	if err != nil {
 		return err

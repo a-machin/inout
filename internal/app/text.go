@@ -52,6 +52,13 @@ func noneHidden(s string) (string, int) {
 	return s, codes + hidden
 }
 
+// pastedSearch is pasted text as a search for it: what shows of it, as that's what the
+// lists have, and no note about the rest.
+func pastedSearch(s string) string {
+	s, _ = noneHidden(s)
+	return claude.OneLineWhole(s)
+}
+
 // isPlain reports whether s has nothing to clean but spaces at its ends, as
 // nearly every name has: every tab's is cleaned at each drawing of the
 // columns.

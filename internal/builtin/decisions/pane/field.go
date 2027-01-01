@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/decisions/images"
 	"github.com/AaronMachin/inout/internal/builtin/decisions/kinds"
 	"github.com/AaronMachin/inout/internal/builtin/decisions/onuse"
+	hidden "github.com/AaronMachin/inout/internal/unseen"
 )
 
 // A text box on the decision screen: the answer box (Something else, a
@@ -420,5 +421,5 @@ func overruleAsksWhy(d Decision, option int) bool {
 	return option == 0 || d.Answer == nil || d.Answer.Option == nil || *d.Answer.Option != option
 }
 
-// reasonText is the reason as it is sent: one line, trimmed.
-func reasonText(f field) string { return strings.Join(strings.Fields(f.sendText()), " ") }
+// reasonText is the reason as it is sent: one line, and otherwise as typed.
+func reasonText(f field) string { return hidden.TypedLine(f.sendText()) }

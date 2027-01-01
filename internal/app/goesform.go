@@ -133,7 +133,7 @@ func (f *goesForm) answered(m *Model, g *protocol.Goes) {
 		ask, start := f.sent, *f.sent.Goes
 		start.Do, start.Plan = protocol.GoesStart, g.Plan
 		ask.Goes = &start
-		m.ask(g.Title, g.Body, g.Yes, "not now", func() tea.Cmd {
+		m.ask(cleanWhole(g.Title), cleanLines(g.Body), g.Yes, "not now", func() tea.Cmd {
 			f.send(m, ask)
 			return nil
 		})
