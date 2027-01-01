@@ -62,6 +62,8 @@ h2 + .wide-p { margin-top: 1.2rem; }
   .hero h1 { max-width: 15ch; }
 }
 
+@media (max-width: 56rem) { .split .say { margin-bottom: 2.4rem; } }
+
 /* A pane, with its title set in the line round it as InOut draws one. */
 .panel { --pad: 1rem; position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 1.7rem var(--pad) var(--pad); font: 400 .8125rem/1.6 var(--mono); font-stretch: 75%; transition: background-color .35s, border-color .35s; min-width: 0; }
 .panel + .panel { margin-top: 2rem; }
@@ -141,6 +143,10 @@ h2 + .wide-p { margin-top: 1.2rem; }
 #slide input::-moz-range-track { height: 2px; background: var(--muted); }
 #slide input::-webkit-slider-thumb { appearance: none; width: 1.9rem; height: 1.9rem; margin-top: -.95rem; border-radius: 50%; background: var(--accent); border: 5px solid var(--surface); box-shadow: 0 0 0 2px var(--accent); }
 #slide input::-moz-range-thumb { width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--accent); border: 5px solid var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.stops { display: flex; justify-content: space-between; margin: -1.95rem .7rem 1.1rem; pointer-events: none; }
+.stops i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); }
+#slide input { position: relative; z-index: 1; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); margin-bottom: 1rem; font-size: .92em; }
 .step { min-height: 7.6em; }
 .step b { display: block; font-size: 1.2em; color: var(--accent); }
 .sift { list-style: none; margin: 0; padding: 0; position: relative; }
@@ -150,7 +156,7 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .sift li + li { margin-top: 3px; }
 @media (min-width: 56rem) { .step { min-height: 6.4em; } }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; border: 0; margin: 0 0 1rem; padding: 0; }
-.seg label { display: grid; place-items: center; text-align: center; min-height: 3.2rem; border: 1px solid var(--border); border-radius: 7px; padding: .3rem; cursor: pointer; line-height: 1.3; }
+.seg label { position: relative; display: grid; place-items: center; text-align: center; min-height: 3.2rem; border: 1px solid var(--border); border-radius: 7px; padding: .3rem; cursor: pointer; line-height: 1.3; }
 .seg label:has(:checked) { border-color: var(--accent); background: var(--open); font-weight: 700; }
 .seg label:has(:focus-visible), .swatch:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 .screen { position: relative; height: 12.5rem; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: .8rem; overflow: hidden; margin-top: 1rem; }
@@ -162,9 +168,15 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .pop.box { inset: 50% auto auto 50%; translate: -50% -50%; width: min(19rem, 90%); }
 
 /* 4. Themes */
-#picker { display: grid; grid-template-columns: repeat(2, 1fr); gap: .7rem; margin-top: 2rem; }
-@media (min-width: 40rem) { #picker { grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; } }
-.swatch { border: 2px solid var(--b); border-radius: 9px; background: var(--bg); color: var(--t); padding: .7rem; cursor: pointer; display: grid; gap: .6rem; font: 700 .78rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.02em; transition: transform .25s var(--ease); }
+#picker { display: grid; grid: auto / repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .8rem; }
+.wearing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; margin-top: 2.5rem; align-items: start; }
+.wearing > * { min-width: 0; }
+@media (min-width: 56rem) { .wearing { grid-template-columns: 4fr 8fr; gap: 2.5rem; } }
+@media (max-width: 40rem) {
+  #picker { grid: auto auto / auto-flow 9.2rem; overflow-x: auto; margin-inline: -1.15rem; padding: .3rem 1.15rem 1rem; scroll-snap-type: x proximity; scroll-padding: 1.15rem; }
+  .swatch { scroll-snap-align: start; }
+}
+.swatch { position: relative; border: 2px solid var(--b); border-radius: 9px; background: var(--bg); color: var(--t); padding: .7rem; cursor: pointer; display: grid; gap: .6rem; font: 700 .78rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.02em; transition: transform .25s var(--ease); }
 .swatch:hover { transform: translateY(-2px); }
 .swatch:has(:checked) { border-color: var(--a); box-shadow: 0 0 0 2px var(--a); }
 .swatch .lines { display: grid; gap: .35rem; }

@@ -31,7 +31,7 @@
     el.tabIndex = -1;
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-do]');
-      if (b) acts[b.dataset.do](b.dataset.arg);
+      if (b) { acts[b.dataset.do](b.dataset.arg); drawBuild(); drawBar(); }
     });
   }
 
@@ -206,7 +206,7 @@
   // Each with the step from which a session settles it by itself: 5 is never.
   const SAMPLES = [["What to call the new file", 2], ['Which folder the tests go in', 2], ['What an expired sign-in shows', 3], ['Which recipes come first', 3], ['Deleting the old photos', 4], ['Pushing to GitHub', 5], ['Messaging the team', 5]];
   const slideEl = id('slide');
-  slideEl.innerHTML = title('What it decides without you') + `<label class="hidden" for="range">What it decides without you</label><input id="range" type="range" min="1" max="4" step="1" value="2"><p class="step"></p><ul class="sift">${SAMPLES.map(([t]) => `<li><span></span><span>${t}</span><span class="who"></span></li>`).join('')}</ul>`;
+  slideEl.innerHTML = title('What it decides without you') + `<label class="hidden" for="range">What it decides without you</label><input id="range" type="range" min="1" max="4" step="1" value="2"><div class="stops" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="ends" aria-hidden="true"><span>Nothing</span><span>Everything it can</span></div><p class="step"></p><ul class="sift">${SAMPLES.map(([t]) => `<li><span></span><span>${t}</span><span class="who"></span></li>`).join('')}</ul>`;
   const range = id('range');
   function drawSlide() {
     const at = +range.value, [name, what] = STEPS[at - 1];
@@ -253,6 +253,7 @@
   }
   const first = () => window.THEMES.find(t => t.id === (dark.matches ? 'dark' : 'light'));
   const order = [...window.THEMES].sort((a, b) => (a.light - b.light) * (dark.matches ? 1 : -1));
+  id('worn').innerHTML = title('Garden notes') + `<ul class="parts"><li class="works"><span class="key">1</span><b>Read the forecast</b>${g('works')}<span class="what">Testing a missing day</span></li><li class="decides"><span class="key">2</span><b>The evening warning</b>${g('decides')}<span class="what">Has a question for you</span></li><li class="done"><span class="key">3</span><b>The list of plants</b>${g('done')}<span class="what">Done, with tests</span></li></ul>`;
   picker.setAttribute('role', 'radiogroup');
   picker.setAttribute('aria-label', 'Theme');
   picker.innerHTML = order.map(t => {
@@ -260,7 +261,7 @@
     return `<label class="swatch" style="--bg:${c.background};--t:${c.text};--a:${c.accent};--b:${c.border}"><input type="radio" name="theme" value="${t.id}"><span class="lines" aria-hidden="true">${bar(c.accent, 62)}${bar(c.working, 84)}${bar(c.needsYou, 46)}${bar(c.done, 70)}</span><span class="name">${t.name}</span></label>`;
   }).join('');
   const mark = () => { picker.querySelector(`[value=${first().id}]`).checked = true; };
-  picker.addEventListener('change', e => { picked = true; wear(window.THEMES.find(t => t.id === e.target.value)); });
+  picker.addEventListener('change', e => { picked = true; const t = window.THEMES.find(t => t.id === e.target.value); wear(t); e.target.closest('.swatch').scrollIntoView({ block: 'nearest', inline: 'nearest' }); tell(`The page is in ${t.name}.`); });
   dark.addEventListener('change', () => { if (!picked) { wear(first()); mark(); } });
   mark();
 
