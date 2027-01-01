@@ -120,10 +120,9 @@ type panes struct {
 	// did is what the user has just done away with in a pane, by folder/id, and when,
 	// so the other panes know it was the user (pane.Snapshot.Did).
 	did map[string]didNow
-	// listed is the decisions the decisions tab listed last, by holdKey, and left
-	// when each that isn't any more went (goneOf).
-	listed map[string]bool
-	left   map[string]time.Time
+	// tabLeft is what has left the decisions tab's list (goneOf), and waitLeft
+	// what no longer waits for the user (wentOf).
+	tabLeft, waitLeft leavers
 	// reopens is the sessions being opened again in a new tab, by the
 	// session the decisions had (reopen.go). started and gone are the
 	// tabs that started a session, or closed, while a tab/open was on its
@@ -561,7 +560,7 @@ func (h *panes) Refresh() {
 			break
 		}
 	}
-	memo, gone := newOverlayMemo(), h.goneOf(w)
+	memo, gone, went := newOverlayMemo(), h.goneOf(w), h.wentOf(w)
 	for _, j := range jobs {
 		var s pane.Snapshot
 		if j.overlay {
@@ -572,6 +571,9 @@ func (h *panes) Refresh() {
 				on = h.betweenSessions(w, j.tab, running)
 			}
 			s = snapshotFor(on, j.tab, every)
+			if !j.pc.strip {
+				s.Went = went
+			}
 		}
 		if j.pc.strip {
 			s.Total = waiting
@@ -642,35 +644,56 @@ func (h *panes) Refresh() {
 	}
 }
 
-// leftLasts is how long the tab is told what became of one that left its list.
+// leftLasts is how long a panel is told what became of one that left its list.
 const leftLasts = time.Minute
+
+// leavers is the decisions a list had last, by holdKey, and when each that isn't in
+// it any more went.
+type leavers struct {
+	listed map[string]bool
+	left   map[string]time.Time
+}
+
+// of is what has just left the list of those in says are in it, as of w.
+func (v *leavers) of(w world, in func(store.Located) bool) []store.Located {
+	now, listed := time.Now(), map[string]bool{}
+	var out []store.Located
+	for _, l := range w.every {
+		k := holdKey(w.root, l)
+		if in(l) {
+			listed[k] = true
+			delete(v.left, k)
+			continue
+		}
+		if v.listed[k] {
+			if v.left == nil {
+				v.left = map[string]time.Time{}
+			}
+			v.left[k] = now
+		}
+		at, ok := v.left[k]
+		if !ok {
+			continue
+		}
+		if now.Sub(at) > leftLasts {
+			delete(v.left, k)
+			continue
+		}
+		out = append(out, l)
+	}
+	v.listed = listed
+	return out
+}
 
 // goneOf is what has just left the decisions tab's list as of w, as little of
 // each as says why. One in a hold isn't in it, as the hold says.
 func (h *panes) goneOf(w world) []pane.Decision {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	now, listed := time.Now(), map[string]bool{}
 	var out []pane.Decision
-	for _, l := range w.every {
+	for _, l := range h.tabLeft.of(w, func(l store.Located) bool { return inOverlay(l.Decision, w.held[holdKey(w.root, l)]) }) {
 		d, k := l.Decision, holdKey(w.root, l)
-		if inOverlay(d, w.held[k]) {
-			listed[k] = true
-			delete(h.left, k)
-			continue
-		}
-		if h.listed[k] {
-			if h.left == nil {
-				h.left = map[string]time.Time{}
-			}
-			h.left[k] = now
-		}
-		at, ok := h.left[k]
-		if !ok || w.held[k] {
-			continue
-		}
-		if now.Sub(at) > leftLasts {
-			delete(h.left, k)
+		if w.held[k] {
 			continue
 		}
 		x := pane.Decision{Folder: filepath.Dir(k), ID: d.ID, State: d.State, Section: d.Section, DecidedBy: d.DecidedBy, Overruled: d.Overruled}
@@ -679,7 +702,18 @@ func (h *panes) goneOf(w world) []pane.Decision {
 		}
 		out = append(out, x)
 	}
-	h.listed = listed
+	return out
+}
+
+// wentOf is what has just stopped waiting for the user as of w, as it is now. A pane
+// can have one of them open from every session, which lists only those that wait.
+func (h *panes) wentOf(w world) []pane.Decision {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []pane.Decision
+	for _, l := range h.waitLeft.of(w, func(l store.Located) bool { return waitsForUser(l.Decision) }) {
+		out = append(out, paneOf(w, l))
+	}
 	return out
 }
 

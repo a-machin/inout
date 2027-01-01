@@ -2014,8 +2014,30 @@ func TestTheTabIsToldWhatBecameOfOne(t *testing.T) {
 	eq(t, "listed again", gone(), "")
 	state("d2", "superseded")
 	eq(t, "d2 replaced", gone(), x.st.Dir()+"/d2 superseded")
-	x.h.left[x.st.Dir()+"/d2"] = time.Now().Add(-2 * leftLasts)
+	x.h.tabLeft.left[x.st.Dir()+"/d2"] = time.Now().Add(-2 * leftLasts)
 	eq(t, "long after", gone(), "")
+}
+
+// A pane is told, whole, what has just stopped waiting for the user, an answer
+// included: every session doesn't list it any more.
+func TestAPaneIsToldWhatStoppedWaiting(t *testing.T) {
+	r := startServe(t, twoTabs)
+	r.add(repo, store.Decision{Kind: "choice", Title: "Where the config lives", Session: "s1", Project: "InOut"})
+	o := r.connectAs(pane.Hello{Window: "client-1"})
+	o.until("d1 waiting", func(s pane.Snapshot) bool { return len(s.Every) == 1 && len(s.Went) == 0 })
+	st := store.Open(filepath.Join(r.home, ".claude", "decisions", repo))
+	d, err := st.Read("d1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.State, d.Answer = "ready", &store.Answer{Text: "In the home folder"}
+	if err := st.Write(d); err != nil {
+		t.Fatal(err)
+	}
+	o.until("d1 answered", func(s pane.Snapshot) bool {
+		return len(s.Went) == 1 && s.Went[0].ID == "d1" && s.Went[0].State == "ready" && s.Went[0].Title == "Where the config lives" &&
+			s.Went[0].Answer != nil && s.Went[0].Answer.Text == "In the home folder"
+	})
 }
 
 // The tab that's open hears of it with the list it has gone from.

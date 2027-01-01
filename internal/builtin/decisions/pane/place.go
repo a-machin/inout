@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -28,6 +29,8 @@ type place struct {
 	ID     string    `json:"id,omitempty"`
 	Ring   string    `json:"ring,omitempty"`
 	Box    *placeBox `json:"box,omitempty"`
+	// State is the decision's then, to tell whether it has gone since.
+	State string `json:"state,omitempty"`
 }
 
 // placeBox is an answerBox as it's written down.
@@ -99,7 +102,7 @@ func writePlace(file string, b []byte) bool {
 func (m Model) place() place {
 	p := place{Every: m.every, EveryRing: m.everyRing, List: m.list, Tab: m.snap.Tab.ID}
 	if m.screen == screenDecision && !m.dv.call {
-		p.Folder, p.ID, p.Ring = m.dv.dec.Folder, m.dv.dec.ID, m.dv.ring
+		p.Folder, p.ID, p.Ring, p.State = m.dv.dec.Folder, m.dv.dec.ID, m.dv.ring, m.dv.dec.State
 		if b := m.dv.box; b != nil {
 			p.Box = &placeBox{b.kind, b.option, b.pending, b.answer}
 		}
@@ -199,8 +202,10 @@ func (m Model) goBackTo(p place) Model {
 			m = m.highlightOption(n)
 		}
 	}
-	if b := p.Box; b != nil && (isWaiting(d) || d.State == "ready") {
+	was := d
+	was.State = cmp.Or(p.State, d.State)
+	if b := p.Box; b != nil && (isWaiting(was) || was.State == "ready") {
 		m.dv.box = &answerBox{kind: b.Kind, option: b.Option, pending: b.Pending, answer: b.Answer}
 	}
-	return m.settle()
+	return m.wentElsewhere(was, m.halfWritten()).settle()
 }

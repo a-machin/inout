@@ -500,6 +500,9 @@ type decisionView struct {
 	held         int              // the number of a 1 waiting for a second digit, 0 for none
 	drag         bool             // the user is holding the item highlighted, last seen at row dragY
 	dragY        int
+	// went is what became of dec when it stopped waiting with the page open, "" for
+	// one that hasn't, and half what was typed in its box then (went.go).
+	went, half string
 }
 
 // heldOne is a held 1's wait ending.
@@ -547,7 +550,7 @@ func decisionHints(d Decision, v decisionView, c decisionCtx) []hint {
 	if v.box != nil {
 		return []hint{{"esc", "leaves the box"}, {"enter", "on empty closes"}}
 	}
-	sent := d.State == "sent"
+	sent := d.State == "sent" || isHidden(d)
 	compact := isCompact(c.rows)
 	isElse := v.highlight == somethingElseNumber(d)
 	isOption := hasOption(d, v.highlight)
@@ -560,7 +563,7 @@ func decisionHints(d Decision, v decisionView, c decisionCtx) []hint {
 			}
 			out = append(out, hint{key, h.Label})
 		}
-	} else if !sent && (isOption || isElse) {
+	} else if !sent && (isOption || isElse) && (v.went == "" || optOf(v.ring) != 0) {
 		label := "choose " + strconv.Itoa(v.highlight)
 		if isElse {
 			label = "type an answer"
@@ -814,7 +817,7 @@ func decisionLines(d Decision, v decisionView, c decisionCtx) listOut {
 	var out listOut
 	width := max(20, c.width)
 	compact := c.strip || isCompact(c.rows)
-	sent := d.State == "sent"
+	sent := d.State == "sent" || isHidden(d) // it takes no answer
 	colour := barColour(d)
 	b := Seg{Text: "▌", Style: colour}
 	add := func(l Line) { out.Lines = append(out.Lines, l) }
@@ -825,6 +828,8 @@ func decisionLines(d Decision, v decisionView, c decisionCtx) listOut {
 		add(plain(CutToWidth(d.Title, width), Style{Bold: true}))
 	} else {
 		out.Lines = decisionHeader(d, v, c, width, compact, b)
+		lines, stops := wentLines(v, c, width)
+		out.Lines, out.Stops = append(out.Lines, lines...), stops
 	}
 	// The options.
 	chosen := chosenNumber(d)
@@ -1073,7 +1078,7 @@ func decisionLines(d Decision, v decisionView, c decisionCtx) listOut {
 			add(l)
 		}
 	}
-	if !isEdit(d) && (v.box == nil || v.box.kind != "text") {
+	if !isEdit(d) && v.half == "" && (v.box == nil || v.box.kind != "text") {
 		for _, l := range draftLines("Your draft: ", c.drafts[answerKey(d)], width) {
 			add(l)
 		}
@@ -1225,6 +1230,10 @@ func (m Model) cancelHeld() Model {
 
 func (m Model) decisionKey(k string) (tea.Model, tea.Cmd) {
 	d := m.dv.dec
+	if !m.cfg.Strip && !m.dv.call && isHidden(d) && !slices.Contains([]string{"b", "h", "m", "tab", "s", "up", "down", m.cfg.vi("j"), m.cfg.vi("k")}, k) {
+		m.status = whyGone(d, []Decision{d}) // there's nothing to answer
+		return m, nil
+	}
 	if isOwn(d) || k == "t" || k == "c" || k == "enter" || len(k) == 1 && k >= "0" && k <= "9" {
 		m = m.loadDecisionDrafts(d)
 	}
@@ -1233,7 +1242,7 @@ func (m Model) decisionKey(k string) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
-	sent := d.State == "sent"
+	sent := d.State == "sent" || isHidden(d)
 	if m.cfg.Strip {
 		if k == "enter" && optOf(m.dv.ring) != 0 {
 			return m.choose(optOf(m.dv.ring))
@@ -1440,7 +1449,7 @@ func (m Model) heldDone(h heldOne) (tea.Model, tea.Cmd) {
 // else, and goes back to the list. Serve says if it reopened anything.
 func (m Model) choose(option int) (tea.Model, tea.Cmd) {
 	d := m.dv.dec
-	if d.State == "sent" || m.dv.call { // a call is overruled, never answered
+	if d.State == "sent" || isHidden(d) || m.dv.call { // a call is overruled, never answered
 		return m, nil
 	}
 	if option == somethingElseNumber(d) {
