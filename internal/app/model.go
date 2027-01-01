@@ -347,6 +347,7 @@ type Model struct {
 	focusOn        *protocol.Focus               // the project focus mode is on, nil for off (focusmode.go)
 	focusLeft      *protocol.Focus               // the one this window has just left, until the server says so
 	opened         justOpened                    // what agents have just opened
+	toShow         wantShow                      // what an agent couldn't show the user yet (wantshow.go)
 	plist          *pluginList                   // a plugin's list, while it shows
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title

@@ -268,7 +268,7 @@ func (m *Model) waitingCounts(room int) barCount {
 		if decisions != "" {
 			left -= ansi.StringWidth(decisions) + 2
 		}
-		if prompt := m.decisionPrompt(here, left, keysShown); prompt != "" {
+		if prompt := m.decisionPrompt(here, left, keysShown && !m.showKeyed()); prompt != "" {
 			out.atRight = true
 			out.add(prompt, barSpan{jump: true})
 			out.add(decisions, barSpan{cmd: command})
@@ -276,7 +276,7 @@ func (m *Model) waitingCounts(room int) barCount {
 		}
 	}
 	if count, n := m.waitingMark(here); n > 0 {
-		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
+		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown && !m.showKeyed() {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render(goVerb(n))
 		}
 		out.add(count, barSpan{jump: true})

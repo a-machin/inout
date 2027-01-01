@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -196,8 +197,9 @@ func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed, reopen") {
-		t.Errorf("help: %q", l)
+	// u has another row above, for the projects list.
+	if all := strings.Join(h.m.helpLines().plain, "\n"); !regexp.MustCompile(`(?m)^\s*u +Reopen closed tab`).MatchString(all) {
+		t.Errorf("help has no row for it after the prefix:\n%s", all)
 	}
 	h.press("esc", "ctrl+b")
 	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "closed, reopen") {

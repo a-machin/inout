@@ -1174,6 +1174,30 @@ func (km Keymap) Menu() []MenuGroup {
 	return out
 }
 
+// Each is it as Help shows it, where there's room: a row for each thing its keys do, by
+// the action's whole name.
+func (km Keymap) Each(it MenuItem) []MenuItem {
+	for _, items := range afterPrefix {
+		if slices.ContainsFunc(items, func(p prefixItem) bool { return p.alike && p.label == it.Label }) {
+			return []MenuItem{it} // 1-9, and the arrows
+		}
+	}
+	var out []MenuItem
+	for _, k := range it.Keys {
+		name := it.Label
+		if a := km.after[k]; labels[a] != "" {
+			name = a.Label()
+		}
+		if i := slices.IndexFunc(out, func(o MenuItem) bool { return o.Label == name }); i >= 0 {
+			out[i].Keys = append(out[i].Keys, k)
+			out[i].Shown = shownKeys(out[i].Keys)
+			continue
+		}
+		out = append(out, MenuItem{Shown: shownKeys([]string{k}), Keys: []string{k}, Label: name})
+	}
+	return out
+}
+
 // noKeyGroup is the menu's group for an action that has no key after the
 // prefix until the settings give it one, "" for one that has.
 func noKeyGroup(a Action) Group {

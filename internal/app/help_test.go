@@ -366,19 +366,23 @@ func TestHelpGroups(t *testing.T) {
 		},
 		"PLUGIN KEYS": {{Keys: "ctrl+b 0", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
-			{Keys: "S", What: "project harness"},
-			{Keys: "e", What: "notes"},
-			{Keys: "f", What: "forum"},
-			{Keys: "B V", What: "board, changes"},
-			{Keys: ".", What: "its settings"},
-			{Keys: `\`, What: "project float"},
+			{Keys: "S", What: keys.Harness.Label()},
+			{Keys: "e", What: keys.Notes.Label()},
+			{Keys: "f", What: keys.Forum.Label()},
+			{Keys: "B", What: keys.Board.Label()},
+			{Keys: "V", What: keys.Changes.Label()},
+			{Keys: ".", What: keys.ProjectSettings.Label()},
+			{Keys: `\`, What: keys.Float.Label()},
 		},
 		"AFTER ctrl+b · VIEW": {
-			{Keys: "b", What: "sessions list"},
+			{Keys: "b", What: keys.FocusList.Label()},
 			{Keys: "arrows", What: "go to an area"},
-			{Keys: "[ h q", What: "copy, link, menu"},
-			{Keys: "z", What: "hide the lists"},
-			{Keys: "v ]", What: "side view, past"},
+			{Keys: "[", What: keys.CopyMode.Label()},
+			{Keys: "h", What: keys.Grab.Label()},
+			{Keys: "q", What: keys.CopyMenu.Label()},
+			{Keys: "z", What: keys.Zoom.Label()},
+			{Keys: "v", What: keys.SideView.Label()},
+			{Keys: "]", What: keys.Rewind.Label()},
 		},
 		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "0", What: "reset"}},
 	}
@@ -489,8 +493,8 @@ func helpKeysShown(rows []helpRow) map[string]bool {
 	return out
 }
 
-// Every line of the prefix menu is in help under its group, in the menu's
-// order and words, and every direct key is in help too, plugins' included.
+// Every key of the prefix menu is in help under its group, in the menu's
+// order, with a row for each thing they do, and every direct key is in help too, plugins' included.
 func TestHelpListsEveryMenuKey(t *testing.T) {
 	remapped := map[string]string{"palette": "ctrl+alt+o", "help": "f1", "new-tab": "ctrl+n", "next-tab": "alt+.",
 		"focus-left": "alt+h", "notes": "", "go-to-needs-you": "ctrl+shift+y", "move-tab-later": "ctrl+shift+m",
@@ -512,7 +516,9 @@ func TestHelpListsEveryMenuKey(t *testing.T) {
 		for _, g := range km.Menu() {
 			var want []helpRow
 			for _, it := range g.Items {
-				want = append(want, helpRow{Keys: it.Shown, What: it.Label})
+				for _, one := range km.Each(it) {
+					want = append(want, helpRow{Keys: one.Shown, What: one.Label})
+				}
 			}
 			heading := "AFTER " + km.Prefix() + " · " + strings.ToUpper(string(g.Title))
 			if !slices.Equal(by[heading], want) {
