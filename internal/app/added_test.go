@@ -52,8 +52,8 @@ func TestAChangedPrefixKeyShowsEverywhere(t *testing.T) {
 			help[r.What] = r.Keys
 		}
 	}
-	if help["forum"] != "F" || help["its forum (again: back)"] != "ctrl+b F" {
-		t.Errorf("help has %q and %q", help["forum"], help["its forum (again: back)"])
+	if whole := keys.Forum.Label(); help[whole] != "F" || help["its forum (again: back)"] != "ctrl+b F" {
+		t.Errorf("help has %q and %q", help[whole], help["its forum (again: back)"])
 	}
 	if got := h.m.rowKey(keys.Forum); got != "^b F" {
 		t.Errorf("a row's hint is %q", got)

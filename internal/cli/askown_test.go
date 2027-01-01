@@ -148,7 +148,10 @@ func TestPluginRemoveAsksInTheWindow(t *testing.T) {
 func TestUpdateAsksInTheWindow(t *testing.T) {
 	r := newUpdateRig(t, "v0.1.0")
 	runs := 0
-	r.env.run = func(context.Context, update.Options) (update.Result, error) {
+	r.env.run = func(_ context.Context, o update.Options) (update.Result, error) {
+		if o.Look {
+			return update.Result{From: "v0.1.0", To: "v0.2.0"}, nil
+		}
 		runs++
 		return update.Result{From: "v0.1.0", To: "v0.2.0", Installed: true}, nil
 	}
@@ -165,10 +168,9 @@ func TestUpdateAsksInTheWindow(t *testing.T) {
 		t.Errorf("check: exit %d, asked %+v", code, *asked)
 	}
 	// Your own build being replaced is in the one question.
-	r.env.source = filepath.Join(r.home, "code")
-	os.MkdirAll(filepath.Join(r.env.source, ".git"), 0o755)
+	r.env.build = update.Build{Version: "abc1234", Source: filepath.Join(r.home, "code")}
 	asked = inWindow(t, "yes")
-	if _, errs, code := r.run(); code != 0 || runs != 1 || len(r.asks) != 0 || !strings.Contains((*asked)[0].Body, r.env.source) {
+	if _, errs, code := r.run(); code != 0 || runs != 1 || len(r.asks) != 0 || !strings.Contains((*asked)[0].Body, r.env.build.Source) {
 		t.Errorf("exit %d, %d runs, asked %q and %+v: %s", code, runs, r.asks, *asked, errs)
 	}
 	r.answer = true

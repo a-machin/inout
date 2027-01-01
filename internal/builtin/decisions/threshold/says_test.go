@@ -336,3 +336,20 @@ func TestStartingClaudeInOneBroughtBackKeepsItsStep(t *testing.T) {
 	s.Place("back", "high", user(6), "old")
 	keptIs(t, s, "back", "high", 4, "")
 }
+
+// What a shell that never had Claude in it starts is on no higher step than the
+// default, when it's moved before the plugin has seen it too.
+func TestOneStartedFromAShellAndMovedBeforeItIsSeenIsHeld(t *testing.T) {
+	s, _ := saysRig(t, map[string]Step{"high": 4, "other": 4, "low": 1})
+	s.PlaceShell("sh", "high", user(2), "")
+	s.Place("new", "other", Placed{How: "moved", By: "sh", Was: "high", At: 3}, "")
+	keptIs(t, s, "new", "other", 2, "moved")
+	s.Place("lower", "low", Placed{How: "moved", By: "sh", Was: "high", At: 4}, "")
+	keptIs(t, s, "lower", "low", 1, "")
+	s.Place("seen", "high", user(5), "")
+	s.Place("seen", "other", Placed{How: "moved", By: "sh", Was: "high", At: 6}, "")
+	keptIs(t, s, "seen", "other", 4, "")
+	s.Place("sh", "high", user(2), "") // Claude is started in it
+	s.Place("next", "other", Placed{How: "moved", By: "sh", Was: "high", At: 7}, "")
+	keptIs(t, s, "next", "other", 4, "")
+}

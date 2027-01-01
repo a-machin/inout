@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -20,14 +18,15 @@ import (
 	"github.com/AaronMachin/inout/internal/version"
 )
 
-// updater is how a server that updates itself does it: where InOut's clone,
-// the installed binary and the updater's files are, the update itself and
-// how to ask a binary its protocol (both stood in for by tests), and how
+// updater is how a server that updates itself does it: where the releases are,
+// the installed binary and the updater's files, the update itself, a release's
+// notes and how to ask a binary its protocol (all stood in for by tests), and how
 // long it waits for each thing.
 type updater struct {
-	dir, dest, statePath, logPath string
+	url, dest, statePath, logPath string
 
 	run        func(context.Context, update.Options) (update.Result, error)
+	notes      func(ctx context.Context, tag string) string
 	protocolOf func(bin string) (int, error)
 
 	first time.Duration // from server start to the first check
@@ -44,17 +43,18 @@ func newUpdater(ver string) *updater {
 	if exe == "" || err != nil {
 		return nil
 	}
-	stateDir := paths.StateDir()
-	if ok, why := update.Eligible(runtime.GOOS, ver, version.Source, stateDir, exe, home); !ok {
+	build := update.Build{Version: ver, Source: version.Source, Downloaded: version.Downloaded != ""}
+	if ok, why := update.Eligible(build, exe, home); !ok {
 		log.Printf("server: this build doesn't update itself: %s", why)
 		return nil
 	}
 	return &updater{
-		dir:        filepath.Join(stateDir, "source"),
+		url:        version.Releases,
 		dest:       filepath.Join(home, ".local", "bin", "inout"),
 		statePath:  paths.UpdateState(),
 		logPath:    paths.UpdateLog(),
 		run:        update.Run,
+		notes:      func(ctx context.Context, tag string) string { return update.Notes(ctx, version.Releases, tag) },
 		protocolOf: binaryProtocol,
 		first:      time.Minute,
 		every:      6 * time.Hour,
@@ -87,17 +87,17 @@ func binaryProtocol(bin string) (int, error) {
 }
 
 // runUpdater checks for a release a while after the server starts and then
-// every so often, unless autoUpdate is off, until the server stops or swaps
+// every so often, unless lookForUpdates is off, until the server stops or swaps
 // itself for a new build.
 // updaterDone is closed when it returns, so Run can wait for an update
-// that was stopped part-way to have killed its build.
+// that was stopped part-way to have ended what it ran.
 func (s *Server) runUpdater() {
 	defer close(s.updaterDone)
 	if !s.sleep(s.upd.first) {
 		return
 	}
 	for {
-		if s.tabs.cfg().AutoUpdate && s.checkForUpdate() {
+		if s.tabs.cfg().LookForUpdates && s.checkForUpdate() {
 			return
 		}
 		if !s.sleep(s.upd.every) {
@@ -131,14 +131,44 @@ func (s *Server) sleep(d time.Duration) bool {
 	}
 }
 
-// checkForUpdate runs one update. A release that didn't build is toasted; a
-// failure to fetch (offline, say) is only logged. A release installed is
-// swapped to once A is idle. It reports true when the updater should stop:
-// the server is swapping itself, or has stopped.
-func (s *Server) checkForUpdate() bool {
+// runUpdate is one go at update.Run with o, whose files it fills in, written down
+// in the update log and stopped when the server is.
+func (s *Server) runUpdate(o update.Options) (update.Result, error) {
 	u := s.upd
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := s.untilDone()
 	defer cancel()
+	if err := os.MkdirAll(filepath.Dir(u.logPath), 0o755); err != nil {
+		return update.Result{}, err
+	}
+	logf, err := os.OpenFile(u.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return update.Result{}, err
+	}
+	defer logf.Close()
+	line := func(format string, a ...any) {
+		fmt.Fprintf(logf, "%s: %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, a...))
+	}
+	line("looking for a release newer than %s", s.build)
+	o.URL, o.Dest, o.Version, o.StatePath, o.Log = u.url, u.dest, s.build, u.statePath, logf
+	res, err := u.run(ctx, o)
+	switch {
+	case err != nil:
+		line("%v", err)
+		log.Printf("server: update: %v", err)
+	case res.Installed:
+		line("installed %s", res.To)
+		log.Printf("server: update: installed %s", res.To)
+	case res.Note != "":
+		line("%s", res.Note)
+	case res.To != "":
+		line("found %s", res.To)
+	}
+	return res, err
+}
+
+// untilDone is a context that ends when the server stops.
+func (s *Server) untilDone() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		select {
 		case <-s.done:
@@ -146,45 +176,32 @@ func (s *Server) checkForUpdate() bool {
 		case <-ctx.Done():
 		}
 	}()
-	if err := os.MkdirAll(filepath.Dir(u.logPath), 0o755); err != nil {
-		log.Printf("server: update: %v", err)
-		return false
-	}
-	logf, err := os.OpenFile(u.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		log.Printf("server: update: %v", err)
-		return false
-	}
-	fmt.Fprintf(logf, "%s: looking for a release newer than %s\n", time.Now().Format(time.RFC3339), s.build)
-	res, err := u.run(ctx, update.Options{Dir: u.dir, Dest: u.dest, Version: s.build, StatePath: u.statePath, Log: logf})
+	return ctx, cancel
+}
+
+// checkForUpdate looks for a release. With autoUpdate on it's installed, and
+// swapped to once the user is idle, and one that fails its checks is toasted.
+// Otherwise they're asked (offerUpdate). A failure to look (offline, say) is only
+// logged. It reports true when the updater should stop: the server is swapping
+// itself, or has stopped.
+func (s *Server) checkForUpdate() bool {
+	auto := s.tabs.cfg().AutoUpdate
+	res, err := s.runUpdate(update.Options{Look: !auto})
 	switch {
-	case err != nil:
-		fmt.Fprintf(logf, "%s: %v\n", time.Now().Format(time.RFC3339), err)
-	case res.Installed:
-		fmt.Fprintf(logf, "%s: installed %s\n", time.Now().Format(time.RFC3339), res.To)
-	case res.Note != "":
-		fmt.Fprintf(logf, "%s: %s\n", time.Now().Format(time.RFC3339), res.Note)
-	}
-	logf.Close()
-	switch {
-	case errors.Is(err, update.ErrBusy):
-		log.Printf("server: update: %v", err)
-	case res.Failed:
-		log.Printf("server: update: %v", err)
-		home, _ := os.UserHomeDir()
-		s.toast(fmt.Sprintf("InOut %s didn't build, so this one stays. Why is in %s", res.To, tildePath(u.logPath, home)))
-	case err != nil:
-		log.Printf("server: update: %v", err)
-	case res.Installed:
-		log.Printf("server: update: installed %s", res.To)
-		return s.swapWhenIdle(res.To)
-	}
-	select {
-	case <-s.done:
+	case s.hasStopped():
 		return true
-	default:
-		return false
+	case res.Failed:
+		home, _ := os.UserHomeDir()
+		s.toast(fmt.Sprintf("InOut %s failed its checks, so this one stays. Why is in %s", res.To, tildePath(s.upd.logPath, home)))
+	case err != nil:
+	case res.Installed:
+		return s.swapWhenIdle(res.To, false)
+	case !auto && res.To != "" && res.Note == "":
+		ctx, cancel := s.untilDone()
+		defer cancel()
+		return s.offerUpdate(ctx, res.To)
 	}
+	return false
 }
 
 // swapWhenIdle swaps the server for the build of tag just installed, once A
@@ -194,9 +211,13 @@ func (s *Server) checkForUpdate() bool {
 // attached, telling A once, and swaps the moment the last one goes, so
 // reopening InOut straight away finds the new build. It reports true: the
 // updater is done, whether by swapping or because the server stopped.
-// update.Run has already set the release as the one to announce.
-func (s *Server) swapWhenIdle(tag string) bool {
-	u := s.upd
+// update.Run has already set the release as the one to announce. asked is that
+// the user has just said yes to it, so they needn't be away from the keys long.
+func (s *Server) swapWhenIdle(tag string, asked bool) bool {
+	u, quiet := s.upd, s.upd.quiet
+	if asked {
+		quiet = min(quiet, askedQuiet)
+	}
 	p, err := u.protocolOf(u.dest)
 	if err != nil {
 		log.Printf("server: update: %v", err)
@@ -205,8 +226,8 @@ func (s *Server) swapWhenIdle(tag string) bool {
 	told := false
 	for {
 		// Turned off since it was installed, it waits to be turned on again.
-		on := s.tabs.cfg().AutoUpdate
-		if on && same && s.idle() {
+		on := asked || s.tabs.cfg().AutoUpdate
+		if on && same && s.idle(quiet) {
 			break
 		}
 		if on && !same {
@@ -227,13 +248,12 @@ func (s *Server) swapWhenIdle(tag string) bool {
 	return true
 }
 
-// idle says whether no window has had input for the updater's quiet time
-// and no plugin popup is open where A could answer it.
-func (s *Server) idle() bool {
+// idle says whether no window has had input for quiet and no plugin popup is open where A could answer it.
+func (s *Server) idle(quiet time.Duration) bool {
 	s.mu.Lock()
 	last := s.lastInput
 	s.mu.Unlock()
-	if !last.IsZero() && s.clock().Sub(last) < s.upd.quiet {
+	if !last.IsZero() && s.clock().Sub(last) < quiet {
 		return false
 	}
 	return !s.popupOpen() && !s.asksWaiting()

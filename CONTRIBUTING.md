@@ -69,7 +69,11 @@ The first runs one package. The second runs the tests with either word in their 
 
 ## Running your own build every day
 
-`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never updates itself. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits. The first time, run `~/.local/bin/inout setup` after it, which connects Claude Code and checks your `PATH`.
+`make install` builds your checkout, copies it to `~/.local/bin/inout` and swaps the running server for it. Your tabs carry on. A build from your own checkout never looks for releases, and `inout update` asks before it puts one in its place. [Installing and updating](docs/install.md) has what moves to the new build by itself and what waits. The first time, run `scripts/setup` instead, which does the same and then runs `inout setup`: that connects Claude Code and checks your `PATH`.
+
+## Releases
+
+A maintainer makes one with `scripts/release`, which runs the tests, builds InOut for the four kinds of computer, tags `main` and puts the files on GitHub. `scripts/release --dry-run` builds the files in `bin/release` and uploads nothing. Each release needs its notes first, in `docs/release-notes-<tag>.md`, as InOut shows them when it asks about the release.
 
 ## Where things are
 
@@ -97,7 +101,7 @@ In code comments, A is the person using InOut.
 - **New README pictures**, when it changes what they show. `scripts/gifs` records them all again from a real InOut in a throwaway, and `OUT=<folder> scripts/gifs <name>` records one somewhere else to look at first. Commit one only when it's right, as every version stays in the repo's history.
 - **A check on what it spends.** Anything that calls a model, starts a turn in a session or adds text to one goes through `internal/spend`, so that turning `tokenUse` down stops it, or makes it shorter or wait.
 - **Nothing slow in the window.** `internal/app` reads no files while it draws or takes a key.
-- **The website still being true**, when it changes something its mock-up shows. It's the `site` folder, and opening `site/index.html` in a browser is all it takes to try it. GitHub serves it from the `gh-pages` branch, which holds that folder and nothing else. A maintainer updates it with `new=$(git commit-tree main:site -m 'The website') && git push -f origin "${new}:refs/heads/gh-pages"`, which makes that branch one commit of what's in `main`.
+- **The website still being true**, when it changes something the site shows. Its windows are recordings of a real InOut with a made-up project: `scripts/site-screens` makes them again, and a test in `internal/theme` keeps its themes the same as InOut's. It's the `site` folder, and opening `site/index.html` in a browser is all it takes to try it. GitHub serves it from the `gh-pages` branch, which holds that folder and nothing else. A maintainer updates it with `new=$(git commit-tree main:site -m 'The website') && git push -f origin "${new}:refs/heads/gh-pages"`, which makes that branch one commit of what's in `main`.
 - **Made-up names only** in code, tests, pictures and commits. This repo is public.
 - **Plain words**, in UK English, on screen and in the docs.
 

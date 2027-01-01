@@ -35,6 +35,10 @@ type questionArgs struct {
 	// Page is the plugin's tab, "<plugin id>/<space id>", where A has said yes
 	// already when the call comes from a program in it.
 	Page string `json:"page,omitempty"`
+	// No is what n does, "" for "don't", and More what v shows, "" for the
+	// window's own words. hush is that the desktop isn't told.
+	No, More string `json:"-"`
+	hush     bool
 	// now is how things stand as it's asked, put after Body. It may change
 	// before the answer without that being to something else (see callOrAsk).
 	now string
@@ -152,7 +156,7 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	}
 	q := &asked{in: a.in, stays: a.stays, at: time.Now(), answer: make(chan string, 1), aside: make(chan struct{}),
 		msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Tab: s.goesTo(from), Name: a.Title,
-			Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
+			Text: a.Body + by, Choices: askChoices(a)}}
 	if a.Whole != "" {
 		q.msg.Whole = a.Whole + by
 	}
@@ -179,7 +183,9 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	s.askMu.Unlock()
 	if a.in == nil {
 		s.resendTabs() // its session needs the user
-		s.tellDesktop(q.msg.Tab, "", "InOut asks: "+claude.OneLine(a.Title))
+		if !a.hush {
+			s.tellDesktop(q.msg.Tab, "", "InOut asks: "+claude.OneLine(a.Title))
+		}
 	}
 	timer := time.NewTimer(askWait)
 	defer timer.Stop()

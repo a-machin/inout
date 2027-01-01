@@ -1,0 +1,42 @@
+#!/bin/sh
+# Records the web page's InOut again: a real window in a throwaway of its own,
+# with a made-up project and stand-in Claude sessions. What it shows is written
+# to site/screens as text, with the theme's name for each colour. The scenes are
+# in scripts/seeddemo/page.go.
+#
+#   scripts/site-screens                     every one, which takes about 20 minutes
+#   scripts/site-screens phone-fewest        just that one
+#   OUT=/tmp/try scripts/site-screens        somewhere else, to look at first
+#
+# Run it when InOut looks different from the page, and the computer is quiet.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+out=${OUT:-$repo/site/screens}
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest mid-fewest wide-settings mid-slider phone-slider
+work=$(mktemp -d /tmp/inout-screens.XXXXXX)
+dir=
+clean() {
+	[ -z "$dir" ] || "$repo/scripts/throwaway" remove "$dir" >/dev/null || echo "site-screens: $dir is still there" >&2
+	dir=
+}
+trap 'clean; rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+(cd "$repo" && go build -buildvcs=false -o "$work/seed-demo" ./scripts/seeddemo)
+for one in "$@"; do
+	case $one in
+	wide-*) size="148 38" ;;
+	mid-*) size="62 38" ;;
+	phone-*) size="46 36" ;;
+	*) echo "site-screens: there's no $one" >&2; exit 2 ;;
+	esac
+	dir=$("$repo/scripts/throwaway" new 2>/dev/null)
+	cp "$work/seed-demo" "$dir/b/seed-demo"
+	cp "$work/seed-demo" "$dir/b/claude"
+	echo "site-screens: recording $one" >&2
+	"$repo/scripts/throwaway" run "$dir" seed-demo record "${one#*-}" $size "$work/$one.js" || { cat "$dir/s/seed-demo.log" >&2; exit 1; }
+	clean
+	# The lists beside a wide window come with the other, which is written last.
+	mv "$work"/*.js "$out/"
+done

@@ -115,7 +115,7 @@ func TestAskGoesWithItsCommand(t *testing.T) {
 	if again := second.next("the question", isType(protocol.TypeAsk)); again.ID != q.ID {
 		t.Errorf("the second window got %+v", again)
 	}
-	if srv.idle() {
+	if srv.idle(time.Minute) {
 		t.Error("InOut would update itself with a question up")
 	}
 	nc.Close()

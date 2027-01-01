@@ -4,6 +4,10 @@
 # and where go is found (setup, the updater and make build all come here).
 # Exits 127 when go or git can't be found, so the updater can tell a machine
 # that can't build from a release that doesn't.
+#
+# For a release, scripts/release sets VERSION, and OUT, the file to build: then
+# it's a build people download, for the computer GOOS and GOARCH say, with nothing
+# in it of where it was built.
 set -eu
 
 if ! command -v go >/dev/null 2>&1; then
@@ -27,7 +31,7 @@ fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$repo"
 
-version=$(git describe --always --dirty)
+version=${VERSION:-$(git describe --always --dirty)}
 pkg=github.com/AaronMachin/inout/internal/version
 
 # Without -buildvcs=false go takes a minute or more in a worktree: it doesn't
@@ -37,11 +41,20 @@ pkg=github.com/AaronMachin/inout/internal/version
 # The small program that holds a tab is built first and goes inside inout (see
 # internal/holderbin). -overlay has go build find it there without a file being
 # written among the source.
-mkdir -p bin
-go build -buildvcs=false -trimpath -ldflags "-s -w -X $pkg.Version=$version" -o bin/inout-hold ./cmd/inout-hold
-echo '{"Replace": {"internal/holderbin/built/inout-hold": "bin/inout-hold"}}' >bin/overlay.json
-go list -overlay bin/overlay.json -f '{{.EmbedFiles}}' ./internal/holderbin | grep -q inout-hold || {
-	echo "The small holder didn't go into the build (bin/overlay.json)." >&2
+out=${OUT:-bin/inout}
+made=$(dirname "$out") # with what goes into it beside it
+mkdir -p "$made"
+go build -buildvcs=false -trimpath -ldflags "-s -w -X $pkg.Version=$version" -o "$made/inout-hold" ./cmd/inout-hold
+echo "{\"Replace\": {\"internal/holderbin/built/inout-hold\": \"$made/inout-hold\"}}" >"$made/overlay.json"
+go list -overlay "$made/overlay.json" -f '{{.EmbedFiles}}' ./internal/holderbin | grep -q inout-hold || {
+	echo "The small holder didn't go into the build ($made/overlay.json)." >&2
 	exit 1
 }
-go build -buildvcs=false -overlay bin/overlay.json -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout
+if [ -n "${OUT:-}" ]; then
+	flags="-s -w -X $pkg.Version=$version -X $pkg.Downloaded=yes"
+	# Another address is only for trying the updater.
+	[ -z "${RELEASES:-}" ] || flags="$flags -X $pkg.Releases=$RELEASES"
+	go build -buildvcs=false -trimpath -overlay "$made/overlay.json" -ldflags "$flags" -o "$out" ./cmd/inout
+else
+	go build -buildvcs=false -overlay "$made/overlay.json" -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o "$out" ./cmd/inout
+fi

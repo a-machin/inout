@@ -72,7 +72,7 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 	if was == nil {
 		d := defaults()
 		// What acts by itself waits until it's known to be wanted.
-		d.Improvements.Enabled, d.AutoUpdate, d.ArchiveAfterHours = false, false, 0
+		d.Improvements.Enabled, d.LookForUpdates, d.ArchiveAfterHours = false, false, 0
 		d.TokenUse = "low" // someone set it, and what is spent by mistake is gone
 		was = &d
 	}

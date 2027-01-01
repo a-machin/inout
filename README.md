@@ -1,42 +1,42 @@
 # InOut
 
-Say what to build. Decide what matters. InOut runs your coding agents in one terminal: a main agent plans the job with you and runs the sessions, and you're asked when it's yours to decide.
+**Say what to build. Decide what matters.** Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. InOut runs them all in your terminal.
 
-**[Try it in your browser](https://a-machin.github.io/inout/)**: a mock-up you can play with, and nothing to install.
+**[See it at work, and try it in your browser](https://a-machin.github.io/inout/)**
 
 ![Four agents are working. The one called Login page turns purple because it needs permission to run a command. ctrl+shift+g goes to it, the answer is yes, and it carries on working.](docs/images/needs-you.gif)
 
 *InOut with a made-up project and stand-in agents. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. The other pictures are of a narrower window, where the lists on the left shrink to a strip of symbols.*
 
-- **Main agents run the job.** Say what you want in a sentence. A small job gets one session. For a bigger one, a main agent shows you how it would split the work, and once you say go it starts a session for each part. They tell each other what they've settled in the project's forum, and the main agent starts the next part when the one before it is done.
-- **Questions that make sense on their own.** A session's question says what it checked, gives an example, and sets out the options with the one it would pick. After you answer there are five seconds to undo it, and then the session carries on.
+You have six agents in six terminals. One has been waiting for a yes for forty minutes, you can't remember which, and two are changing the same file. With InOut:
+
+- **You tell one agent, and it runs the rest.** A main agent shows you how it would split the job. Once you say go, it starts a session for each part, passes on what they settle, and starts the next part when one is done.
+- **The questions make sense on their own.** Each says what was checked, gives an example, and sets out the options with the one it would pick. One key answers it, with five seconds to take it back.
 
   ![A question waits under a session: which recipes should come first in a search. ctrl+shift+d opens it with its options, enter sends the first one, there are 5 seconds to undo it, and then the agent gets the answer and carries on.](docs/images/answer.gif)
 
-- **You set how much they decide.** From "Nothing", where you're asked everything, to "Everything it can", where a session still asks before a push, a pull request, a deploy or a message to somebody. Set it for a project or a single session. What they settle by themselves is listed, and you can overrule it. ([How it works](docs/sessions.md#how-much-a-session-decides))
-- **Themes.** 13 come with it, light and dark, or make your own from seven colours.
-- **Make it yours.** Change any key, the layout, each project's colour, the roles your agents work in and how you're told about things, in Settings or by asking a session. [Plugins](docs/plugins.md) can add the rest, and one setting, [InOut's token use](docs/settings.md), turns down what it uses of your plan.
-- **Nothing stops when you close the window.** Sessions and shells carry on, and are there when you open it again. After a restart of the computer, Claude sessions pick up their conversations.
+- **How far you trust it is up to you.** Have every choice brought to you, or only the ones that matter. At every step a session is told to ask before a push, a pull request, a deploy or a message to somebody. ([How it works](docs/sessions.md#how-much-a-session-decides))
+- **You can walk away.** Close the window and the work carries on. After a restart of the computer, Claude sessions pick up their conversations.
 
   ![An agent is part-way through resizing 2400 photos. ctrl+b then d closes the window and leaves an empty shell. Typing inout opens it again: all 2400 are done, and the agent is asking to run its next command.](docs/images/close.gif)
 
-- **One box finds the rest.** Type a few letters of a session, a project, an action or a setting.
+- **There's one place to look.** Whatever needs you turns purple, and one key takes you to it. One box finds any session, project, action or setting.
 
   ![ctrl+alt+p opens a search box over the window. Typing frost leaves one session, Frost warnings in the Garden notes project, with an offer to ask Claude under it, and enter goes to the session.](docs/images/find.gif)
 
-- **Any program works in a tab.** Claude Code gets the most from it, and main agents need it. Plain shells and [other agents](docs/agents.md) work too. Codex is set up, but hasn't been tried in a real session yet.
+- **It's yours to change.** 13 themes or your own, any key, the roles your agents work in, and [plugins](docs/plugins.md). One setting, [InOut's token use](docs/settings.md), turns down what it uses of your plan.
 
-If you use one agent in one terminal, you probably don't need it. It's for when there are several, and you lose track of which one asked you something.
+Main agents and decisions need Claude Code. Plain shells and [other agents](docs/agents.md) run in tabs too. Codex is set up, but hasn't been tried in a real session yet. If you use one agent in one terminal, you probably don't need InOut.
 
 ## Install
 
-You need a Mac or Linux, `git`, and [Go](https://go.dev/dl/) 1.26 or newer. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. With no agent on the computer, the install ends by saying setup isn't finished. InOut is installed all the same: run `inout`, or `~/.local/bin/inout` if your shell can't find it. Windows isn't supported.
+You need a Mac or Linux. [Claude Code](https://claude.com/claude-code) is optional. Without it you still get tabs and projects, but no main agents or summaries, and InOut can tell less about what a session is doing. With no agent on the computer, the install ends by saying setup isn't finished. InOut is installed all the same: run `inout`, or `~/.local/bin/inout` if your shell can't find it. Windows isn't supported.
 
 ```
-git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
+curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh
 ```
 
-This builds InOut, puts it at `~/.local/bin/inout` and connects it to Claude Code if you have it. If that folder isn't on your `PATH`, it offers to add it, and you then open a new terminal. Install Claude Code later and run `inout setup` to connect it.
+This downloads the newest release, checks it, puts it at `~/.local/bin/inout` and connects it to Claude Code if you have it. It never uses `sudo`, and you can [read the script](install.sh) first. InOut then asks GitHub every six hours whether there's a newer release, and asks you before it installs one. If that folder isn't on your `PATH`, it offers to add it, and you then open a new terminal. Install Claude Code later and run `inout setup` to connect it.
 
 ## Your first five minutes
 

@@ -4,15 +4,19 @@ How to install InOut, what `inout setup` does, how it updates itself, and what h
 
 ## Install
 
-On a new machine (Mac or Linux), with `git` and Go 1.26 or newer installed, one line sets InOut up:
+On a Mac or Linux, one line sets InOut up:
 
 ```
-git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
+curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh
 ```
 
-That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see [Updates](#updates)). If `go` isn't found it stops before building and says where to get it.
+It works out which build your computer needs (arm64 or amd64), downloads it from [InOut's newest release on GitHub](https://github.com/a-machin/inout/releases), checks it, puts it at `~/.local/bin/inout` and runs `inout setup`. It says what it will do first, and never uses `sudo`. It needs `curl` and nothing else you'd have to install. [The script](../install.sh) is short, if you'd like to read it before you run it.
 
-The line works once. After that the folder is there, and git stops with "already exists": run `inout update` for a newer release, or `~/.local/share/inout/source/scripts/setup` to finish an install that stopped part way.
+Run it again whenever you like. It moves you to the newest release, keeps the build you had as `~/.local/bin/inout.old`, and tabs that are open keep running. If what's there isn't a release, such as a build of your own, it asks before it replaces it.
+
+**What the check is worth.** Each release comes with a list of checksums, and a download that doesn't match is thrown away. That catches one that was cut off or damaged. The list comes from the same place as the download, so it doesn't protect you from somebody who could change InOut's releases on GitHub. The builds aren't signed by an Apple developer either. macOS doesn't mind when the script or InOut downloads them, but it warns you about one you download in a browser.
+
+To build InOut yourself, see [Contributing](../CONTRIBUTING.md).
 
 ### inout setup
 
@@ -20,22 +24,33 @@ The line works once. After that the folder is there, and git stops with "already
 
 - finds Claude Code and adds InOut's hooks and MCP server to it (see [Claude in a tab](sessions.md#claude-in-a-tab)), moving them if InOut has moved. With no Claude Code, it leaves Claude's settings alone and says which other agents it found, such as Codex, and how to start one. Install Claude Code later and run it again to connect it. With no agent at all, it says how to install one and exits 1.
 - offers to add `~/.local/bin` to `PATH` in your shell's rc file when it isn't there.
-- says whether this build updates itself, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/code/inout").
+- says whether InOut looks for new releases and asks before it installs one, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/code/inout").
 - on Linux, checks for a colour emoji font and offers to write a fontconfig file that makes it every font's fallback, then says which way copying works (`wl-copy`, `xclip`, `xsel`, or OSC 52 through the terminal).
 
 `inout setup --uninstall` takes the Claude Code wiring out, and nothing else (see [Taking InOut out](#taking-inout-out)). `inout setup --undo-emoji-font` removes the fontconfig file InOut wrote. Separately, when the server starts it checks that Claude Code's hooks and MCP server still point at an InOut that exists, and repairs them if not, with a toast ("Moved Claude Code's InOut hooks to ~/.local/bin/inout"). A path that exists and is a different InOut build is left alone. It does nothing when `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` is set.
 
 ### Updates
 
-A build updates itself when its version is exactly a release tag (`v0.1.0`, not `v0.1.0-3-gabc123`), it was built from the clone in `~/.local/share/inout/source`, and it's running from `~/.local/bin/inout`.
+A minute after it starts, and every 6 hours after that, InOut asks GitHub for the newest release's list of files. That's one small download, and nothing about you goes with it beyond what any download shows, such as your IP address. When there's a newer release, InOut asks:
 
-The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`.
+> InOut v0.1.1 is out. Install it?
 
-It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute, no plugin's pop-up is open and InOut isn't waiting for an answer from you. Tabs keep running. A toast says "InOut updated to v0.1.1", or "InOut v0.1.1 didn't build, so this one stays" and which log says why if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs stay on the old build until you update them, with the prefix (`ctrl+b`) then `L`.
+- **install it** (`y`) downloads that release, checks it, tries the new build and swaps InOut for it. Your tabs keep running. The build you had is kept as `inout.old`.
+- **not now** (`n`) leaves it for a week, or until the next release.
+- **what's new** (`v`) shows that release's notes, which InOut downloads before it asks.
 
-What happened is in `update.log` and `update.json` in InOut's state folder, `~/.local/share/inout`. With "Install updates automatically" off in Settings, none of this happens by itself, and a release already installed waits for it to be on again, or for `inout restart`. Turned on again, InOut looks at its next six-hourly check.
+Nothing is installed until you say yes. If something's wrong with the download, InOut says so and stays as it is. If the new build can't talk to an open window, the swap waits until no window is open, and InOut says to close and reopen it. Tabs stay on the old build until you update them, with the prefix (`ctrl+b`) then `L`.
 
-`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on your own build it asks y/n first when there's a clone to update from, and otherwise says how to make one.
+Two settings change this:
+
+- **Install updates automatically** is off. Turn it on and InOut installs a new release without asking, once you haven't touched it for a minute, no plugin's pop-up is open and it isn't waiting for an answer from you.
+- **Look for new releases** is on. Turn it off and InOut never asks GitHub by itself.
+
+To do it by hand, `inout update` looks now and installs what's newer. `inout update --check` only looks. `inout update --undo` puts `inout.old` back.
+
+A build you made yourself never looks for releases. `inout update` on one asks first, then puts the newest release in its place.
+
+What happened is in `update.log` and `update.json` in InOut's state folder, `~/.local/share/inout`.
 
 ### Taking InOut out
 
@@ -49,7 +64,7 @@ This deletes your projects, notes and settings in InOut. Your repos and your Cla
 
 ### Linux
 
-InOut runs on Linux. Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (`wl-clipboard` is the package that has `wl-copy`), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing the terminal doesn't stop the tabs. Updates are on, as on the Mac.
+InOut runs on Linux. Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (`wl-clipboard` is the package that has `wl-copy`), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing the terminal doesn't stop the tabs. Updates work as on the Mac.
 
 If emoji draw badly, `inout setup` offers the fontconfig fix, or set "Icons in notifications and history" to shapes in Settings.
 

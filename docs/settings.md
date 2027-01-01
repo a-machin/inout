@@ -8,7 +8,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, in case you had set it), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly suggestions run off and `tokenUse` at `low`, in case that's how you had them. A file still being saved is left until it's whole.
 
-[settings.schema.json](settings.schema.json) describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`. After the usual install that's `~/.local/share/inout/source/docs/settings.schema.json`.
+[settings.schema.json](settings.schema.json) describes the file for editors that complete and check JSON. To use it, add `"$schema": "https://raw.githubusercontent.com/a-machin/inout/main/docs/settings.schema.json"` at the top of your `settings.json`.
 
 | Setting | On the settings page | Default | Applies |
 | --- | --- | --- | --- |
@@ -56,7 +56,8 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `improvements.day` | Day for weekly suggestions | `"monday"` | now |
 | `improvements.time` | Time for weekly suggestions | `"09:00"` | now |
 | `improvements.excerpts` | Weekly suggestions read your typing | `false` | now |
-| `autoUpdate` | Install updates automatically | `true` | now |
+| `lookForUpdates` | Look for new releases | `true` | now |
+| `autoUpdate` | Install updates automatically | `false` | now |
 | `stopPkill` | Stop agents using pkill | `true` | now |
 | `stopServerCopies` | Stop second copies of dev servers | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
@@ -153,7 +154,8 @@ What each setting does, by its name in `settings.json`:
 - **`improvements.enabled`**: whether InOut starts a run each week that suggests changes to your instruction files. With it off, `inout improve run --force` still starts one. It's also off after a start while `settings.json` can't be read, or while this setting itself has a mistake in it. A run's session is in the Weekly suggestions project.
 - **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Weekly suggestions page and `inout improve status` say what it is rather than when the next run is.
 - **`improvements.excerpts`**: whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read. Off, as it is until you switch it on, the digest has only counts and labels.
-- **`autoUpdate`**: whether a released build updates itself. `inout update` works either way.
+- **`lookForUpdates`**: whether InOut asks GitHub every 6 hours for a new release, and asks you before it installs one. `inout update` works either way.
+- **`autoUpdate`**: whether a new release it finds is installed without asking you.
 
 If InOut starts while `settings.json` can't be read, it neither updates nor archives by itself. The same goes for either one alone when what it's set to can't be read. A project with its own `archiveAfterHours` still goes by that. One whose own can't be read isn't archived, and in the same way its sessions aren't put to sleep while its `sleepAfterHours` can't be read.
 
@@ -266,7 +268,7 @@ Each change is written to `settings.json` straight away and applied in every win
 
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
-These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, could leave you without your shortcuts, or could hide a session that's stuck on you: `whenStuck`, `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `notifications.click`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, could leave you without your shortcuts, or could hide a session that's stuck on you: `whenStuck`, `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `notifications.click`, `agent`, `plugins`, `standingProjects`, `lookForUpdates`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
 "Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
 

@@ -19,7 +19,8 @@ func (r repo) run(env []string, name string, args ...string) (string, error) {
 	r.t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(append(os.Environ(), "HOME="+filepath.Dir(r.dir), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	cmd.Env = append(append(os.Environ(), "HOME="+filepath.Dir(r.dir),
+		"PATH="+filepath.Join(filepath.Dir(r.dir), "bin")+":"+os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"BUMP=", "READ=", "SKIP_LINUX=", "SKIP_TESTS=1",
 		"GIT_AUTHOR_NAME=Sam", "GIT_AUTHOR_EMAIL=sam@till.example", "GIT_COMMITTER_NAME=Sam", "GIT_COMMITTER_EMAIL=sam@till.example"), env...)
 	cmd.Stdin = strings.NewReader("y\n")
@@ -61,6 +62,18 @@ func newRepo(t *testing.T) repo {
 			t.Fatal(err)
 		}
 		r.write("scripts/"+s, string(text))
+	}
+	// Stand-ins: one builds a file, and the other keeps what gh was told.
+	r.write("scripts/release-files", "#!/bin/sh\nmkdir -p bin/release && echo built >bin/release/inout-$1.gz\n")
+	r.write(".gitignore", "bin/\n")
+	if err := os.Mkdir(filepath.Join(at, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// It has an old account that's signed out beside the one in use, and says so
+	// unless it's asked about that one alone.
+	gh := "#!/bin/sh\necho \"$*\" >>\"$HOME/gh.log\"\ncase \"$*\" in *--active) exit ;; auth*) exit 1 ;; esac\n[ ! -e \"$HOME/gh.fails\" ]\n"
+	if err := os.WriteFile(filepath.Join(at, "bin", "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	r.git("init", "-q", "-b", "main")
 	r.git("add", "-A")
@@ -114,6 +127,48 @@ func TestReleaseTagsAndPushesBoth(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(r.dir, own)); err != nil {
 			t.Errorf("the user's %s: %v", own, err)
 		}
+	}
+}
+
+// told is what gh was told, a line each.
+func (r repo) told() string {
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(r.dir), "gh.log"))
+	return string(b)
+}
+
+// A dry run tells gh nothing. A release goes up as a draft, and is shown to
+// people once its files are all there.
+func TestReleasePutsItsFilesUp(t *testing.T) {
+	r := newRepo(t)
+	if out, err := r.run(nil, "scripts/release", "--dry-run"); err != nil || r.told() != "" {
+		t.Fatalf("a dry run: %v, told gh %q\n%s", err, r.told(), out)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "bin/release/inout-v0.1.0.gz")); err != nil {
+		t.Errorf("a dry run built nothing: %v", err)
+	}
+	if out, err := r.run(nil, "scripts/release"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	told := strings.Split(strings.TrimSpace(r.told()), "\n")
+	if len(told) != 3 || !strings.HasPrefix(told[1], "release create v0.1.0 bin/release/inout-v0.1.0.gz ") ||
+		!strings.Contains(told[1], "--draft") || !strings.HasPrefix(told[2], "release edit v0.1.0 ") || !strings.Contains(told[2], "--draft=false") {
+		t.Errorf("gh was told %q", told)
+	}
+}
+
+// When the files don't go up the tag is out already, so it says how to finish,
+// and that works.
+func TestReleaseFilesCanGoUpLater(t *testing.T) {
+	r := newRepo(t)
+	fails := filepath.Join(filepath.Dir(r.dir), "gh.fails")
+	os.WriteFile(fails, nil, 0o644)
+	out, err := r.run(nil, "scripts/release")
+	if err == nil || !strings.Contains(out, "scripts/release --files v0.1.0") || strings.Contains(out, "Released v0.1.0") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	os.Remove(fails)
+	if out, err := r.run(nil, "scripts/release", "--files", "v0.1.0"); err != nil || !strings.Contains(out, "Released v0.1.0") {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 

@@ -24,11 +24,7 @@ func TestTheSiteHasTheThemes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := Names(r.Theme)
-		for name, hex := range Keys(r.Theme) {
-			c[name] = hex
-		}
-		all = append(all, entry{e.ID, r.Name, IsLight(r.Theme), c})
+		all = append(all, entry{e.ID, r.Name, IsLight(r.Theme), All(r.Theme)})
 	}
 	if len(all) < 2 {
 		t.Fatalf("%d themes", len(all))
