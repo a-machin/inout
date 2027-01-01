@@ -175,6 +175,7 @@ var actionWords = map[Action]words{
 	NewAgentTab:      {"Opens a new session on an agent you pick from a list.", "tab agent codex open create"},
 	CloseTab:         {"Closes the tab you're in.", "end kill stop terminate delete remove session"},
 	RenameTab:        {"Gives the tab you're in another name.", "title name session"},
+	SessionSummary:   {"Keeps the whole of each session's summary open under the sessions list: its plan, notes, tests and what it waits for. Again goes back to a line or two.", "expand more details session block plan steps context open close"},
 	ClearAgentNotes:  {"Removes the lines Claude has added to this session's block for you to read. Its summary, Claude's record, stays. They can't be brought back.", "remove"},
 	EndWait:          {"Ends what this session asked InOut to wait for, such as another session, a merge or a time, and tells it to go on without it.", "stop waiting wake"},
 	WhoWaits:         {"Shows each session that is waiting for something else, such as another session, a merge or a time, with what needs you first, then what holds up the most sessions.", "blocked chain holding up waits"},

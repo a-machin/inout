@@ -264,6 +264,10 @@ const (
 	PrevLink   Action = "prev-link"   // shift+tab
 )
 
+// SessionSummary keeps the whole of a session's summary open under the sessions
+// list, or goes back to its one or two lines.
+const SessionSummary Action = "session-summary"
+
 // ClearAgentNotes clears the notes Claude has put in a session's summary.
 const ClearAgentNotes Action = "clear-agent-notes"
 
@@ -311,6 +315,7 @@ func (a Action) TabNumber() int {
 }
 
 var labels = map[Action]string{
+	SessionSummary:  "Show all of the session's summary",
 	ClearAgentNotes: "Clear Claude's notes on this session",
 	EndWait:         "Tell this session to stop waiting",
 	WhoWaits:        "What sessions are waiting for",
@@ -515,7 +520,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Tour, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, SessionSummary, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, CopyMenu, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Tour, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, StopMoments, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -620,7 +625,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("c", "new Claude", NewClaudeTab),
 		on("C", "new, pick agent", NewAgentTab),
 		on("x r", "close, rename", CloseTab, RenameTab),
-		on("X", "clear its notes", ClearAgentNotes),
+		on("O X", "summary, clear notes", SessionSummary, ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
 		on("L k", "update, runaway", ReloadTab, StopPrograms),

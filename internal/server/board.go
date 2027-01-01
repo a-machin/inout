@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -36,7 +37,10 @@ var (
 // read, and changes only the mode.
 type boardState struct {
 	todo, doing int
-	none        bool // no cards at all, done ones included
+	done        int
+	next        string              // the first card to do
+	finished    []protocol.Finished // the cards done last, newest first
+	none        bool                // no cards at all, done ones included
 	mod         time.Time
 	size        int64
 	mode        os.FileMode
@@ -99,13 +103,27 @@ func (s *Server) refreshBoardFacts(project string, force bool) bool {
 	if !force && known && old.mod.Equal(next.mod) && old.size == next.size && old.mode == next.mode {
 		return false
 	}
-	var done int
-	next.todo, next.doing, done = b.Counts()
-	next.none = next.todo+next.doing+done == 0
+	cards, _ := b.List("", "") // none when it can't be read
+	for _, c := range cards {
+		switch c.Column {
+		case board.Todo:
+			if next.todo++; next.next == "" {
+				next.next = c.Title
+			}
+		case board.Doing:
+			next.doing++
+		case board.Done:
+			if next.done++; len(next.finished) < maxFinished {
+				next.finished = append(next.finished, protocol.Finished{Text: c.Title, At: c.Moved})
+			}
+		}
+	}
+	next.none = len(cards) == 0
 	s.factsMu.Lock()
 	s.boardState[project] = next
 	s.factsMu.Unlock()
-	return old.todo != next.todo || old.doing != next.doing
+	return old.todo != next.todo || old.doing != next.doing || old.done != next.done || old.next != next.next ||
+		!slices.Equal(old.finished, next.finished)
 }
 
 // boardChanged re-reads project's counts after a change to its board and

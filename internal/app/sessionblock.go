@@ -76,6 +76,7 @@ const closeRest = 700 * time.Millisecond
 // goes when another session opens or focus moves off the block (sync).
 type sessionBlock struct {
 	emptyBlock
+	open      bool // it shows all it has to say with or without the keys
 	tab       string
 	asking    bool    // the close question is up
 	closeBack BlockID // where focus goes once it's answered
@@ -92,7 +93,19 @@ func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
 func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", "" }
 
-// Rows is three eighths of column 2, between 7 and 18, whatever the block has to
+// whole reports whether the block shows all it has to say, and not its line or
+// two (sessionshort.go).
+func (b *sessionBlock) whole(m *Model) bool { return b.open || m.shell.focus == BlockSession }
+
+// only reports whether tab is the one agent of the project in the list, whose
+// summary is then about the same work.
+func (*sessionBlock) only(m *Model, tab string) bool {
+	one, ok := m.onlyAgent(m.viewed())
+	return ok && one.ID == tab
+}
+
+// Rows is a line or two, and the rows of what the session asks. Open, it's three
+// eighths of column 2, between 7 and 18, whatever the block has to
 // say, so the rows above it stay put as A steps from session to session. While
 // it has the keys it grows to say more, up to half of column 2 (11 rows if that is more), and to its
 // close question's rows while that's up.
@@ -103,6 +116,13 @@ func (b *sessionBlock) Rows(m *Model, w, avail int) int {
 		return -1
 	}
 	b.sync(m)
+	if !b.whole(m) {
+		least := 2 // the same for each session, so the list keeps its height
+		if b.only(m, b.about(m)) {
+			least = 1
+		}
+		return max(len(b.summary(m, w-4, unbounded)), least) + 2
+	}
 	rows := min(max(avail*3/8, sessionMinRows), sessionSteadyMax)
 	if m.shell.focus == BlockSession {
 		rows = max(rows, min(len(b.summary(m, w-4, unbounded))+2, max(sessionUsualMax, avail/2)))
@@ -198,6 +218,9 @@ func (b *sessionBlock) summary(m *Model, w, h int) []styledLine {
 			text = "This harness isn't open"
 		}
 		return []styledLine{styledLine{{text: text, style: muted}}.fit(w)}
+	}
+	if !b.whole(m) {
+		return cutTo(shortLines(m.theme, f, w, b.only(m, f.Tab.ID)), h)
 	}
 	return blockLines(m.theme, f, w, h)
 }

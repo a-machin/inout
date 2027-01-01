@@ -980,9 +980,11 @@ func (s *Server) inAWindow(id string, tabs func(*client) []string) bool {
 type forumState struct {
 	latest *protocol.ForumPost
 	count  int
-	real   []realPost // all but InOut's own "woke" notes, oldest first
-	mod    time.Time
-	size   int64
+	// finished is its last status posts in a line each, newest first.
+	finished []protocol.Finished
+	real     []realPost // all but InOut's own "woke" notes, oldest first
+	mod      time.Time
+	size     int64
 }
 
 // realPost is a post that is for reading: where it is among all the posts,
@@ -1063,6 +1065,11 @@ func (s *Server) refreshForumFacts(project string) bool {
 	for i, p := range posts {
 		if !p.Woke() {
 			next.real = append(next.real, realPost{i, p.ID, p.At})
+		}
+	}
+	for _, p := range slices.Backward(posts) {
+		if p.Kind == "status" && len(next.finished) < maxFinished {
+			next.finished = append(next.finished, protocol.Finished{Text: p.Headline(), At: p.At})
 		}
 	}
 	if n := len(next.real); n > 0 {

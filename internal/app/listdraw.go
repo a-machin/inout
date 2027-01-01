@@ -283,6 +283,9 @@ func (m *Model) listText(r listRow, base lipgloss.Style) string {
 		return base.Foreground(m.theme.Muted).Render(r.Left)
 	case r.Bold:
 		return base.Bold(true).Foreground(m.listNameColour()).Render(r.Left)
+	case r.Kind == lrSummary:
+		bar, rest := m.summaryText(r.Left)
+		return base.Foreground(m.theme.Plan).Render(bar) + base.Foreground(m.theme.Text).Render(rest)
 	case r.Kind == lrCounts:
 		return m.stateText(r.Left, base)
 	}

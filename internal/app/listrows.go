@@ -42,6 +42,7 @@ const (
 	lrServer                       // a dev server, two rows, of which the keys stop on the first
 	lrDecides                      // how much the project decides, a button (decidesline.go)
 	lrSettings                     // Project settings, another
+	lrSummary                      // the project's summary (projectsummary.go)
 	lrCounts                       // how many are working, waiting and so on
 )
 
@@ -61,6 +62,7 @@ type listRow struct {
 	Dim, Purple, Bold, Selectable bool
 	Server                        string // a dev server's key, on both its rows
 	Opens                         string // the tab a click goes to, on a row the keys pass over
+	Summary                       bool   // it's in the project's summary, which has less when room is short
 	Float                         bool   // a float's shell or pin: it opens there, and is no session
 }
 
@@ -114,7 +116,10 @@ func (b *listBlock) fitRows(m *Model, w int) []listRow {
 			rows = slices.Delete(rows, i, i+1)
 		}
 		if len(rows) > h {
-			rows = slices.DeleteFunc(slices.Clone(b.unfolded(m, w-1)), listRow.spacer)
+			rows = m.squeezed(rows, w, h)
+		}
+		if len(rows) > h {
+			rows = m.squeezed(slices.DeleteFunc(slices.Clone(b.unfolded(m, w-1)), listRow.spacer), w-1, h)
 		}
 	}
 	return rows
@@ -197,8 +202,7 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 // two sentences of the length its main agent is asked for.
 const maxAboutRows = 5
 
-// projectRows is the project view: its name, what it's about, what its main
-// agent is doing, the counts, REPO when it's in one (repocolumn.go), PROJECT with the Project
+// projectRows is the project view: its name, its summary (projectsummary.go), REPO when it's in one (repocolumn.go), PROJECT with the Project
 // harness, Notes, Forum and Board, then SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
@@ -215,26 +219,11 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	list := listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.viewed()))
 
 	rows := []listRow{{Kind: lrText, Left: m.projectName(m.viewed()), Bold: true}}
-	about, doing := maxAboutRows, 2
+	level := 0
 	if m.narrow() {
-		about, doing = 1, 1
+		level = narrowSummary
 	}
-	rows = append(rows, aboutRows(m, proj, w, about)...)
-	if harness != nil && len(list) == 0 && harness.State != "working" && !harness.NeedsAttention() && accountOf(*harness) == (account{}) {
-		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
-	} else {
-		line := mainAgentLine(harness, now)
-		if harness != nil {
-			text, _ := doingNow(*harness, now)
-			if off := m.offLabel(*harness, text); off != "" {
-				line = off + text
-			}
-		}
-		rows = append(rows, wrapRows(lrText, line, w, doing, true)...)
-	}
-	if left := projectCounts(m, proj); left != "" {
-		rows = append(rows, listRow{Kind: lrCounts, Left: left})
-	}
+	rows = append(rows, m.summaryRows(proj, w, level)...)
 	rows = append(rows, m.decidesRows(proj.ID, w)...)
 
 	rows = append(rows, repoRows(m, proj, now)...)
@@ -350,20 +339,6 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 	return "idle", false
 }
 
-// mainAgentLine is what a project's main agent t is doing, under what the
-// project is about: "Now: ...", or, with no now line, "Main agent: ...". nil
-// is no main agent.
-func mainAgentLine(t *protocol.TabInfo, now time.Time) string {
-	if t == nil {
-		return "No main agent running."
-	}
-	text, said := doingNow(*t, now)
-	if said {
-		return nowLabel(accountOf(*t), now) + text
-	}
-	return "Main agent: " + text
-}
-
 // noAbout stands where a project's about would be when it has none.
 const noAbout = "No description yet."
 
@@ -426,17 +401,6 @@ func countsLine(working, waiting, flagged, done, decisions int) string {
 		parts = append(parts, c.sym+strconv.Itoa(c.n))
 	}
 	return strings.Join(parts, " ")
-}
-
-// projectCounts is the counts row of the window's project.
-func projectCounts(m *Model, p protocol.ProjectInfo) string {
-	var tabs []protocol.TabInfo
-	for _, t := range m.allTabs {
-		if t.ProjectID == m.viewed() {
-			tabs = append(tabs, t)
-		}
-	}
-	return countsLine(p.Working, p.NeedsYou, p.Flagged, p.Done, decisionCount(m, tabs))
 }
 
 // forumRowOf is the # Forum row: the latest post's poster and words, and

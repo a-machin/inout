@@ -1553,6 +1553,16 @@ type ProjectInfo struct {
 	// that aren't archived.
 	BoardTodo  int `json:"boardTodo,omitempty"`
 	BoardDoing int `json:"boardDoing,omitempty"`
+	// CardsDone, CardsDoing and CardsTodo are how many cards are in each column
+	// of the project's own part of the board, no other project's, and NextCard is
+	// the one to do that was added first.
+	CardsDone  int    `json:"cardsDone,omitempty"`
+	CardsDoing int    `json:"cardsDoing,omitempty"`
+	CardsTodo  int    `json:"cardsTodo,omitempty"`
+	NextCard   string `json:"nextCard,omitempty"`
+	// Finished is what finished last, newest first, maxFinished at most: cards
+	// moved to done and status posts in the forum.
+	Finished []Finished `json:"finished,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
 	// Budget is what the project's usage budget has done, in words, "" for
@@ -1560,6 +1570,13 @@ type ProjectInfo struct {
 	Budget string `json:"budget,omitempty"`
 	// BudgetStops says the budget has the project stopped now.
 	BudgetStops bool `json:"budgetStops,omitempty"`
+}
+
+// Finished is something a project finished: a card's title or a status post in
+// a line, and when (unix seconds).
+type Finished struct {
+	Text string `json:"text"`
+	At   int64  `json:"at"`
 }
 
 // ProjectSettings is a project's settings: each one a project can have, with

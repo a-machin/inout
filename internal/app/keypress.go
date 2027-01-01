@@ -482,6 +482,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.closeTab(at)
 	case keys.RenameTab:
 		m.renameTab(at)
+	case keys.SessionSummary:
+		m.shell.session.open = !m.shell.session.open
 	case keys.ClearAgentNotes:
 		return m.clearAgentNotes(m.aboutTab())
 	case keys.EndWait:

@@ -1709,6 +1709,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		facts[i].Budget = s.budgetSays(facts[i].ID)
 		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
 		facts[i].Servers = s.serverInfos(facts[i].ID)
+		s.sumUp(&facts[i])
 		facts[i].ServersUsedBy = s.devUsedOutside(all, facts[i].ID, "", false)
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow(), Stray: s.programs.stray()}
