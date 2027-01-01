@@ -624,7 +624,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.GroupByStage:
 		m.groupByStage()
 	case keys.Decides:
-		return m.openDecides(m.aboutTab())
+		return m.openDecidesHere()
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {

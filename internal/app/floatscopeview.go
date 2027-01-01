@@ -294,6 +294,10 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 	}
 	out := m.frameBox("", "", w, h, strings.Join(body, "\n"), true)
 	_, rest, _ := strings.Cut(out, "\n")
+	if f.page(m) == nil {
+		foot, _ := m.programDecides(f.tab, w)
+		rest = m.withFoot(rest, foot, w, true)
+	}
 	return f.topEdge(m, w) + "\n" + rest
 }
 
@@ -316,6 +320,12 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		window, _ := m.floatAreas()
 		r := f.frame(m, window)
 		return f.topPress(m, e.WinX-r.X, r.W)
+	}
+	if f.page(m) == nil {
+		window, _ := m.floatAreas()
+		if cmd, ok := m.pressProgramDecides(f.tab, f.frame(m, window), e); ok {
+			return cmd
+		}
 	}
 	if e.Kind == MousePress && e.WinX < in.X {
 		r, ok := floatRowAt(f.rows(m), f.top, e.WinY-col.Y, col.H)

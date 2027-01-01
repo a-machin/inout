@@ -341,6 +341,9 @@ func (f *decidesFloat) lines(m *Model, w int) []styledLine {
 			style, lead = text.Bold(true), "› "
 		}
 		now, from, _ := f.at(m, row)
+		if row == 0 && now >= 0 && m.tokensLow() {
+			from = settlesNothing
+		}
 		head := styledLine{{text: lead, style: lipgloss.NewStyle().Foreground(th.Focus)}, {text: title, style: style}}
 		if from != "" {
 			head = append(head, lineSeg{text: " · " + from, style: muted})

@@ -443,6 +443,7 @@ type Decision struct {
 	SentAt    string        `json:"sentAt,omitempty"`
 	Session   string        `json:"session,omitempty"`
 	Project   string        `json:"project,omitempty"`
+	ProjectID string        `json:"projectId,omitempty"`
 	Tab       string        `json:"tab,omitempty"`
 	DecidedBy string        `json:"decidedBy,omitempty"`
 	Overruled bool          `json:"overruled,omitempty"`

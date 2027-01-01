@@ -132,7 +132,9 @@ A session brings one when it flags its tab, or when a decision that blocks it wa
 
 ### How much a session decides
 
-An agent's session has a row in the Session block that says how much it decides without you, and how it tells you when it's stuck: `Decides: the easy ones · Tells you: card`. Click it, press `d` in the block, or choose "How much this session decides" in the palette for two sliders. A project's settings have them too, for every session in it.
+An agent's session has a row in the Session block that says how much it decides without you, and how it tells you when it's stuck: `Decides: the easy ones · Tells you: card`. Click it, press `d` in the block or the prefix then `U` anywhere, or choose "How much this session decides" in the palette for two sliders. A project's settings have them too, for every session in it.
+
+The first slider is also in the bottom border of the decisions strip, under every agent's session and with nothing waiting too, and of the Decisions tab, for the session you're looking at there, or its project when it has closed. It says whose setting it is when it isn't the session's own. Click a stop to move it, or its words to open both. While token use is low it says that sessions settle nothing, as no model checks a decision then.
 
 | What it decides without you | What that means |
 | --- | --- |

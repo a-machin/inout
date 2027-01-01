@@ -626,6 +626,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
 		on("i P", "decisions, pins", SessionDecisions, Pins),
+		on("U", "what it decides", Decides),
 		on("& *", "loose ends, tour", LooseEnds, Tour),
 		on("W", "improve prompt", ImprovePrompt),
 	},

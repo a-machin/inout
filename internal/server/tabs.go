@@ -945,7 +945,7 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
-	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // a reopened tab's were the old program's
+	rec.Hints, rec.Crumb, rec.Aside, rec.About = nil, "", "", nil // a reopened tab's were the old program's
 	if rec.Placed == nil {
 		rec.Placed = &store.Placed{How: store.PlacedUnknown, At: time.Now().UnixMilli()}
 	}

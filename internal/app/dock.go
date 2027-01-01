@@ -531,7 +531,9 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	}
 	title, right := m.dockTitle()
 	body := strings.Join(m.dockLines(), "\n")
-	layers = append(layers, lipgloss.NewLayer(m.frameBox(title, right, box.W, box.H, body, m.dockLit())).X(box.X).Y(box.Y))
+	foot, _ := m.dockDecides(box)
+	drawn := m.withFoot(m.frameBox(title, right, box.W, box.H, body, m.dockLit()), foot, box.W, m.dockLit())
+	layers = append(layers, lipgloss.NewLayer(drawn).X(box.X).Y(box.Y))
 	if n := m.dockCardRows(); n > 0 {
 		w, h := m.sessionArea()
 		ox, oy := m.sessionOrigin()

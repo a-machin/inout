@@ -85,3 +85,22 @@ func TestHintsFitInOut(t *testing.T) {
 		t.Errorf("hints %v", picked.(OverlayModel).Hints())
 	}
 }
+
+// The Decisions tab says which session it's showing: the one of the decision
+// the user is on, its project with that closed, else where they came from.
+func TestTabSaysWhoseItIsShowing(t *testing.T) {
+	o := &Overlay{Here: "t9", Open: map[string]Tab{"s4": {ID: "t4"}}}
+	tab := TabModel{waiting: OverlayModel{have: true, snap: Snapshot{Overlay: o}}}
+	if got := tab.about(); got == nil || *got != (about{Tab: "t9"}) {
+		t.Errorf("with none to be on: %+v", got)
+	}
+	d := Decision{Folder: "/f/eggs", ID: "d1", Session: "s4", ProjectID: "p1"}
+	for session, want := range map[string]about{"s4": {Tab: "t4", Project: "p1"}, "closed": {Project: "p1"}} {
+		d.Session = session
+		o.Groups = []OverlayGroup{{Session: session, Decisions: []Decision{d}}}
+		tab.waiting.panel = &panelView{Folder: d.Folder, ID: d.ID}
+		if got := tab.about(); got == nil || *got != want {
+			t.Errorf("on one of %s: %+v, want %+v", session, got, want)
+		}
+	}
+}

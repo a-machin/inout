@@ -1292,6 +1292,8 @@ type TabInfo struct {
 	// Crumb has the float's title and bottom bar to itself.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
+	// About is the session or project that program is showing, nil for none.
+	About *TabAbout `json:"about,omitempty"`
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
@@ -1677,6 +1679,13 @@ type Decides struct {
 	Tabs     map[string]int    `json:"tabs,omitempty"`
 	Default  int               `json:"default"`
 	Kept     map[string]string `json:"kept,omitempty"`
+}
+
+// TabAbout is what a tab's program is showing something of: a session's tab, and
+// its project, which is all there is for a session with no tab open.
+type TabAbout struct {
+	Tab     string `json:"tab,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 // Stuck is what a session can't go on past: Decision, a decision's title, with

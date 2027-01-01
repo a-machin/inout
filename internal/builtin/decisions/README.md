@@ -86,8 +86,9 @@ Each InOut project has a step, and a session can have one of its own over it. Wi
 
 A push, a pull request, a deploy or a message to someone waits for you on every step, 4 too. So do questions, and things only you can do.
 
-There are two ways to change it:
+There are three ways to change it:
 
+- Under a session, the strip's bottom border always has the slider, and so does the big view's for the session or project you're looking at. Click a stop, or press InOut's prefix then `U` for the sliders themselves.
 - In InOut, the sliders opened from the session's block set the project's step and the session's own.
 - In the pane's list of every session, `t` moves the project of the session you're on to its next step, and says what that means. For a session in no project it moves the session's own.
 

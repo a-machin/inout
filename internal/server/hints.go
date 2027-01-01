@@ -36,6 +36,7 @@ func (s *Server) registerHintCalls() {
 			Hints []protocol.TabHint `json:"hints"`
 			Crumb string             `json:"crumb"`
 			Aside string             `json:"aside"`
+			About *protocol.TabAbout `json:"about"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
@@ -46,6 +47,12 @@ func (s *Server) registerHintCalls() {
 		changed, err := s.tabs.SetHints(caller, plainHints(a.Hints), plainLine(a.Crumb, tabTitleLength), plainLine(a.Aside, tabTitleLength))
 		if err != nil {
 			return nil, err
+		}
+		if a.About != nil {
+			a.About = &protocol.TabAbout{Tab: plainLine(a.About.Tab, tabTitleLength), Project: plainLine(a.About.Project, tabTitleLength)}
+		}
+		if s.tabs.setAbout(caller, a.About) {
+			changed = true
 		}
 		if changed {
 			// Not a changed event: plugins and the tab's screen have nothing
@@ -107,12 +114,22 @@ func (ts *Tabs) SetHints(id string, hints []protocol.TabHint, crumb, aside strin
 	return changed, err
 }
 
+// setAbout keeps what tab id's program says it's showing, and reports whether
+// that's new.
+func (ts *Tabs) setAbout(id string, about *protocol.TabAbout) bool {
+	return ts.update(id, func(r *store.TabRecord) bool {
+		was := r.About
+		r.About = about
+		return (was == nil) != (about == nil) || was != nil && *was != *about
+	})
+}
+
 // forgetHints drops tab id's hints as its program has ended, before another
 // starts in its place and sends its own.
 func (ts *Tabs) forgetHints(id string) {
 	ts.update(id, func(r *store.TabRecord) bool {
-		had := len(r.Hints) > 0 || r.Crumb != "" || r.Aside != ""
-		r.Hints, r.Crumb, r.Aside = nil, "", ""
+		had := len(r.Hints) > 0 || r.Crumb != "" || r.Aside != "" || r.About != nil
+		r.Hints, r.Crumb, r.Aside, r.About = nil, "", "", nil
 		return had
 	})
 }
