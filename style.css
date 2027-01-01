@@ -1,0 +1,145 @@
+/* Purple means you're needed, here as in InOut. The colours are set from
+   InOut's own themes (themes.js); these are its Dark and Light, until then. */
+@font-face { font-family: "Martian Mono"; src: url(fonts/martian-mono.woff2) format("woff2"); font-weight: 400 800; font-stretch: 75% 100%; font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url(fonts/hanken-grotesk.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+/* The terminal's own letters, with every line and symbol InOut draws. */
+@font-face { font-family: "Screen"; src: url(fonts/dejavu-sans-mono.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "Screen"; src: url(fonts/dejavu-sans-mono-bold.woff2) format("woff2"); font-weight: 700; font-display: block; }
+:root {
+  --background: #fbfbfd; --text: #1f2233; --muted: #545970; --accent: #1459b3; --needsYou: #7a2fd0; --done: #326316; --surface: #f3f4f8; --raised: #eceef5; --border: #c5c9d9; --button: #dcdfeb; --keyCap: #d0d5e4; --waits: #ece4fa;
+  --mono: "Martian Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: "Hanken Grotesk", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root { --background: #101118; --text: #d7d9e6; --muted: #969bb2; --accent: #6cb6ff; --needsYou: #c79bff; --done: #9ece6a; --surface: #14151e; --raised: #171826; --border: #2a2d3c; --button: #282b3b; --keyCap: #35394f; --waits: #231d36; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; -webkit-text-size-adjust: 100%; background: var(--background); }
+body { margin: 0; background: var(--background); color: var(--text); font: 1.125rem/1.5 var(--sans); transition: background-color .35s, color .35s; }
+main { outline: none; }
+header, section, footer { max-width: 78rem; margin-inline: auto; padding-inline: 1.15rem; }
+h1, h2, h3, dt { font-family: var(--mono); font-stretch: 75%; text-wrap: balance; }
+h1, h2 { font-weight: 800; letter-spacing: -.055em; margin: 0; }
+h1 { font-size: clamp(2.5rem, 11.6vw, 6.4rem); line-height: 1; }
+h1 em { font-style: normal; color: var(--needsYou); }
+h2 { font-size: clamp(2rem, 8vw, 4rem); line-height: 1.05; }
+.two h2 { font-size: clamp(2rem, 8vw, 3.3rem); }
+h3 { font-size: clamp(1.35rem, 5vw, 1.9rem); line-height: 1.15; letter-spacing: -.045em; margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--accent); text-underline-offset: .2em; }
+code { font-family: var(--mono); font-stretch: 75%; font-size: .9em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: 1rem; top: -4rem; background: var(--raised); padding: .6rem 1rem; z-index: 9; }
+.skip:focus { top: .5rem; }
+.small { font-size: .95rem; color: var(--muted); margin: .7rem 0 0; }
+
+header { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; min-height: 3.5rem; background: var(--background); transition: background-color .35s; }
+.logo { display: inline-flex; align-items: center; gap: .55rem; font: 800 1.05rem/1 var(--mono); font-stretch: 75%; color: var(--text); text-decoration: none; min-height: 2.75rem; }
+.logo svg { width: 1.7rem; height: 1.7rem; background: var(--accent); border-radius: 4px; fill: none; stroke: var(--background); stroke-width: 2.8; }
+header nav { display: flex; gap: 1.4rem; }
+header nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; color: var(--text); font-weight: 600; }
+
+section { padding-block: clamp(2.3rem, 7vw, 6rem); }
+.lead { font-size: clamp(1.15rem, 2vw, 1.4rem); line-height: 1.42; max-width: 38rem; margin: 1.2rem 0 0; }
+.hero { padding-block: clamp(1.4rem, 4vw, 3.2rem) 3rem; }
+.pitch { display: grid; gap: 1.5rem; margin: 1.5rem 0 2.4rem; }
+.pitch > * { min-width: 0; }
+.pitch .lead { margin: 0; }
+.line { display: flex; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.line pre { margin: 0; flex: 1; min-width: 0; padding: .8rem 1rem; line-height: 1.5; white-space: normal; align-self: center; }
+.line code { font-size: .86rem; }
+.line code span { white-space: nowrap; }
+@media (max-width: 36rem) { .line { flex-direction: column; } .line pre { align-self: stretch; padding-bottom: .9rem; } .line .copy { min-height: 2.9rem; } }
+.line pre:focus-visible { outline-offset: -2px; }
+.copy { border: 0; background: var(--accent); color: var(--background); font-weight: 700; padding: 0 1.2rem; min-height: 3rem; }
+.two { display: grid; gap: 2rem; }
+.two > * { min-width: 0; }
+@media (min-width: 60rem) {
+  .pitch { grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: start; }
+  .hero h1 { font-size: clamp(3.6rem, 6.7vw, 5.6rem); }
+  .hero h1 span { display: block; }
+  .two, .job li { grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: center; }
+  .trust .two, .two.top { align-items: start; }
+}
+
+/* A screen: rows of a terminal's letters, sized so that its columns fill it. It
+   keeps its shape while its recording loads: the columns and rows are on each. */
+.screen { --cols: var(--pc); --rows: var(--pr); --size: calc(100cqw / (var(--cols) * .6021)); container-type: inline-size; aspect-ratio: calc(var(--cols) * .6021) / calc(var(--rows) * 1.1642); background: var(--background); outline: 1px solid var(--border); border-radius: 8px; overflow: hidden; transition: background-color .35s, outline-color .35s; }
+.screen > div { font: 400 var(--size)/1.1642 "Screen", Menlo, monospace; height: 1.1642em; white-space: pre; overflow: hidden; font-variant-ligatures: none; }
+.screen .b { font-weight: 700; }
+.screen .u { text-decoration: underline; }
+.screen .emoji { display: inline-block; width: 1.2042em; font-style: normal; line-height: 1; text-align: center; transform: scale(.8); }
+@media (max-width: 59.99rem) { .job .screen, .two .screen { max-width: 38rem; } }
+@media (min-width: 60rem) { .screen { --cols: var(--wc); --rows: var(--wr); } }
+#strip { display: none; }
+#stage.asks { outline: 2px solid var(--needsYou); cursor: pointer; }
+.under { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem 1.5rem; margin-top: 1rem; min-height: 3rem; }
+#caption { margin: 0; font-weight: 700; font-size: 1.2rem; line-height: 1.3; }
+#controls { display: flex; flex-wrap: wrap; gap: .6rem; }
+#controls button, #tells button { min-height: 2.75rem; border: 1px solid var(--border); background: var(--button); border-radius: 7px; padding: .4rem 1rem; font-weight: 600; }
+#controls .go { background: var(--needsYou); border-color: var(--needsYou); color: var(--background); }
+kbd { font: 700 .85em var(--mono); font-stretch: 75%; opacity: .75; margin-right: .2em; }
+@media (max-width: 59.99rem) {
+  #strip { display: block; margin-bottom: .6rem; }
+  #play { max-width: 36rem; margin-inline: auto; }
+  .under { min-height: 7.2rem; align-content: start; }
+  #controls { flex: 1 1 100%; }
+  #controls button { flex: 1; min-height: 3rem; }
+}
+
+/* A section on a colour of its own, out to the edges of the screen. */
+.band { --on: var(--waits); background: var(--on); box-shadow: 0 0 0 100vmax var(--on); clip-path: inset(0 -100vmax); transition: background-color .35s, box-shadow .35s; }
+.problem { --on: var(--text); color: var(--background); display: grid; gap: 1.7rem; padding-block: clamp(3rem, 7vw, 5.5rem); }
+@media (min-width: 60rem) { .problem { grid-template-columns: 1fr 1fr; gap: 3.2rem 3.5rem; } }
+.problem p { font: 800 clamp(1.8rem, 7.4vw, 3.3rem)/1.08 var(--mono); font-stretch: 75%; letter-spacing: -.055em; margin: 0; text-wrap: balance; }
+
+.does { margin: 1.8rem 0 0; display: grid; gap: 1.2rem; }
+.does dt, .three dt { font-weight: 700; font-size: 1.1rem; line-height: 1.3; letter-spacing: -.03em; margin-bottom: .2rem; }
+.does dd, .three dd { margin: 0; max-width: 34rem; }
+.does.big { margin: 0; gap: 1.6rem; }
+.does.big dt { font-size: clamp(1.3rem, 5vw, 1.7rem); font-weight: 800; letter-spacing: -.045em; }
+.back h2 { margin-bottom: 2rem; }
+
+.job ol { list-style: none; margin: 2.2rem 0 0; padding: 0; display: grid; gap: 2.5rem; }
+.job li { display: grid; gap: 1.2rem; align-items: center; }
+.job li > * { min-width: 0; }
+.job li p { max-width: 30rem; margin: 0; }
+@media (min-width: 60rem) { .job ol { gap: 3.6rem; } }
+
+.trust input { width: 100%; height: 2.75rem; margin: 1.6rem 0 0; appearance: none; background: none; cursor: pointer; }
+.trust input::-webkit-slider-runnable-track { height: 3px; background: var(--muted); border-radius: 2px; }
+.trust input::-moz-range-track { height: 3px; background: var(--muted); border-radius: 2px; }
+.trust input::-webkit-slider-thumb { appearance: none; width: 2rem; height: 2rem; margin-top: -.95rem; border-radius: 50%; background: var(--needsYou); border: 5px solid var(--waits); box-shadow: 0 0 0 2px var(--needsYou); }
+.trust input::-moz-range-thumb { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--needsYou); border: 5px solid var(--waits); box-shadow: 0 0 0 2px var(--needsYou); }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: .95rem; }
+#sift { list-style: none; margin: 1.3rem 0 0; padding: 0; }
+#sift li { display: flex; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-top: 1px solid color-mix(in oklab, var(--needsYou) 25%, var(--waits)); color: var(--muted); }
+#sift b { white-space: nowrap; color: var(--done); font-weight: 600; }
+#sift .you { color: var(--text); }
+#sift .you b { color: var(--needsYou); font-weight: 700; }
+.tells { margin: 1.4rem 0; }
+#tells { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+#tells button[aria-pressed=true] { border-color: var(--needsYou); box-shadow: 0 0 0 1px var(--needsYou); }
+
+#picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: .6rem; margin: 1.6rem 0 2.6rem; }
+@media (min-width: 60rem) { #picker { grid-template-columns: repeat(7, 1fr); gap: .9rem; } }
+.swatch { position: relative; border: 2px solid var(--b); border-radius: 9px; background: var(--bg); color: var(--t); padding: .6rem; min-height: 5rem; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: .5rem; font: 700 .75rem/1.25 var(--mono); font-stretch: 75%; letter-spacing: -.02em; }
+.swatch:has(:checked) { border-color: var(--a); box-shadow: 0 0 0 2px var(--a); }
+.swatch:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; }
+.swatch .lines { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; }
+.swatch .lines i { height: .7rem; border-radius: 2px; }
+.swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.settings .does { margin: 0; }
+
+.install { --on: var(--accent); color: var(--background); }
+.install .line { margin: 1.8rem 0 3rem; border: 0; color: var(--text); background: var(--background); }
+.install .copy { background: var(--text); }
+.install dd a, .install dd { color: inherit; }
+.install :focus-visible { outline-color: var(--background); }
+.three { display: grid; gap: 1.6rem; margin: 0; }
+@media (min-width: 60rem) { .three { grid-template-columns: repeat(3, 1fr); gap: 2.5rem; } .install .line code { font-size: 1rem; } }
+footer { display: flex; flex-wrap: wrap; gap: 0 1.4rem; padding-block: 1.5rem 3rem; }
+footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
