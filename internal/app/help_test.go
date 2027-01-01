@@ -786,7 +786,7 @@ func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
 
 // The built-in plugins' keys are swapped as InOut's own are.
 func TestHelpsReadmeNamesAPluginsKey(t *testing.T) {
-	for own, want := range map[string]string{"prefix U": `ctrl+b U (or "Weekly suggestions" in the palette) opens the global float`, "prefix none": `"Weekly suggestions" in the palette opens the global float`} {
+	for own, want := range map[string]string{"prefix #": `ctrl+b # (or "Weekly suggestions" in the palette) opens the global float`, "prefix none": `"Weekly suggestions" in the palette opens the global float`} {
 		h := start(t, testSettings(t), 200, 50, threeTabs)
 		h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
 		s := h.m.set

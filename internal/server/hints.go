@@ -115,13 +115,19 @@ func (ts *Tabs) SetHints(id string, hints []protocol.TabHint, crumb, aside strin
 }
 
 // setAbout keeps what tab id's program says it's showing, and reports whether
-// that's new.
-func (ts *Tabs) setAbout(id string, about *protocol.TabAbout) bool {
-	return ts.update(id, func(r *store.TabRecord) bool {
-		was := r.About
-		r.About = about
-		return (was == nil) != (about == nil) || was != nil && *was != *about
-	})
+// that's new. As with its hints, no event goes with it.
+func (ts *Tabs) setAbout(id string, about *protocol.TabAbout) (changed bool) {
+	ts.mu.Lock()
+	if e := ts.tabs[id]; e != nil {
+		was := e.tab.Record.About
+		e.tab.Record.About = about
+		changed = (was == nil) != (about == nil) || was != nil && *was != *about
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
+	}
+	return changed
 }
 
 // forgetHints drops tab id's hints as its program has ended, before another

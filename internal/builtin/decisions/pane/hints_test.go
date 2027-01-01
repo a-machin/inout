@@ -90,7 +90,7 @@ func TestHintsFitInOut(t *testing.T) {
 // the user is on, its project with that closed, else where they came from.
 func TestTabSaysWhoseItIsShowing(t *testing.T) {
 	o := &Overlay{Here: "t9", Open: map[string]Tab{"s4": {ID: "t4"}}}
-	tab := TabModel{waiting: OverlayModel{have: true, snap: Snapshot{Overlay: o}}}
+	tab := TabModel{view: viewWaiting, waiting: OverlayModel{have: true, snap: Snapshot{Overlay: o}}}
 	if got := tab.about(); got == nil || *got != (about{Tab: "t9"}) {
 		t.Errorf("with none to be on: %+v", got)
 	}

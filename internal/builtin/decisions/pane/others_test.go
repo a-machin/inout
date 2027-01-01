@@ -14,7 +14,7 @@ func askedFrom(tab, name string, order int, over ...func(*Decision)) Decision {
 	return d
 }
 
-func blocked(d *Decision) { d.Waiting = "blocked" }
+func blocks(d *Decision) { d.Waiting = "blocked" }
 
 // keyed presses keys in the strip, doing what each asks for.
 func keyed(m tea.Model, keys ...string) tea.Model {
@@ -37,8 +37,8 @@ func blurredLine(t *testing.T, m tea.Model) string {
 func TestMainAgentHasItsProjectsDecisions(t *testing.T) {
 	counter = 0
 	carries := askedFrom("t4", "Colour dials", 4, titled("Which colours to offer"))
-	blocks := askedFrom("t5", "Gaps in who's asking", 5, titled("Whose name a note carries"), blocked)
-	m, a := stripModel(t, Snapshot{Tab: Tab{ID: "t2", Key: "main", Claude: true}, Session: "s2", Main: true, Others: []Decision{carries, blocks}})
+	stuck := askedFrom("t5", "Gaps in who's asking", 5, titled("Whose name a note carries"), blocks)
+	m, a := stripModel(t, Snapshot{Tab: Tab{ID: "t2", Key: "main", Claude: true}, Session: "s2", Main: true, Others: []Decision{carries, stuck}})
 	line := blurredLine(t, m)
 	for _, want := range []string{"Whose name a note carries", "from Gaps in who's asking", "+1 more"} {
 		if !strings.Contains(line, want) {
@@ -51,8 +51,8 @@ func TestMainAgentHasItsProjectsDecisions(t *testing.T) {
 	}
 	keyed(m, "1", "enter")
 	got, ok := lastOf(a, "strip-answer")
-	if !ok || got.ID != blocks.ID || got.Folder != blocks.Folder {
-		t.Errorf("answered %+v, want %s", got, blocks.ID)
+	if !ok || got.ID != stuck.ID || got.Folder != stuck.Folder {
+		t.Errorf("answered %+v, want %s", got, stuck.ID)
 	}
 }
 
@@ -60,14 +60,14 @@ func TestMainAgentHasItsProjectsDecisions(t *testing.T) {
 func TestMainAgentsOwnDecisionsComeFirst(t *testing.T) {
 	counter = 0
 	theirs := askedFrom("t4", "Colour dials", 4)
-	blocks := askedFrom("t5", "Gaps", 5, blocked)
+	stuck := askedFrom("t5", "Gaps", 5, blocks)
 	late := askedFrom("t3", "Early tab", 3)
 	own := mk(func(d *Decision) { d.Folder, d.Session = "/f/inout", "s2" })
 	var got []string
-	for _, d := range stripTabs([]Decision{theirs, blocks, late, own}) {
+	for _, d := range stripTabs([]Decision{theirs, stuck, late, own}) {
 		got = append(got, d.ID)
 	}
-	if want := strings.Join([]string{blocks.ID, own.ID, late.ID, theirs.ID}, " "); strings.Join(got, " ") != want {
+	if want := strings.Join([]string{stuck.ID, own.ID, late.ID, theirs.ID}, " "); strings.Join(got, " ") != want {
 		t.Errorf("in the order %v, want %s", got, want)
 	}
 }
@@ -97,7 +97,7 @@ func TestSessionWithNoneSaysWhatWaitsInTheProject(t *testing.T) {
 func TestSessionKeepsToItsOwn(t *testing.T) {
 	counter = 0
 	own := mk(titled("Where the file goes"), func(d *Decision) { d.Folder, d.Session = "/f/inout", "s3" })
-	s := Snapshot{Tab: Tab{ID: "t3", Claude: true}, Session: "s3", Decisions: []Decision{own}, Others: []Decision{askedFrom("t4", "Colour dials", 4, blocked)}}
+	s := Snapshot{Tab: Tab{ID: "t3", Claude: true}, Session: "s3", Decisions: []Decision{own}, Others: []Decision{askedFrom("t4", "Colour dials", 4, blocks)}}
 	m, a := stripModel(t, s)
 	if line := blurredLine(t, m); !strings.Contains(line, "Where the file goes") || strings.Contains(line, "more") || strings.Contains(line, "from") {
 		t.Errorf("the line is %q", line)
@@ -121,7 +121,7 @@ func TestItsOwnArrivingLeavesTheOneOpen(t *testing.T) {
 	other := askedFrom("t4", "Colour dials", 4, titled("Which colours to offer"))
 	s := Snapshot{Tab: Tab{ID: "t3", Claude: true}, Session: "s3", Others: []Decision{other}}
 	m, _ := stripModel(t, s)
-	s.Decisions = []Decision{mk(blocked, func(d *Decision) { d.Folder, d.Session = "/f/inout", "s3" })}
+	s.Decisions = []Decision{mk(blocks, func(d *Decision) { d.Folder, d.Session = "/f/inout", "s3" })}
 	m = stripStep(m, s)
 	if got := m.(Model).dv.dec; got.ID != other.ID {
 		t.Errorf("the keys are on %s, want %s", got.ID, other.ID)

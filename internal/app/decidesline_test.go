@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -25,7 +24,7 @@ func clickFoot(h *harness, mark string, nth int) {
 		at += strings.Index(foot[at:], mark) + len(mark)
 	}
 	at += strings.Index(foot[at:], mark)
-	h.step(tea.MouseClickMsg{X: box.X + ansi.StringWidth(foot[:at]), Y: box.Y + box.H - 1, Button: tea.MouseLeft})
+	h.clicked(box.X+ansi.StringWidth(foot[:at]), box.Y+box.H-1)
 }
 
 // The line for a session says its step and whose that is, in fewer words as the

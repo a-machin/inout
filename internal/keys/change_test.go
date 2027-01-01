@@ -77,19 +77,19 @@ func TestTry(t *testing.T) {
 	}{
 		"free":             {a: NewTab, key: "ctrl+n", use: map[string]string{"new-tab": "ctrl+n"}},
 		"free, after":      {a: NewTab, kind: AfterKey, key: "T", holder: "tally.show", use: map[string]string{"new-tab": "prefix T"}, loses: "tally.show prefix T; ctrl+shift+y", swap: map[string]string{"new-tab": "prefix T", "tally.show": "prefix t"}},
-		"other kind stays": {own: map[string]string{"new-tab": "ctrl+n"}, a: NewTab, kind: AfterKey, key: "U", use: map[string]string{"new-tab": "ctrl+n prefix U"}},
-		"none, then after": {own: map[string]string{"new-tab": ""}, a: NewTab, kind: AfterKey, key: "U", use: map[string]string{"new-tab": "none prefix U"}},
+		"other kind stays": {own: map[string]string{"new-tab": "ctrl+n"}, a: NewTab, kind: AfterKey, key: "#", use: map[string]string{"new-tab": "ctrl+n prefix #"}},
+		"none, then after": {own: map[string]string{"new-tab": ""}, a: NewTab, kind: AfterKey, key: "#", use: map[string]string{"new-tab": "none prefix #"}},
 		"to none":          {a: NewTab, key: "", use: map[string]string{"new-tab": ""}},
 		"to none after":    {a: NewTab, kind: AfterKey, key: "", use: map[string]string{"new-tab": "prefix none"}},
 		"a default": {a: NewTab, key: "ctrl+shift+t", holder: ReopenTab, use: map[string]string{"new-tab": "ctrl+shift+t"},
 			loses: "reopen-tab ctrl+shift+t; prefix u", swap: map[string]string{"new-tab": "ctrl+shift+t", "reopen-tab": "ctrl+t"}},
 		"one the person gave": {own: map[string]string{"zoom": "ctrl+n"}, a: NewTab, key: "ctrl+n", holder: Zoom, use: map[string]string{"new-tab": "ctrl+n"},
 			loses: "zoom ctrl+n; prefix z", swap: map[string]string{"new-tab": "ctrl+n", "zoom": "ctrl+t"}},
-		"one the person gave, after": {own: map[string]string{"zoom": "ctrl+n prefix U"}, a: Board, kind: AfterKey, key: "U", holder: Zoom,
-			use:   map[string]string{"board": "prefix U", "zoom": "ctrl+n prefix none"},
-			loses: "zoom prefix U; ctrl+n", swap: map[string]string{"board": "prefix U", "zoom": "ctrl+n prefix B"}},
+		"one the person gave, after": {own: map[string]string{"zoom": "ctrl+n prefix #"}, a: Board, kind: AfterKey, key: "#", holder: Zoom,
+			use:   map[string]string{"board": "prefix #", "zoom": "ctrl+n prefix none"},
+			loses: "zoom prefix #; ctrl+n", swap: map[string]string{"board": "prefix #", "zoom": "ctrl+n prefix B"}},
 		"back to its default":    {own: map[string]string{"new-tab": "ctrl+n"}, a: NewTab, key: "ctrl+t", use: map[string]string{}},
-		"an old name":            {own: map[string]string{"notes.open": "ctrl+o"}, a: Notes, kind: AfterKey, key: "U", use: map[string]string{"notes": "ctrl+o prefix U"}},
+		"an old name":            {own: map[string]string{"notes.open": "ctrl+o"}, a: Notes, kind: AfterKey, key: "#", use: map[string]string{"notes": "ctrl+o prefix #"}},
 		"one of several":         {a: NewTab, key: "ctrl+shift+left", holder: FocusLeft, use: map[string]string{"new-tab": "ctrl+shift+left"}, loses: "focus-left ctrl+shift+left; ctrl+shift+h prefix left"},
 		"one press, three names": {a: NewTab, key: "ctrl+?", holder: Help, use: map[string]string{"new-tab": "ctrl+?", "help": ""}, loses: "help ctrl+shift+?; prefix ?", swap: map[string]string{"new-tab": "ctrl+?", "help": "ctrl+t"}},
 		"a plugin, InOut's key": {a: "tally.show", key: "ctrl+t", holder: NewTab, use: map[string]string{"tally.show": "ctrl+t", "new-tab": ""},
@@ -99,8 +99,8 @@ func TestTry(t *testing.T) {
 		"its other name":                          {own: map[string]string{"new-tab": "ctrl+?", "help": ""}, a: NewTab, key: "ctrl+shift+/", use: map[string]string{"new-tab": "ctrl+shift+/", "help": ""}},
 		"its other name, usual":                   {own: map[string]string{"help": "ctrl+?"}, a: Help, key: "ctrl+shift+?", use: map[string]string{}},
 		"help's, no swap":                         {a: Help, key: "ctrl+t", holder: NewTab, use: map[string]string{"help": "ctrl+t"}, loses: "new-tab ctrl+t; prefix t"},
-		"a tab bar key":                           {own: map[string]string{"tally.show": "bar h"}, a: "tally.show", kind: AfterKey, key: "U", use: map[string]string{"tally.show": "prefix U"}},
-		"a plugin not here":                       {own: map[string]string{"gone.cmd": "ctrl+n prefix U"}, a: NewTab, key: "ctrl+n", holder: "gone.cmd", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "none prefix U"}, loses: "gone.cmd ctrl+n; prefix U"},
+		"a tab bar key":                           {own: map[string]string{"tally.show": "bar h"}, a: "tally.show", kind: AfterKey, key: "#", use: map[string]string{"tally.show": "prefix #"}},
+		"a plugin not here":                       {own: map[string]string{"gone.cmd": "ctrl+n prefix #"}, a: NewTab, key: "ctrl+n", holder: "gone.cmd", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "none prefix #"}, loses: "gone.cmd ctrl+n; prefix #"},
 		"a plugin not here, after":                {own: map[string]string{"gone.cmd": "prefix ctrl+n"}, a: NewTab, key: "ctrl+n", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "prefix none"}, loses: "gone.cmd prefix ctrl+n;"},
 		"two have the press":                      {own: map[string]string{"tally.reset": "ctrl+|"}, a: NewTab, key: "ctrl+|", holder: "tally.reset", use: map[string]string{"new-tab": "ctrl+|", "global-float": ""}, loses: "global-float ctrl+shift+\\; prefix |, tally.reset ctrl+|;"},
 		"no swap with itself":                     {own: map[string]string{"new-tab": "ctrl+?"}, a: NewTab, key: "ctrl+shift+/", holder: Help, use: map[string]string{"new-tab": "ctrl+shift+/", "help": ""}, loses: "help ctrl+shift+?; prefix ?"},
@@ -169,7 +169,7 @@ func TestSwappingTwiceLeavesNothingInTheFile(t *testing.T) {
 }
 
 func TestBackToTheDefault(t *testing.T) {
-	file := map[string]string{"new-tab": "ctrl+n prefix U", "zoom": "ctrl+t"}
+	file := map[string]string{"new-tab": "ctrl+n prefix #", "zoom": "ctrl+t"}
 	got := setup(file).Default(NewTab)
 	if got.Holder != Zoom {
 		t.Errorf("holder %q", got.Holder)
@@ -250,7 +250,7 @@ func TestHandEditsHearWhatTheEditorRefuses(t *testing.T) {
 }
 
 func TestRowsHaveEveryAction(t *testing.T) {
-	u := setup(map[string]string{"new-tab": "none prefix U", "nwe-tab": "ctrl+n"})
+	u := setup(map[string]string{"new-tab": "none prefix #", "nwe-tab": "ctrl+n"})
 	u.Written = []string{"zoom", "bad-name", "notes.open"}
 	rows := u.Rows()
 	at := map[Action]Row{}
@@ -277,7 +277,7 @@ func TestRowsHaveEveryAction(t *testing.T) {
 	if len(at) != len(All())+5 {
 		t.Errorf("%d rows", len(at))
 	}
-	if r := at[NewTab]; len(r.Direct) != 0 || !slices.Equal(r.After, []string{"U"}) || !r.Changed || r.Group != GroupSession {
+	if r := at[NewTab]; len(r.Direct) != 0 || !slices.Equal(r.After, []string{"#"}) || !r.Changed || r.Group != GroupSession {
 		t.Errorf("%+v", r)
 	}
 	if r := at[Help]; !slices.Equal(r.Direct, []string{"ctrl+shift+?"}) || r.Changed {
@@ -292,7 +292,7 @@ func TestRowsHaveEveryAction(t *testing.T) {
 	if r := at["nwe-tab"]; r.Group != GroupUnknown {
 		t.Errorf("%+v", r)
 	}
-	for a, words := range map[Action]string{NewTab: "ctrl+b U", ReopenTab: "^⇧t", FocusLeft: "ctrl+shift+left"} {
+	for a, words := range map[Action]string{NewTab: "ctrl+b #", ReopenTab: "^⇧t", FocusLeft: "ctrl+shift+left"} {
 		if !strings.Contains(at[a].Find, words) {
 			t.Errorf("%s isn't found by %q: %q", a, words, at[a].Find)
 		}
@@ -360,7 +360,7 @@ func TestDefaultSaysWhoHasIt(t *testing.T) {
 	}{
 		"no entry of its own":  {map[string]string{"zoom": "ctrl+t"}, NewTab, Zoom, map[string]string{}, nil},
 		"given to a plugin":    {map[string]string{"new-tab": "", "tally.reset": "ctrl+t"}, NewTab, "tally.reset", map[string]string{}, nil},
-		"and its other key":    {map[string]string{"new-tab": "none prefix U", "tally.reset": "ctrl+t"}, NewTab, "tally.reset", map[string]string{}, map[string]string{"new-tab": "", "tally.reset": "ctrl+t"}},
+		"and its other key":    {map[string]string{"new-tab": "none prefix #", "tally.reset": "ctrl+t"}, NewTab, "tally.reset", map[string]string{}, map[string]string{"new-tab": "", "tally.reset": "ctrl+t"}},
 		"under its other name": {map[string]string{"new-tab": "ctrl+?", "help": ""}, Help, NewTab, map[string]string{"new-tab": ""}, nil},
 	} {
 		got := setup(tc.own).Default(tc.a)
@@ -392,7 +392,7 @@ func TestDefaultSaysWhoHasIt(t *testing.T) {
 	if got := setup(gone).Default(NewTab); got.Holder != "gone.cmd" || len(OwnProblems(setup(made(gone, got.Use)).Settings)) != 0 {
 		t.Errorf("a plugin not here has it: %+v", got)
 	}
-	blocked := map[string]string{"new-tab": "ctrl+y", "tally.add": "prefix U"}
+	blocked := map[string]string{"new-tab": "ctrl+y", "tally.add": "prefix #"}
 	if got := setup(blocked).Default("tally.add"); got.Holder != NewTab || !got.Use.Keymap.has("tally.add", AfterKey, "ctrl+y") {
 		t.Errorf("its key goes to the tab: %+v", got)
 	}
