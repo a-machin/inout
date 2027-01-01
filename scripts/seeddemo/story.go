@@ -264,6 +264,19 @@ func (f *fake) tool1(name string, args map[string]any) (string, error) {
 	return text, nil
 }
 
+// card puts a card on the project's board, and gives its id.
+func (f *fake) card(title, column string) (string, error) {
+	got, err := f.tool1("board_add", map[string]any{"title": title, "column": column})
+	if err != nil {
+		return "", err
+	}
+	var c struct{ ID string }
+	if err := json.Unmarshal([]byte(got), &c); err != nil {
+		return "", fmt.Errorf("board_add gave %q: %w", got, err)
+	}
+	return c.ID, nil
+}
+
 // delivery is a line of `inout deliveries watch`.
 type delivery struct {
 	ID     string `json:"id"`

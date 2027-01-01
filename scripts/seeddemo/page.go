@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +55,7 @@ const gardenNotes = "Garden notes"
 func going(f *fake, _ <-chan struct{}, keys <-chan byte) {
 	c := &chat{f: f, said: []string{"> let people find a recipe by what's in the fridge, and make the photos load faster", "●t inout - start_session(Search by fridge)", "●t inout - start_session(Faster photos)", "● Photos are done: the list opens right away. Search is still going, and I'm reading how it sorts."}}
 	c.draw()
+	c.board([2]string{"Faster photos", "done"}, [2]string{"Search by fridge", "doing"}, [2]string{"Stay signed in", "todo"})
 	f.starts("Read src/search.ts")
 	c.asked(keys)
 }
@@ -62,6 +64,7 @@ func going(f *fake, _ <-chan struct{}, keys <-chan byte) {
 func where(f *fake, _ <-chan struct{}, keys <-chan byte) {
 	c := &chat{f: f, said: []string{"> warn me the evening before a frost, and when to water", "●t inout - start_session(Frost warnings)", "●t inout - start_session(Watering times)", "● Both are working. You can leave this with me."}}
 	c.draw()
+	c.board([2]string{"Pick a forecast", "done"}, [2]string{"Frost warnings", "doing"}, [2]string{"Watering times", "doing"}, [2]string{"Photos of each bed", "todo"})
 	f.fire(f.s.stop())
 	c.asked(keys)
 	c.say("● Frost warnings work, and the last tests are running. You'll get one at 6 in the evening.")
@@ -176,6 +179,21 @@ func (c *chat) wrap(p string) []string {
 	return lines
 }
 
+// board puts cards on the project's board, each a title and a column, as a main
+// agent does for the work it hands out. It gives their ids by title.
+func (c *chat) board(cards ...[2]string) map[string]string {
+	ids := map[string]string{}
+	for _, card := range cards {
+		id, err := c.f.card(card[0], card[1])
+		if err != nil {
+			c.say("● (seed-demo: " + err.Error() + ")")
+			return ids
+		}
+		ids[card[0]] = id
+	}
+	return ids
+}
+
 func (c *chat) say(p string) {
 	c.said = append(c.said, p)
 	c.draw()
@@ -218,6 +236,8 @@ func day(f *fake, _ <-chan struct{}, keys <-chan byte) {
 	if _, err := f.tool1("decisions_session", map[string]any{"title": "Recipe app", "summary": "Finds recipes, and keeps them quick to open."}); err != nil {
 		c.say("● (seed-demo: " + err.Error() + ")")
 	}
+	c.board([2]string{"Weekly planner", "done"}, [2]string{"Share a recipe", "todo"})
+	cards := map[string]string{}
 	repos := filepath.Dir(f.s.Cwd)
 	tabs := map[string]string{}
 	start := func(title, story, branch, ask string) {
@@ -233,10 +253,16 @@ func day(f *fake, _ <-chan struct{}, keys <-chan byte) {
 			return
 		}
 		tabs[title] = tab
+		maps.Copy(cards, c.board([2]string{title, "doing"}))
 		f.fire(f.s.postTool("start_session"))
 		c.say("●t inout - start_session(" + title + ")")
 	}
-	finish := func(title string) { writeCommand(tabs[title], "go", "") }
+	finish := func(title string) {
+		writeCommand(tabs[title], "go", "")
+		if _, err := f.tool1("board_update", map[string]any{"id": cards[title], "column": "done"}); err != nil {
+			c.say("● (seed-demo: " + err.Error() + ")")
+		}
+	}
 
 	c.asked(keys)
 	c.say("● That's two jobs that don't touch each other. I'd give each its own session and its own copy of the repo, and run them side by side. Shall I?")
