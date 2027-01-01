@@ -498,18 +498,6 @@
   });
   new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; }, { threshold: .2 }).observe(root);
 
-  const copy = document.getElementById('copy');
-  if (navigator.clipboard) {
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(document.getElementById('command').textContent);
-        copy.textContent = 'Copied';
-      } catch { copy.textContent = "Couldn't copy"; }
-      setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
-    });
-  }
-
   root.textContent = '';
   if (still.matches) {
     // Nothing moves until you ask: it waits where one agent already needs you.

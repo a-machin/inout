@@ -3,85 +3,115 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>InOut: several coding agents in one terminal</title>
-<meta name="description" content="InOut is a terminal app for working with several coding agents at once. Try a mock-up of it in the browser.">
+<title>InOut: say what to build, decide what matters</title>
+<meta name="description" content="InOut runs your coding agents in one terminal. A main agent plans the job with you, starts the sessions, and you're asked when it's yours to decide.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://a-machin.github.io/inout/">
+<meta property="og:title" content="InOut: say what to build, decide what matters">
+<meta property="og:description" content="A main agent plans the job with you and runs the sessions. You're asked when it's yours to decide.">
+<meta property="og:image" content="https://a-machin.github.io/inout/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Say what to build. Decide what matters. Under it, three sessions of a project: two working and one that needs you.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="window.css">
+<script src="themes.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the page</a>
 <header>
-  <p class="logo"><b aria-hidden="true">⇄</b> <span>InOut</span></p>
-  <nav aria-label="Elsewhere">
-    <a href="#install">Install</a>
-    <a href="https://github.com/a-machin/inout/tree/main/docs">Docs</a>
-    <a href="https://github.com/a-machin/inout">GitHub</a>
+  <a class="logo" href="#main" aria-label="InOut, top of the page"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 12h17m-5-5 5 5-5 5M25 21H8m5-5-5 5 5 5"/></svg><span>InOut</span></a>
+  <nav aria-label="On this page">
+    <a href="#themes">Themes</a>
+    <a href="#install" class="strong">Install</a>
   </nav>
 </header>
 
-<main>
-  <h1>Several coding agents, one terminal window</h1>
-  <p class="lead">InOut is a terminal app that keeps your Claude Code sessions, other agents and shells running, and shows which are working, which have finished and which are waiting for you.</p>
+<main id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="h1">
+    <h1 id="h1">Say what to build. <em>Decide</em> what matters.</h1>
+    <p class="lead">InOut runs your coding agents in one terminal. A main agent plans the job with you, starts the sessions and keeps them moving. You're asked when it's yours to decide. The rest gets on without you.</p>
+  </section>
 
-  <section aria-labelledby="try">
-    <div class="above">
-      <h2 id="try">Try it here</h2>
-      <p><strong>This is a mock-up</strong>, drawn by your browser with a made-up project and no real agents. It does a small part of what InOut does.</p>
+  <section class="build" aria-labelledby="h-build">
+    <h2 id="h-build" class="hidden">Try it: have something built</h2>
+    <div class="pane" id="build"><noscript>This part needs JavaScript.</noscript></div>
+    <p class="note">This page is a mock-up with made-up projects, and no agents are running. It works the way InOut does.</p>
+    <dl class="three">
+      <div><dt>It splits the work</dt><dd>Each part gets a session of its own, and its own git worktree when it needs one. You see the split first, and nothing starts until you say go.</dd></div>
+      <div><dt>The sessions talk</dt><dd>What one settles goes in the project's forum, so the next builds on it. When a part is done, the main agent starts whatever was waiting for it.</dd></div>
+      <div><dt>You have the last word</dt><dd>Agents are told to ask before a push, a pull request, a deploy or a message to anybody.</dd></div>
+    </dl>
+  </section>
+
+  <section class="split" aria-labelledby="h-decide">
+    <div class="say">
+      <h2 id="h-decide">Questions you can answer cold.</h2>
+      <p>You've been away an hour and an agent asks "shall I go with the second approach?" What was the first?</p>
+      <p>In InOut a question has to say what was checked, give an example, set out the options and pick one. If it doesn't, it goes back to the agent, not to you.</p>
     </div>
-    <div id="mock" tabindex="0" role="group" aria-label="Mock-up of InOut. Its keys work while this has the focus, and Tab leaves it." aria-describedby="keys">
-      <noscript><p class="none">The mock-up needs JavaScript. The <a href="https://github.com/a-machin/inout#readme">README</a> has recordings of the real thing.</p></noscript>
+    <div class="pane" id="decide"></div>
+  </section>
+
+  <section class="split" aria-labelledby="h-slide">
+    <div class="say">
+      <h2 id="h-slide">You set how much they decide.</h2>
+      <p>Ask me everything, or get on with it. Move the slider and see which of these would reach you.</p>
+      <p>Set it for a whole project or a single session. What they settle is written down, and you can overrule it.</p>
     </div>
+    <div>
+      <div class="pane" id="slide"></div>
+      <div class="pane" id="stuck"></div>
+    </div>
+  </section>
+
+  <section class="themes" id="themes" aria-labelledby="h-themes">
+    <h2 id="h-themes">Pick a theme. This page is wearing it.</h2>
+    <p class="wide-p">These are the 13 that come with InOut, in its own colours. For your own, choose seven colours and InOut works out the rest, and nudges any that would be hard to read.</p>
+    <div id="picker"></div>
+  </section>
+
+  <section class="window" aria-labelledby="try">
+    <h2 id="try">All of it, in one window.</h2>
+    <p class="wide-p">Every project down the left, its sessions beside them, and the one you're in on the right. Click in it, or use InOut's own keys.</p>
+    <div id="mock" tabindex="0" role="group" aria-label="Mock-up of InOut's window. Its keys work while this has the focus, and Tab leaves it." aria-describedby="keys"></div>
     <div class="under">
       <p id="caption"></p>
       <button type="button" id="play" hidden>Pause</button>
     </div>
     <p id="said" class="hidden" aria-live="polite"></p>
-    <p id="keys" class="keys"><span class="typing">Click in it, or use its keys: <kbd>ctrl+shift+g</kbd> goes to what needs you, <kbd>ctrl+shift+d</kbd> opens a question, <kbd>ctrl+alt+p</kbd> finds something, and <kbd>ctrl+b</kbd> lists more. If your browser keeps one of those for itself, the ones after <kbd>ctrl+b</kbd> still work.</span><span class="touch">Tap in it: a pop-up or the words at the bottom go to what needs you, and <b>more keys</b> lists the rest.</span> In its lists <span class="w" aria-hidden="true">◌</span> is working, <span class="n" aria-hidden="true">●</span> wants permission, <span class="n" aria-hidden="true">◆</span> has a question and <span class="d" aria-hidden="true">✓</span> has finished.</p>
+    <p id="keys" class="keys"><kbd>ctrl+shift+g</kbd> goes to what needs you, <kbd>ctrl+shift+d</kbd> opens a question, <kbd>ctrl+alt+p</kbd> finds something and <kbd>ctrl+b</kbd> lists more. If your browser keeps one of those for itself, the ones after <kbd>ctrl+b</kbd> still work.</p>
   </section>
 
-  <section aria-labelledby="does">
-    <h2 id="does">What it does for you</h2>
-    <ul class="does">
-      <li>
-        <h3>You see what needs you</h3>
-        <p>A session that asks a question or wants permission turns purple, and one key takes you to it.</p>
-        <button type="button" data-scene="needs">Show me</button>
-      </li>
-      <li>
-        <h3>You can answer without reading back</h3>
-        <p>A question comes with an example, its options and the one the agent would pick. Your answer goes to the session, which carries on.</p>
-        <button type="button" data-scene="answer">Show me</button>
-      </li>
-      <li>
-        <h3>Nothing stops when you close the window</h3>
-        <p>Sessions and shells carry on, and are there when you open it again.</p>
-        <button type="button" data-scene="close">Show me</button>
-      </li>
-      <li>
-        <h3>One box finds the rest</h3>
-        <p>Type a few letters of a session, a project, an action or a setting.</p>
-        <button type="button" data-scene="find">Show me</button>
-      </li>
-    </ul>
-  </section>
-
-  <section aria-labelledby="install">
-    <h2 id="install">Install</h2>
-    <p>You need a Mac or Linux, <code>git</code>, and <a href="https://go.dev/dl/">Go</a> 1.26 or newer. Windows isn't supported. This is a first release, used mostly on a Mac so far: it's built for Linux too, but hasn't been tested there. It works best with <a href="https://claude.com/claude-code">Claude Code</a>, which is optional.</p>
+  <section class="install" id="install" aria-labelledby="h-install">
+    <h2 id="h-install">Put it to work.</h2>
     <div class="line">
       <pre tabindex="0" aria-label="Install command"><code id="command">git clone https://github.com/a-machin/inout ~/.local/share/inout/source &amp;&amp; ~/.local/share/inout/source/scripts/setup</code></pre>
-      <button type="button" id="copy" hidden>Copy</button>
+      <button type="button" id="copy" class="go" hidden>Copy</button>
     </div>
-    <p>Setup connects InOut to Claude Code by adding hooks, commands Claude Code runs as it works, to its settings. The README says <a href="https://github.com/a-machin/inout#what-it-changes-on-your-computer">what it changes on your computer</a>, what it uses of your Claude plan, and <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">how to take it out</a>.</p>
+    <dl class="three">
+      <div><dt>What it needs</dt><dd>A Mac or Linux, <code>git</code>, and <a href="https://go.dev/dl/">Go</a> 1.26 or newer. Main agents and decisions need <a href="https://claude.com/claude-code">Claude Code</a>, and use your plan as any session does.</dd></div>
+      <div><dt>It's new</dt><dd>This is the first release. It's been used mostly on a Mac, and hasn't been tested on Linux yet. Windows isn't supported.</dd></div>
+      <div><dt>What it touches</dt><dd>Setup adds hooks to Claude Code's settings. The README has <a href="https://github.com/a-machin/inout#what-it-changes-on-your-computer">everything it changes</a>, and <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">how to take it out</a>.</dd></div>
+    </dl>
   </section>
 </main>
 
 <footer>
-  <a href="https://github.com/a-machin/inout#readme">README</a>
+  <a href="https://github.com/a-machin/inout">GitHub</a>
+  <a href="https://github.com/a-machin/inout/tree/main/docs">Docs</a>
   <a href="https://github.com/a-machin/inout/blob/main/docs/keys.md">Every key</a>
-  <a href="https://github.com/a-machin/inout/blob/main/docs/troubleshooting.md">Troubleshooting</a>
   <a href="https://github.com/a-machin/inout/issues">Issues</a>
+  <a href="theme-licences.txt">Theme credits</a>
 </footer>
+
+<div id="bar" hidden><span id="bar-left"></span><button type="button" id="bar-go"></button></div>
+<p id="tell" class="hidden" aria-live="polite"></p>
+<script src="page.js"></script>
 <script src="mock.js"></script>
 </body>
 </html>

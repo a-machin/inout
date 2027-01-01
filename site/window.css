@@ -1,0 +1,87 @@
+/* The whole window, shown on wide screens. Under 46rem of its own width it shows only the session, as
+   InOut does in a narrow window. */
+#mock { container-type: inline-size; position: relative; height: 31rem; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--background); font: 13px/1.5 var(--mono); }
+#mock button, #mock input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; text-align: left; }
+#mock button:focus-visible { outline-offset: -2px; }
+#mock p { margin: 0; }
+.none { padding: 1rem; }
+.app { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / 11.5rem 18rem minmax(0, 1fr); }
+.top, .bottom { grid-column: 1 / -1; background: var(--bar); display: flex; align-items: center; gap: .75rem; white-space: nowrap; overflow: hidden; min-height: 1.7rem; }
+.top .logo { font-size: 13px; }
+#mock .top button { background: var(--button); padding: 0 .5rem; }
+.top .count { margin-left: auto; padding-right: .6rem; color: var(--working); }
+.bottom { background: var(--background); padding: 0 .5rem; color: var(--muted); }
+.bottom .right { margin-left: auto; }
+#mock .bottom button { padding: .15rem 0; }
+.cap { background: var(--cap); color: var(--accent); padding: 0 .3em; }
+.list { background: var(--surface); border-right: 1px solid var(--border); padding: .4rem 0; overflow: hidden; }
+.list .head, .found .head { font: bold 13px/1.5 var(--mono); color: var(--muted); margin: 0; padding: 0 .6rem; }
+#mock .list * + .head, #mock .repo.garden { margin-top: 1.2rem; }
+.list .what { padding: 0 .6rem; color: var(--muted); }
+.list .name { padding: 0 .6rem; color: var(--accent); font-weight: bold; }
+#mock .row { display: flex; width: 100%; gap: .6ch; padding: 0 .6rem 0 calc(.6rem - 3px); border-left: 3px solid transparent; white-space: nowrap; }
+.row .label { overflow: hidden; text-overflow: ellipsis; }
+.row .state { margin-left: auto; }
+#mock .row.waits { background: var(--waits); }
+#mock .row.open { background: var(--open); border-left-color: var(--accent); font-weight: bold; }
+.row .num { color: var(--muted); }
+.repo { padding: 0 .6rem; font-weight: bold; color: var(--accent); }
+.repo.garden { color: var(--needs); }
+#mock .m { color: var(--muted); } #mock .n { color: var(--needs); }
+.w { color: var(--working); } .n { color: var(--needs); } .d { color: var(--done); } .m { color: var(--muted); } .e { color: var(--error); }
+.session { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .35rem .4rem; gap: .35rem; }
+.pane { position: relative; border: 1px solid var(--border); border-radius: 5px; padding: .9rem .6rem .3rem; min-height: 0; }
+.pane.on { border-color: var(--accent); }
+.pane > .title { position: absolute; top: -.1rem; left: .8rem; right: .8rem; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term { flex: 1; display: flex; padding-top: 1.5rem; }
+.term .out { flex: 1; min-width: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#mock .term .pick { display: block; white-space: pre-wrap; padding: .1rem 0; }
+#mock .pick:hover, #mock .row:hover, #mock .hit:hover { background: var(--selected); }
+.cursor { display: inline-block; width: 1ch; height: 1.25em; vertical-align: text-bottom; background: var(--text); }
+.strip { padding-top: 1.5rem; flex: none; }
+#mock .strip .ask { display: flex; width: 100%; justify-content: space-between; gap: 1rem; }
+.strip dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0 1.5ch; }
+.strip dt { color: var(--muted); } .strip dd { margin: 0; }
+#mock .option { display: block; width: 100%; padding: 0 .3rem; }
+#mock .option.on { background: var(--waits); color: var(--needs); font-weight: bold; }
+.option small { display: block; font-size: 1em; font-weight: normal; color: var(--text); padding-left: 2ch; }
+#mock .act { background: var(--button); padding: .1rem .6rem; margin-top: .3rem; }
+#mock .toast { position: absolute; z-index: 1; top: 2.2rem; right: .8rem; max-width: calc(100% - 1.6rem); background: var(--raised); border: 1px solid var(--border); border-left: 3px solid var(--needs); padding: .3rem .7rem; white-space: normal; }
+.over { position: absolute; z-index: 2; background: var(--raised); border: 1px solid var(--accent); border-radius: 5px; }
+.palette { inset: 2.4rem 6% auto; max-height: 24rem; overflow: auto; }
+.palette label { display: flex; gap: 1ch; padding: .4rem .6rem; border-bottom: 1px solid var(--border); }
+#mock .palette input { flex: 1; min-width: 0; outline: none; }
+.found { padding: .4rem 0; }
+#mock .hit { display: flex; width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .6rem; }
+#mock .hit.on { background: var(--selected); font-weight: bold; }
+.menu { left: .6rem; bottom: 2rem; padding: .4rem 0; }
+#mock .menu button { display: flex; gap: 1.5ch; width: 100%; padding: .1rem .8rem; }
+.menu .cap { min-width: 2.2ch; text-align: center; }
+.shell { height: 100%; padding: .6rem; }
+.shell form { display: flex; gap: 1ch; }
+#mock .shell input { flex: 1; min-width: 0; outline: none; }
+#mock .shell .act { margin-top: 1.5rem; }
+[hidden] { display: none !important; }
+
+@container (max-width: 46rem) {
+  .list { display: none; }
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .extra { display: none; }
+}
+@container (max-width: 30rem) {
+  .keyonly { display: none; }
+  .pane > .title .m { display: none; }
+}
+@media (pointer: coarse) {
+  .touch { display: inline; }
+  .typing { display: none; }
+  #mock button { min-height: 2.2rem; }
+  #mock .cap, .keyonly { display: none; }
+  /* Without their keys these would look like plain words. */
+  .bottom { min-height: 3rem; }
+  #mock .bottom button, #mock .strip .ask:not(.m) { background: var(--button); border: 1px solid var(--border); border-radius: 4px; padding: .2rem .7rem; }
+  #mock .bottom button:not(.n) { color: var(--text); }
+  #mock .strip { padding-bottom: .6rem; }
+  #mock input { font-size: 16px; }
+}
+@media (max-width: 50rem) { #mock { height: 36rem; } }
