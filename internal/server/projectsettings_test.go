@@ -97,6 +97,7 @@ func TestProjectSettingsSetReadAndClear(t *testing.T) {
 		"a command":               {ids["main"], map[string]any{"name": "shell", "value": "/bin/sh"}, "shell can't be set for one project"},
 		"a bad colour":            {ids["main"], map[string]any{"name": "colour", "value": "teal"}, "#rrggbb"},
 		"no name":                 {ids["main"], map[string]any{"value": "teal"}, "which setting"},
+		"a hidden character":      {ids["main"], map[string]any{"name": "name", "value": "Egg\u200b timer"}, "don't show"},
 		"both":                    {ids["main"], map[string]any{"name": "colour", "value": "#000000", "clear": true}, "not both"},
 	} {
 		if _, fail := projectSettingsCall(t, srv, tc.caller, tc.args); !strings.Contains(fail, tc.want) {

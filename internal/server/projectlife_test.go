@@ -225,11 +225,25 @@ func TestIsStanding(t *testing.T) {
 	if srv.isStanding(p) {
 		t.Fatal("AB-642 is standing with none set")
 	}
+	if !srv.isStanding(work.Project{ID: "w", Name: improverun.ProjectName + "\u200f"}) {
+		t.Error("the weekly runs' project isn't standing under a name that looks the same")
+	}
 	set := srv.tabs.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " ab-642 "}}
-	srv.tabs.setSettings(set)
-	if !srv.isStanding(p) {
-		t.Fatal("AB-642 isn't standing")
+	for _, name := range []string{" ab-642 ", "AB-642\u200f"} {
+		set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: name}}
+		srv.tabs.setSettings(set)
+		if _, entry := srv.standingEntry(p.Name); !srv.isStanding(p) || !entry {
+			t.Fatalf("AB-642 isn't standing as %+q", name)
+		}
+		if err := srv.work.SetStanding([]string{name}); err != nil {
+			t.Fatal(err)
+		}
+		if !storedProject(t, srv, p.ID).Standing {
+			t.Fatalf("AB-642 isn't marked as standing by %+q", name)
+		}
+		if err := srv.work.SetStanding([]string{"General"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

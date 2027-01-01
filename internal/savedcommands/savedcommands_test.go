@@ -79,7 +79,7 @@ func TestSavedCommandsAreStillThereAfterwards(t *testing.T) {
 	s, path := open(t)
 	save(t, s, Ask{Name: " Release  an episode ", Text: publish})
 	c := only(t, Open(filepath.Dir(path), s.record))
-	if c.Name != "Release an episode" || c.Text != publish || c.New || c.By != "" {
+	if c.Name != "Release  an episode" || c.Text != publish || c.New || c.By != "" {
 		t.Errorf("got %+v", c)
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -417,5 +417,58 @@ func TestWhatItWasComesFromInOutsOwnRecord(t *testing.T) {
 	inFile(t, path, `"was": "make old"`, `"was": "make worse"`)
 	if got := only(t, s); !got.New || got.By != "2A1" || got.Was != "make old" {
 		t.Errorf("it's %+v", got)
+	}
+}
+
+// A session's command can't sit beside the user's under a name that looks the same.
+func TestANameThatLooksTheSameIsTaken(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Save(Ask{Name: "Release it", Text: "make"}, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(Ask{Name: "release\u00a0 it", Text: "make other", Agent: true}, time.Unix(2, 0)); err != ErrTaken {
+		t.Errorf("it gave %v, want ErrTaken", err)
+	}
+}
+
+// A name keeps what a language or an emoji is written with. A command is as strict as ever.
+func TestANameIsKeptAsTyped(t *testing.T) {
+	for _, name := range []string{"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\U0001f469\u200d\U0001f467 build", "10\u00a0km", "a  b"} {
+		got, err := (Ask{Name: " " + name + " ", Text: "ls"}).Tidy()
+		if err != nil || got.Name != name {
+			t.Errorf("%+q became %+q, %v", name, got.Name, err)
+		}
+		if _, err := (Ask{Name: "N", Text: "ls \u200c" + name}).Tidy(); err == nil {
+			t.Errorf("a command with %+q in it can be saved", name)
+		}
+	}
+	for _, name := range []string{"a\u200bb", "a\u3164b", "a\u200fb"} {
+		if _, err := (Ask{Name: name, Text: "ls"}).Tidy(); err == nil {
+			t.Errorf("the name %+q can be saved", name)
+		}
+	}
+}
+
+// Two saved before names were compared by how they look can each be changed, and a
+// session's change goes to the one it names.
+func TestTwoThatLookTheSameAreEachChanged(t *testing.T) {
+	s, _ := open(t)
+	err := s.change(func(f *file) error {
+		f.Commands = []Command{{ID: "c1", Name: "a b", Text: "one"}, {ID: "c2", Name: "a  b", Text: "two"}}
+		f.Next = 3
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.List()
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%+v, %v", all, err)
+	}
+	if _, err := s.Save(Ask{ID: "c2", From: "two", Name: "a  b", Text: "three"}, time.Unix(2, 0)); err != nil {
+		t.Errorf("the later one can't be changed: %v", err)
+	}
+	if got, err := s.Save(Ask{Name: "a  b", Text: "four", Agent: true, Replace: true}, time.Unix(3, 0)); err != nil || got.ID != "c2" {
+		t.Errorf("the session changed %+v, %v", got, err)
 	}
 }

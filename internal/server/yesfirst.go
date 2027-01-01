@@ -240,6 +240,9 @@ func askToCreate(s *Server, r store.TabRecord, raw json.RawMessage) (q questionA
 	if err := s.createRefused(r, a); err != nil {
 		return q, err
 	}
+	if err := showsAll(a.Name); err != nil {
+		return q, err
+	}
 	name, role, err := s.checkProject(&a)
 	if err != nil {
 		return q, err
@@ -365,7 +368,7 @@ func (s *Server) nameFree(p work.Project) error {
 // namedSame is the id of another open project called name, "" for none.
 func (s *Server) namedSame(p work.Project, name string) string {
 	for _, o := range s.projects() {
-		if o.ID != p.ID && !o.Archived && strings.EqualFold(strings.TrimSpace(o.Name), strings.TrimSpace(name)) {
+		if o.ID != p.ID && !o.Archived && work.SameName(o.Name, name) {
 			return o.ID
 		}
 	}

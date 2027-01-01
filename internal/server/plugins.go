@@ -1509,6 +1509,9 @@ func (c *client) command(m protocol.Message) {
 	params := map[string]any{"command": cmd.ID, "tab": s.toldTab(m.Tab), "window": c.name}
 	if m.Text != "" {
 		params["text"] = m.Text
+		if m.Source == "" { // typed in the palette. With one it was selected or suggested
+			s.keepTyped(p.Manifest.ID, strings.TrimSpace(m.Text)) // before it can use it
+		}
 	}
 	if m.Source != "" {
 		params["source"] = m.Source

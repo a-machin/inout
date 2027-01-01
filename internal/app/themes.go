@@ -27,6 +27,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // themeRow is a theme in the list.
@@ -34,6 +35,7 @@ type themeRow struct {
 	theme.Resolved
 	err    error         // why it can't be read
 	strip  []color.Color // its key colours
+	called string        // its name as the file has it, for changing
 	origin string        // for one of the person's, the shipped one it's from
 	notes  []string      // what to know about it, in words
 }
@@ -173,6 +175,7 @@ func (m *Model) themesListed() *themesList {
 		if row.ID, row.Name, row.Own = e.ID, theme.CleanName(e.Name), e.Own; row.Name == "" {
 			row.Name = e.ID
 		}
+		row.called = theme.KeptName(e.Name)
 		if err == nil {
 			row.strip = keyStrip(r.Theme)
 		}
@@ -458,7 +461,7 @@ func (m *Model) themeForSide() {
 		when, other = "light", "dark"
 	}
 	if m.useTheme(c) {
-		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.files.themes, c.For(when == "dark")) + " for when it's " + other + "."
+		p.said = r.Name + " is for when your computer is " + when + ", and " + theme.CleanName(themeNamed(m.files.themes, c.For(when == "dark"))) + " for when it's " + other + "."
 	}
 }
 
@@ -533,7 +536,13 @@ func (m *Model) themesPaste(text string) {
 		return
 	}
 	p.said, p.deleting = "", false
-	if p.name != nil || p.edit != nil {
+	switch {
+	case p.name != nil:
+		if len(text) > 200 { // bytes: more than a name can have, so it's refused as too long
+			text = strings.ToValidUTF8(text[:200], "")
+		}
+		text = unseen.OnOneLine(text)
+	case p.edit != nil:
 		text = pastedLine(text)
 	}
 	switch {
@@ -562,10 +571,10 @@ func (m *Model) themesPaste(text string) {
 	}, got.Name)
 }
 
-// pastedLine is pasted text for a box of one line: a name's length at most, with
+// pastedLine is a pasted colour for a box of one line: a name's length at most, with
 // nothing in it that a terminal acts on.
 func pastedLine(text string) string {
-	const most = 200 // bytes, well over any name or colour
+	const most = 200 // bytes, well over any colour
 	if len(text) > most {
 		text = strings.ToValidUTF8(text[:most], "")
 	}

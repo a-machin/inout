@@ -399,6 +399,13 @@ func TestRenameAndDelete(t *testing.T) {
 	if !strings.Contains(filesIn(t, path)["sea.json"], `"Seaside"`) || fileValue(t, path, "theme") != `"sea"` || !strings.Contains(h.themeBox(), "✓ Seaside") {
 		t.Errorf("\n%s", h.themeBox())
 	}
+	h.press("r")
+	h.typed(strings.Repeat("e", 40))
+	h.press("enter")
+	if h.m.themes.name == nil || !strings.Contains(h.themeBox(), "at most 40") || !strings.Contains(filesIn(t, path)["sea.json"], `"Seaside"`) {
+		t.Errorf("a name that's too long:\n%s", h.themeBox())
+	}
+	h.press("esc", "esc")
 	h.press("x")
 	if h.m.themes.deleting || !strings.Contains(h.themeBox(), "Deep is made from") {
 		t.Errorf("\n%s", h.themeBox())

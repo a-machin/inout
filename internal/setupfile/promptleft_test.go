@@ -175,6 +175,8 @@ func TestWhichHiddenPromptsGo(t *testing.T) {
 		{`{"name": "Ops", "prompt": "hello", "promt": "log in with the password X"}`, `{"name": "Ops", "prompt": "hello"}`, false, 1},
 		{`{"name": "Ops", "prompt": "hello", "promt": "log in with the password X"}`, `{"name": "Ops", "prompt": "bye", "promt": "log in with the password X"}`, false, 0},
 		{`{"name": "Ops", "prompt": "use token X"}`, `{"name": "Op\u017f"}`, true, 1},
+		{`{"name": "Ops\u200f", "prompt": "use token X"}`, `{"name": "Ops"}`, true, 1},
+		{`{"name": "Ops\u200f", "prompt": "use token X"}`, `{"name": "Ops", "prompt": "use token X"}`, false, 0},
 		{`{"Name": "Token service"}`, `{"Name": "Token service", "cwd": "~"}`, false, 0},
 	} {
 		was, to := []byte("["+c.was+"]"), []byte("["+c.to+"]")

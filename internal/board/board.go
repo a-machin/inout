@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 const (
@@ -423,11 +424,10 @@ func validColumn(c string) bool {
 	return false
 }
 
-// oneLine turns every run of white space, new lines included, into one
-// space, and cuts the result to the title limit, with no space left at the
-// end if the cut fell on one.
+// oneLine is s as it was typed, on one line and cut to the title limit, with no
+// space left at the end if the cut fell on one.
 func oneLine(s string) string {
-	return strings.TrimSpace(cut(strings.Join(strings.Fields(s), " "), MaxTitle))
+	return strings.TrimRight(cut(unseen.TypedLine(s), MaxTitle), " ")
 }
 
 // cut keeps at most n runes of s.

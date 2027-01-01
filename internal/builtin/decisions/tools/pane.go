@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/decisions/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // What the user does on the pane's decision screen, which serve applies with these.
@@ -42,7 +43,7 @@ func Answer(st *store.Store, id string, in PaneInput, onWrite func(*store.Decisi
 	if contains([]string{"sent", "superseded", "withdrawn", store.StateClarityCheck}, d.State) {
 		return nil, "", fmt.Errorf("%s %s", d.ID, settledWord(d.State))
 	}
-	answer := &store.Answer{AnsweredAt: now(), OverruleReason: strings.TrimSpace(in.Reason)}
+	answer := &store.Answer{AnsweredAt: now(), OverruleReason: unseen.Typed(in.Reason)}
 	switch {
 	case in.Option != 0:
 		found := false

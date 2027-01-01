@@ -212,6 +212,11 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
+		if a.Name == "name" {
+			if err := showsAll(text); err != nil {
+				return nil, err
+			}
+		}
 		if a.IfEmpty { // before the user is asked about it for nothing
 			if own, err := s.projectRaw(p, a.Name); err != nil {
 				return nil, err
@@ -276,8 +281,14 @@ func (s *Server) projectMoves(p work.Project, a settingsAsked) ([]settings.Move,
 		text := strings.TrimSpace(*a.Value)
 		var err error
 		if a.Name == "name" {
-			if text = claude.OneLine(text); text == "" {
+			if err := showsAll(text); err != nil {
+				return nil, err
+			}
+			if text = unseen.TypedLine(text); text == "" {
 				return nil, errors.New("a project always has a name")
+			}
+			if err := work.NameTooLong(text); err != nil {
+				return nil, err
 			}
 			if other := s.namedSame(p, text); other != "" {
 				return nil, fmt.Errorf("another project is called %q (%s)", text, other)

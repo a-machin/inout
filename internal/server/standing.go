@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -109,13 +110,14 @@ func (s *Server) standingProject(name string, e settings.StandingProject) (work.
 // standingEntry is the entry in A's settings for a project called name, its
 // folder in full.
 func (s *Server) standingEntry(name string) (settings.StandingProject, bool) {
-	for _, e := range s.tabs.cfg().StandingProjects {
-		if strings.EqualFold(strings.TrimSpace(e.Name), strings.TrimSpace(name)) {
-			e.Cwd = expandHome(e.Cwd)
-			return e, true
-		}
+	all := s.tabs.cfg().StandingProjects
+	i := unseen.IndexAlike(len(all), func(i int) string { return all[i].Name }, name)
+	if i < 0 {
+		return settings.StandingProject{}, false
 	}
-	return settings.StandingProject{}, false
+	e := all[i]
+	e.Cwd = expandHome(e.Cwd)
+	return e, true
 }
 
 // isFolder reports whether path is a folder that's there.

@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Project is a piece of work with its own folder.
@@ -171,38 +173,30 @@ func (s *Store) Get(id string) (Project, bool) {
 	return Project{}, false
 }
 
-// FindByName is the project called name, ignoring case and spaces at either
-// end. If several match, it is the oldest one that isn't archived (for the
-// same creation time, the earlier in the store). An archived one is
-// returned only when every match is archived, and then the oldest of them.
+// FindByName is the project called name. If several match, it is the oldest one that
+// isn't archived (for the same creation time, the earlier in the store). An archived
+// one is returned only when every match is archived, and then the oldest of them. One
+// that only looks the same (SameName) is found when none has the name itself.
 func (s *Store) FindByName(name string) (Project, bool) {
-	want := strings.TrimSpace(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	best := -1
-	for i, p := range s.list {
-		if !strings.EqualFold(strings.TrimSpace(p.Name), want) {
-			continue
-		}
-		if best < 0 {
-			best = i
-			continue
-		}
-		b := s.list[best]
-		if p.Archived != b.Archived {
-			if !p.Archived {
+	itself := func(a, b string) bool { return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b)) }
+	for _, same := range []func(a, b string) bool{itself, SameName} {
+		best := -1
+		for i, p := range s.list {
+			if !same(p.Name, name) {
+				continue
+			}
+			if best < 0 || p.Archived != s.list[best].Archived && !p.Archived ||
+				p.Archived == s.list[best].Archived && p.Created < s.list[best].Created {
 				best = i
 			}
-			continue
 		}
-		if p.Created < b.Created {
-			best = i
+		if best >= 0 {
+			return s.list[best], true
 		}
 	}
-	if best < 0 {
-		return Project{}, false
-	}
-	return s.list[best], true
+	return Project{}, false
 }
 
 // List is every project in creation order, archived ones last.
@@ -322,8 +316,8 @@ func (s *Store) Touch(id string, now time.Time) error {
 	})
 }
 
-// SetStanding marks the projects called one of names, ignoring case and
-// spaces at either end, as standing, and no others. With no names it changes
+// SetStanding marks the projects called one of names (SameName) as standing, and
+// no others. With no names it changes
 // nothing: settings that can't be read give none.
 func (s *Store) SetStanding(names []string) error {
 	if len(names) == 0 {
@@ -335,7 +329,7 @@ func (s *Store) SetStanding(names []string) error {
 	for i := range s.list {
 		p, standing := &s.list[i], false
 		for _, name := range names {
-			standing = standing || strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(name))
+			standing = standing || SameName(p.Name, name)
 		}
 		if p.Standing != standing {
 			p.Standing, changed = standing, true
@@ -447,25 +441,39 @@ func (s *Store) restoreLocked(i int, name string, now time.Time) error {
 }
 
 // nameTaken is the name of a project other than id that isn't archived and
-// is called name, ignoring case and spaces at either end. s.mu must be held.
+// is called name, ignoring case, spaces at either end and what doesn't show, as two
+// that look the same couldn't be told apart. s.mu must be held.
 func (s *Store) nameTaken(id, name string) (string, bool) {
-	name = strings.TrimSpace(name)
 	for _, p := range s.list {
-		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+		if p.ID != id && !p.Archived && SameName(p.Name, name) {
 			return p.Name, true
 		}
 	}
 	return "", false
 }
 
-// Rename gives the project a new name (its id stays). The name is made one
-// line with claude.OneLine and can't be empty or the name of another project
+// SameName is whether two names are the same to look at.
+func SameName(a, b string) bool { return unseen.Alike(a, b) }
+
+// NameTooLong is why name can't be a project's, nil when it can.
+func NameTooLong(name string) error {
+	if n := utf8.RuneCountInString(name); n > claude.OneLineLength {
+		return fmt.Errorf("a project's name is at most %d characters, and this is %d", claude.OneLineLength, n)
+	}
+	return nil
+}
+
+// Rename gives the project a new name (its id stays). The name is kept as it
+// was typed, on one line, and can't be empty or the name of another project
 // that isn't archived (compared as FindByName does); an archived project's
 // name can be reused, and a project can be given its own name again.
 func (s *Store) Rename(id, name string) error {
-	name = claude.OneLine(name)
+	name = unseen.TypedLine(name)
 	if name == "" {
 		return fmt.Errorf("a project needs a name")
+	}
+	if err := NameTooLong(name); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

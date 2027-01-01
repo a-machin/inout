@@ -285,3 +285,14 @@ func TestASetupCarriesTheAgentButNothingOfAProjects(t *testing.T) {
 		t.Errorf("joined as %s, %v", out, err)
 	}
 }
+
+// Two always-there projects whose names only look the same each stay in a setup.
+func TestProjectsThatLookTheSameAreBothCarried(t *testing.T) {
+	const both = `{"standingProjects": [{"name": "Egg timer"}, {"name": "Egg  timer"}]}`
+	for _, here := range []string{"", `{"standingProjects": [{"name": "Egg timer"}]}`} {
+		out, err := Join([]byte(here), parts(t, both))
+		if s, _ := read("settings.json", out, nil, nil); err != nil || len(s.StandingProjects) != 2 {
+			t.Errorf("over %q: %v %s", here, err, out)
+		}
+	}
+}

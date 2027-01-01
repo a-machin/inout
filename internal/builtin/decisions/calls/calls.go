@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/decisions/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // CreatedAt is when the decision was added, or the zero time when the file
@@ -95,7 +95,7 @@ func Overrule(st *store.Store, id string, option int, text, reason string) (*sto
 		return nil, err
 	}
 	at := now()
-	answer := &store.Answer{AnsweredAt: at, OverruleReason: strings.TrimSpace(reason)}
+	answer := &store.Answer{AnsweredAt: at, OverruleReason: unseen.Typed(reason)}
 	switch {
 	case option != 0:
 		found := false

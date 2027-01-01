@@ -16,6 +16,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // This file is what keeps what A types in the editor until it's on a card:
@@ -223,7 +224,7 @@ func (m *Model) added(d Draft) (ref string, ok bool) {
 	if l == nil {
 		return "", false
 	}
-	title := strings.Join(strings.Fields(d.Title), " ")
+	title := unseen.TypedLine(d.Title)
 	for _, c := range l.Cards {
 		if c.Title == title && c.Notes == strings.TrimSpace(d.Notes) && c.Added >= d.Began/int64(time.Second) {
 			return refOf(l.Project, c.ID), true

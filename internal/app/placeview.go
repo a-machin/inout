@@ -581,7 +581,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		}
 		gap()
 		b, hit := button(0, "Save", func(m *Model) tea.Cmd {
-			m.projectTyped(r, strings.TrimSpace(p.box.Value()))
+			m.projectTyped(r, p.box.Value())
 			m.typedAway() // the box went as they asked
 			return nil
 		})

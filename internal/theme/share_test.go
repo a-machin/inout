@@ -408,3 +408,29 @@ func TestUsersOfBrokenThemes(t *testing.T) {
 		}
 	}
 }
+
+// A theme has the name that was typed, and it's drawn without what doesn't show.
+func TestANameIsKeptAsTyped(t *testing.T) {
+	const typed, drawn = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\u200f 10\u00a0km  b", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 10 km b"
+	dir := own(t, mine)
+	if err := Rename(Files(dir), "ocean", typed); err != nil {
+		t.Fatal(err)
+	}
+	if r := mustLoad(t, dir, "ocean"); r.Name != typed || CleanName(r.Name) != drawn {
+		t.Errorf("it's %+q, drawn as %+q", r.Name, CleanName(r.Name))
+	}
+	// One that looks the same is another name's.
+	if _, free := Free(Files(dir), drawn); free != drawn+" 2" {
+		t.Errorf("one drawn the same is called %+q", free)
+	}
+	long := strings.Repeat("a", longest)
+	if err := Rename(Files(dir), "ocean", long); err != nil {
+		t.Fatal(err)
+	}
+	if _, free := Free(Files(dir), long); free != long+" 2" {
+		t.Errorf("one with the longest name is called %q", free)
+	}
+	if TooLong(strings.Repeat("\u00e9", longest)) != "" || TooLong(strings.Repeat("a", longest+1)) == "" {
+		t.Error("the most a name can have isn't what's kept")
+	}
+}

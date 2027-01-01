@@ -263,7 +263,7 @@ func (s *Server) homeChoice(repo, named, name string) (_ work.Project, found boo
 		if name == "" {
 			name = filepath.Base(repo)
 		}
-		if other, ok := s.work.FindByName(name); ok && !other.Archived {
+		if other, ok := s.work.Get(s.namedSame(work.Project{}, name)); ok {
 			return none, false, fmt.Errorf("%w %q: name it in project to make it the home, or give the new one another name", errNameTaken, other.Name)
 		}
 	}

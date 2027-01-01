@@ -140,6 +140,9 @@ func TestProjectCreateTakesAnAbout(t *testing.T) {
 		return srv.call(protocol.Message{Type: protocol.TypeCall, Op: "project-create", Caller: ids["harness"], Args: raw}).Error
 	}
 	before := len(srv.work.List())
+	if got := create(map[string]any{"name": "Egg\u200b timer", "shape": "planned"}); !strings.Contains(got, "don't show") {
+		t.Errorf("a name with something hidden gave %q", got)
+	}
 	if got := create(map[string]any{"name": "Too long", "shape": "planned", "about": strings.Repeat("é", 501)}); !strings.Contains(got, "500") {
 		t.Errorf("a long one gave %q", got)
 	}

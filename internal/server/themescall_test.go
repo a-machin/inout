@@ -90,6 +90,9 @@ func TestACopyOfTheUsersThemeStandsOnItsOwn(t *testing.T) {
 
 func TestWhatAThemeCallRefuses(t *testing.T) {
 	srv, _, ids := ownServer(t, `{"theme": "warm"}`, "agent")
+	if _, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "make", ID: "nord", Name: "Wa\u200brm"}); !strings.Contains(fail, "don't show") {
+		t.Errorf("a name with something hidden gave %q", fail)
+	}
 	if _, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "make", ID: "nord", Name: "Warm"}); fail != "" {
 		t.Fatal(fail)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // This file is what a project is about: the about in its own settings
@@ -38,7 +39,7 @@ func (s *Server) aboutNote(r store.TabRecord) string {
 	if about == "" {
 		return ""
 	}
-	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %q", s.projectLabel(p.ID), typedLine(about))
+	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %q", unseen.Out(s.projectLabel(p.ID)), typedLine(about))
 }
 
 // aboutAsk is askAbout for the prompt tab r is given, the first time r is the

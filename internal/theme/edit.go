@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"regexp"
@@ -14,8 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/configfile"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Draft is a theme with key colours changed and not saved.
@@ -200,7 +203,7 @@ func Rename(files configfile.Folder, id, name string) error {
 		return errShipped
 	}
 	top := f.Layers[len(f.Layers)-1]
-	text, err := configfile.Edit(top.Path, top.JSON, []configfile.Change{{Key: "name", Value: CleanName(name)}}, nil)
+	text, err := configfile.Edit(top.Path, top.JSON, []configfile.Change{{Key: "name", Value: KeptName(name)}}, nil)
 	if err != nil {
 		return err
 	}
@@ -265,22 +268,44 @@ func Origin(files configfile.Folder, id string) string {
 // longest is the most characters a theme's name keeps.
 const longest = 40
 
+// TooLong is why name can't be a theme's as it is, "" when it can.
+func TooLong(name string) string {
+	if n := utf8.RuneCountInString(name); n > longest {
+		return fmt.Sprintf("A name is at most %d characters, and this is %d.", longest, n)
+	}
+	return ""
+}
+
+// KeptName is a name as its theme's file has it: as it was typed, on one line.
+func KeptName(name string) string {
+	if r := []rune(unseen.TypedLine(name)); len(r) > longest {
+		return strings.TrimRight(string(r[:longest]), " ")
+	} else {
+		return string(r)
+	}
+}
+
 // CleanName is a name as one short line that's safe to draw.
 func CleanName(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return ' '
-		}
-		if !unicode.IsPrint(r) {
-			return -1
-		}
-		return r
-	}, name)
-	if r := []rune(strings.Join(strings.Fields(name), " ")); len(r) > longest {
+	if r := []rune(drawn(name)); len(r) > longest {
 		return strings.TrimSpace(string(r[:longest]))
 	} else {
 		return string(r)
 	}
+}
+
+// drawn is CleanName without the cut.
+func drawn(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		if !unicode.IsPrint(r) && r != '\u200c' && r != '\u200d' { // Out leaves the joiners that show
+			return -1
+		}
+		return r
+	}, unseen.Out(name))
+	return strings.Join(strings.Fields(name), " ")
 }
 
 // plainLetters writes the accented letters of European names without their
@@ -299,7 +324,7 @@ var plainLetters = func() *strings.Replacer {
 // Free is an id and a name for a new theme that no theme has, from the name
 // asked for: with a number after it when that's taken.
 func Free(files configfile.Folder, name string) (id, free string) {
-	if name = CleanName(name); name == "" {
+	if name = KeptName(name); name == "" {
 		name = "My theme"
 	}
 	var b strings.Builder
@@ -321,7 +346,7 @@ func Free(files configfile.Folder, name string) (id, free string) {
 			id, free = slug+"-"+strconv.Itoa(n), name+" "+strconv.Itoa(n)
 		}
 		if !slices.ContainsFunc(all, func(e configfile.Entry) bool {
-			return strings.EqualFold(e.ID, id) || strings.EqualFold(CleanName(e.Name), free)
+			return strings.EqualFold(e.ID, id) || strings.EqualFold(drawn(e.Name), drawn(free))
 		}) {
 			return id, free
 		}

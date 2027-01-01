@@ -11,6 +11,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 func init() { settings.SetLooksSecret(LooksSecret) }
@@ -135,7 +136,7 @@ func OverHiddenPrompt(was, to json.RawMessage) bool {
 	old := standingEntries(was)
 	return slices.ContainsFunc(standingEntries(to), func(e standingEntry) bool {
 		return strings.TrimSpace(e.prompt) == "" && slices.ContainsFunc(old, func(o standingEntry) bool {
-			return o.hidden() && strings.EqualFold(o.name, e.name)
+			return o.hidden() && unseen.Alike(o.name, e.name)
 		})
 	})
 }
@@ -147,7 +148,7 @@ func HiddenPromptsGone(was, to json.RawMessage) (names []string) {
 	now := standingEntries(to)
 	for _, o := range standingEntries(was) {
 		if o.hidden() && !slices.ContainsFunc(now, func(e standingEntry) bool {
-			return strings.EqualFold(e.name, o.name) && (e.prompt == o.prompt || !mayHaveSecret(o.prompt)) &&
+			return unseen.Alike(e.name, o.name) && (e.prompt == o.prompt || !mayHaveSecret(o.prompt)) &&
 				!slices.ContainsFunc(o.other, func(v string) bool { return !slices.Contains(e.other, v) })
 		}) {
 			names = append(names, Said(clean(o.name)))

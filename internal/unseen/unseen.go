@@ -136,6 +136,67 @@ func allSeen(s string) bool {
 	return true
 }
 
+// Typed is what the user typed, for keeping: without its control characters, which a
+// terminal could act on, and what's blank at its ends. What doesn't show stays, as some
+// languages and emoji are written with it, and it's cleaned as it's drawn. A no-break or
+// full-width space stays too, even at the start, where a paragraph can have one. It's ""
+// when there's nothing in it to see.
+func Typed(s string) string {
+	s = strings.Trim(noControls(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)), " \t\n")
+	if strings.TrimSpace(Out(s)) == "" {
+		return ""
+	}
+	return s
+}
+
+// Alike is whether two names look the same: in any case, whatever doesn't show, and
+// with any run of spaces, of any kind, as one. An emoji is the same in either look,
+// as keyboards differ in whether they ask for one.
+func Alike(a, b string) bool { return strings.EqualFold(asSeen(a), asSeen(b)) }
+
+func asSeen(s string) string {
+	return strings.Join(strings.Fields(looks.Replace(Out(s))), " ")
+}
+
+// looks takes out what picks an emoji's look.
+var looks = strings.NewReplacer("\ufe0e", "", "\ufe0f", "")
+
+// IndexAlike is where want is among n names: the first that's it but for its case and
+// the blanks round it, else the first that looks like it. It's -1 when none does.
+func IndexAlike(n int, name func(int) string, want string) int {
+	like := -1
+	for i := range n {
+		if strings.EqualFold(strings.TrimSpace(name(i)), strings.TrimSpace(want)) {
+			return i
+		}
+		if like < 0 && Alike(name(i), want) {
+			like = i
+		}
+	}
+	return like
+}
+
+// TypedLine is Typed on one line.
+func TypedLine(s string) string { return Typed(OnOneLine(s)) }
+
+// OnOneLine is s, for going in beside what's typed already: its lines joined with a
+// space, its tabs as spaces, and no control characters.
+func OnOneLine(s string) string {
+	return noControls(strings.ReplaceAll(lineBreak.ReplaceAllString(s, " "), "\t", " "))
+}
+
+// lineBreak is where a line ends, with what's blank on either side.
+var lineBreak = regexp.MustCompile(`[ \t]*[\n\r\v\f\x{85}\x{2028}\x{2029}][ \t\n\r\v\f\x{85}\x{2028}\x{2029}]*`)
+
+func noControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // First says what the first thing is that Out would change in s and where, for a
 // refusal: who wrote it can't see it either. It's "" when there's nothing.
 func First(s string) string { return Where(s, Out(s)) }

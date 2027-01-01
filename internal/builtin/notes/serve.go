@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // apiLevel is the plugin API level the built-in speaks.
@@ -311,7 +312,7 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 func (p *plugin) command(id, tab, text, source, pick string) {
 	switch id {
 	case "notes.line":
-		if line := strings.Join(strings.Fields(text), " "); line != "" {
+		if line := unseen.TypedLine(text); line != "" {
 			p.addLine(tab, line)
 			return
 		}

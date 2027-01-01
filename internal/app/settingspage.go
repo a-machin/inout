@@ -585,7 +585,7 @@ func (m *Model) settingsTyped(r settingRow) {
 	p := m.settingsPage
 	typed := strings.TrimSpace(p.input.Value())
 	if r.project != "" {
-		m.projectTyped(r, typed)
+		m.projectTyped(r, p.input.Value())
 		return
 	}
 	if typed == strings.TrimSpace(p.opened) && r.wrong == "" && !r.misfit {
@@ -611,7 +611,8 @@ func (m *Model) settingsTyped(r settingRow) {
 		}
 		v = n
 	case rowWords:
-		v = strings.Fields(typed)
+		// Not at a no-break or full-width space, which can be in a path.
+		v = strings.FieldsFunc(typed, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' })
 	}
 	if typed == "" && (r.misfit || hides(r, p.now(r))) {
 		p.input = nil // what it has stays: "Use default" is what clears it

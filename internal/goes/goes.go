@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/shelltext"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // Least and Most are how many goes a set may have.
@@ -49,27 +50,13 @@ type Ask struct {
 	Direction string   `json:"direction,omitempty"`
 }
 
-// oneLine is s on one line, without control or invisible characters.
-func oneLine(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case !unicode.IsPrint(r):
-			return -1
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
-}
-
 // Tidy is a with its words on one line each and the empty ways left out, or
 // why it can't be a set.
 func (a Ask) Tidy() (Ask, error) {
-	a.Name, a.Job, a.Direction = oneLine(a.Name), strings.TrimSpace(Plain(a.Job)), oneLine(a.Direction)
+	a.Name, a.Job, a.Direction = unseen.TypedLine(a.Name), unseen.Typed(a.Job), unseen.TypedLine(a.Direction)
 	var ways []string
 	for _, w := range a.Ways {
-		if w = oneLine(w); w != "" {
+		if w = unseen.TypedLine(w); w != "" {
 			ways = append(ways, w)
 		}
 	}
@@ -283,7 +270,7 @@ func trimBlank(lines []string) []string {
 	return lines
 }
 
-// Plain is s, a reply or a job, without anything a terminal would act on.
+// Plain is s, a reply, without anything a terminal would act on.
 func Plain(s string) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\t", "    ")
 	return strings.Map(func(r rune) rune {

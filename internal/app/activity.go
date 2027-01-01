@@ -298,7 +298,7 @@ func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 
 func (f *activityFloat) Paste(_ *Model, s string) bool {
 	if f.filter != nil {
-		f.filter.Insert(cleanWhole(s))
+		f.filter.Insert(pastedSearch(s))
 		f.refilter()
 	}
 	return true

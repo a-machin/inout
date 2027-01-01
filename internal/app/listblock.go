@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 // listBlock is column 2's list.
@@ -345,7 +346,7 @@ func (b *listBlock) startRename(m *Model, tab string) {
 		return
 	}
 	b.editing, b.edit = tab, textbox.New(textbox.Opts{SingleLine: true})
-	b.edit.SetValue(tabTitle(t))
+	b.edit.SetValue(titleOf(t, unseen.TypedLine)) // as it is, not as it's drawn
 }
 
 // stopRename puts the row being renamed back to what it was.
@@ -368,20 +369,20 @@ func (b *listBlock) renaming(m *Model) bool {
 // the session's key in front, as the server names one when it starts. An
 // empty title, or the one it has, asks for nothing.
 func (b *listBlock) saveRename(m *Model) {
-	tab, title := b.editing, strings.TrimSpace(cleanLine(b.edit.Value()))
+	tab, title := b.editing, unseen.TypedLine(b.edit.Value())
 	b.stopRename()
 	t, ok := m.tabInfo(tab)
 	if !ok {
 		return
 	}
-	key := cleanLine(t.Key)
-	if title == tabTitle(t) {
+	key, was := unseen.TypedLine(t.Key), titleOf(t, unseen.TypedLine)
+	if title == was {
 		return // as it was, even when the title itself starts with the key
 	}
 	if rest, typed := strings.CutPrefix(title+" ", key+" "); typed && key != "" {
 		title = strings.TrimSpace(rest) // the key was typed too
 	}
-	if title == "" || title == tabTitle(t) {
+	if title == "" || title == was {
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeRename, Tab: tab, Name: strings.TrimSpace(key + " " + title)})

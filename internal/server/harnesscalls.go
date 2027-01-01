@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -380,7 +381,7 @@ func (s *Server) projectNamed(named string, archived bool) (work.Project, error)
 	var wanted, other []work.Project
 	for _, q := range s.work.List() {
 		switch {
-		case !strings.EqualFold(strings.TrimSpace(q.Name), strings.TrimSpace(named)):
+		case !work.SameName(q.Name, named):
 		case q.Archived == archived:
 			wanted = append(wanted, q)
 		default:
@@ -689,6 +690,9 @@ func (s *Server) projectCreate(caller string, pid int, raw json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
+	if err := showsAll(a.Name); err != nil {
+		return nil, err
+	}
 	// One at a time, or two asked for the same work at once are both made.
 	s.createMu.Lock()
 	defer s.createMu.Unlock()
@@ -754,13 +758,25 @@ func (s *Server) ownRepo(r store.TabRecord) string {
 	return repo
 }
 
+// showsAll is why name, a session's for something of the user's, can't be used: there's
+// something in it that they couldn't see.
+func showsAll(name string) error {
+	if first := unseen.First(name); first != "" {
+		return fmt.Errorf("the name has characters in it that don't show, which the user couldn't see. The first is %s: take them out", first)
+	}
+	return nil
+}
+
 // checkProject checks what a asks for before anything is made, tidying what it's
 // about, and gives its name and its main agent's role.
 func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) {
 	if s.work == nil {
 		return "", roles.Role{}, errors.New("projects aren't loaded")
 	}
-	name := claude.OneLine(a.Name)
+	name := unseen.TypedLine(a.Name)
+	if err := work.NameTooLong(name); err != nil {
+		return "", roles.Role{}, err
+	}
 	roleName := a.Role
 	switch {
 	case name == "" && a.Project == "":

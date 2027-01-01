@@ -35,6 +35,7 @@ import (
 	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 const (
@@ -267,7 +268,7 @@ func (s *Server) goesNow(p goesPlan) string {
 	if n > 0 {
 		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so there would be " + strconv.Itoa(n+len(p.Ways)) + "."
 	}
-	if u, unseen := s.usageNow(); unseen == "" {
+	if u, why := s.usageNow(); why == "" {
 		said += fmt.Sprintf(" The week is at %d%%.", int(u.Week))
 	}
 	if s.spend.Level() == spend.Low {
@@ -468,6 +469,9 @@ func (s *Server) agentsGoes(caller string, raw json.RawMessage) (p goesPlan, a g
 	default:
 		return p, a, fmt.Errorf("goes does start or list, not %q", a.Do)
 	}
+	if a.Ask, err = saidGoes(a.Ask); err != nil {
+		return p, a, err
+	}
 	if p, err = planGoes(a.Ask, caller, p.project, cmp.Or(a.Cwd, r.Cwd)); err != nil {
 		return p, a, err
 	}
@@ -475,6 +479,25 @@ func (s *Server) agentsGoes(caller string, raw json.RawMessage) (p goesPlan, a g
 		return p, a, err
 	}
 	return p, a, p.WorthIt()
+}
+
+// saidGoes is a, a session's, with what doesn't show taken out and said to be. A name
+// is refused with any, as the branches and folders are called by it.
+func saidGoes(a goes.Ask) (goes.Ask, error) {
+	if err := showsAll(a.Name); err != nil {
+		return a, err
+	}
+	said := func(s string) string {
+		if strings.TrimSpace(unseen.Out(s)) == "" {
+			return "" // nothing but the note would be left
+		}
+		return unseen.Said(s)
+	}
+	a.Job, a.Direction, a.Ways = said(a.Job), said(a.Direction), slices.Clone(a.Ways)
+	for i, w := range a.Ways {
+		a.Ways[i] = said(w)
+	}
+	return a, nil
 }
 
 func askToStartGoes(s *Server, r store.TabRecord, raw json.RawMessage) (questionArgs, error) {

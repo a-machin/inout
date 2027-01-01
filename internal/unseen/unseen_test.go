@@ -343,3 +343,54 @@ func TestAllSeenIsSeen(t *testing.T) {
 		}
 	}
 }
+
+// What the user types is kept with all that doesn't show, but for what a terminal acts on.
+func TestAlikeIsHowNamesLook(t *testing.T) {
+	for _, same := range [][2]string{{"Egg timer", " egg\u00a0 timer"}, {"Admin", "Admin\u200f"}, {"\u3000Foo", "foo"}, {"\u2b50 Ideas", "\u2b50\ufe0f ideas"}} {
+		if !Alike(same[0], same[1]) {
+			t.Errorf("%+q and %+q look the same", same[0], same[1])
+		}
+	}
+	if Alike("Eggtimer", "Egg timer") {
+		t.Error("a space shows")
+	}
+	names := []string{"Egg timer", "egg  timer", "Shed\u200f"}
+	for want, at := range map[string]int{"Egg  timer": 1, "egg\u00a0timer": 0, "shed": 2, "Garden": -1} {
+		if got := IndexAlike(len(names), func(i int) string { return names[i] }, want); got != at {
+			t.Errorf("%+q is at %d, want %d", want, got, at)
+		}
+	}
+}
+
+func TestTypedKeepsWhatWasTyped(t *testing.T) {
+	const words = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \U0001f469\u200d\U0001f467 10\u00a0km a  b \u05d0\u200f(1) odd\u200bone so\u00adft"
+	for in, want := range map[string]string{
+		words:                          words,
+		" \n" + words + "\t\r\n":       words,
+		"\u3000\u3000\u4f60\n\tnext":   "\u3000\u3000\u4f60\n\tnext",
+		"one\r\ntwo\rthree":            "one\ntwo\nthree",
+		"bell\a\x1b[2J \u009b\x00rest": "bell[2J rest",
+		" \u200b\u200f ":               "",
+		"\u00a0":                       "",
+	} {
+		got := Typed(in)
+		if got != want {
+			t.Errorf("%+q became %+q, want %+q", in, got, want)
+		}
+		if again := Typed(got); again != got {
+			t.Errorf("%+q became %+q the second time", got, again)
+		}
+	}
+	for in, want := range map[string]string{
+		words:                        words,
+		"one  \n\n\t two\u2028three": "one two three",
+		"a\tb":                       "a b",
+	} {
+		if got := TypedLine(in); got != want || TypedLine(got) != got {
+			t.Errorf("on one line %+q became %+q, want %+q", in, got, want)
+		}
+	}
+	if got := OnOneLine(" \u200d\n"); got != " \u200d " {
+		t.Errorf("to go in beside the rest it's %+q", got)
+	}
+}

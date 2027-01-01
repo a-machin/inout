@@ -556,3 +556,50 @@ func TestKeepRepo(t *testing.T) {
 		}
 	}
 }
+
+// A name is kept as it was typed, and two that look the same can't both be used.
+func TestRenameKeepsWhatWasTyped(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("One", "", t0)
+	s.Create("Two", "", t0)
+	const typed = "\u05d0\u05d1\u200f (v2)  10\u00a0km"
+	if err := s.Rename("one", typed); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Name != typed {
+		t.Errorf("it's %+q", p.Name)
+	}
+	if err := s.Rename("two", "\u05d0\u05d1 (v2)  10\u00a0km"); err == nil {
+		t.Error("another can look the same")
+	}
+	if p, ok := s.FindByName("\u05d0\u05d1 (V2)  10\u00a0km"); !ok || p.ID != "one" {
+		t.Errorf("by what shows of it, found %+v", p)
+	}
+	if err := s.Rename("one", strings.Repeat("a", 201)); err == nil || !strings.Contains(err.Error(), "at most 200") {
+		t.Errorf("a long one gave %v", err)
+	}
+}
+
+// A project with the name itself comes before an older one that only looks the same.
+func TestFindByNamePrefersTheNameItself(t *testing.T) {
+	s, _ := newStore(t)
+	older, err := s.Create("Egg timer", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, err := s.Create("Egg  timer", "", t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"egg  timer": named.ID, "Egg timer": older.ID, "Egg\u00a0timer": older.ID} {
+		if got, ok := s.FindByName(name); !ok || got.ID != want {
+			t.Errorf("%+q is %+v, want %s", name, got, want)
+		}
+	}
+	if err := s.Archive(named.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.FindByName("Egg  timer"); got.ID != named.ID {
+		t.Errorf("the archived one's name gave %s", got.ID)
+	}
+}

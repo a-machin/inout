@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/unseen"
 )
 
 func init() {
@@ -221,7 +222,7 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 		return nil
 	}
 	for i, other := range e.of {
-		if (was == nil || form.fields[standName].value() != form.fields[standName].opened) && i != at && strings.EqualFold(strings.TrimSpace(other.Name), name) {
+		if (was == nil || form.fields[standName].value() != form.fields[standName].opened) && i != at && unseen.Alike(other.Name, name) {
 			p.said, form.on = cleanWhole(other.Name)+" is in the list already.", standName
 			return nil
 		}

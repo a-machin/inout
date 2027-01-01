@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -280,29 +281,29 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 	case was == to && !starts && (finish == wasFinish || to == 0):
 		return nil
 	case was == 0 && to == 0: // one the user wrote that can't be read
-		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
+		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", claude.OneLine(p.Name)), Yes: "take it away",
 			Body: "Its budget isn't a number, so InOut can't follow it. This clears it, and no budget would stop its sessions."}
 	case was == 0:
-		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of weekly usage?", p.Name, to), Yes: "set it",
+		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of weekly usage?", claude.OneLine(p.Name), to), Yes: "set it",
 			Body: fmt.Sprintf("Its sessions stop once %d%% of your weekly Claude usage is gone.", to)}
 	case to == 0:
-		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
+		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", claude.OneLine(p.Name)), Yes: "take it away",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would go on until your usage runs out.", was)}
 	case to > was:
-		q = questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", p.Name, to), Yes: "raise it",
+		q = questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", claude.OneLine(p.Name), to), Yes: "raise it",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would go on until %d%%.", was, to)}
 		if stops || stay {
 			q.Body = fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would stop at %d%%.", was, to)
 		}
 	case to == was:
-		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", p.Name), Yes: "change it",
+		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", claude.OneLine(p.Name)), Yes: "change it",
 			Body: fmt.Sprintf("They stop at %d%% of weekly usage", to) + map[bool]string{true: ".", false: map[bool]string{
 				true:  " now, each finishing its step and committing first. After a yes:",
 				false: " now, each paused where it is. After a yes:"}[wasFinish]}[finish == wasFinish]}
 	case !stops && !unsure:
 		return nil // lower, and it stops nothing now
 	default:
-		q = questionArgs{Title: fmt.Sprintf("Lower the budget of %s to %d%%?", p.Name, to), Yes: "lower it",
+		q = questionArgs{Title: fmt.Sprintf("Lower the budget of %s to %d%%?", claude.OneLine(p.Name), to), Yes: "lower it",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would stop at %d%%.", was, to)}
 	}
 	switch {
