@@ -420,6 +420,10 @@ func TestOnSelectFiresOnLocalAndServerMoves(t *testing.T) {
 
 func TestSessionBlockShowsOpenSession(t *testing.T) {
 	h := listWindow(t, "b2")
+	if col := col2Text(h); !strings.Contains(col, "✓ finished") {
+		t.Fatalf("the short Session block doesn't show b2's state:\n%s", col)
+	}
+	h.m.Focus(BlockSession)
 	col := col2Text(h)
 	if !strings.Contains(col, "beta two · Writer") || !strings.Contains(col, "✓ finished") {
 		t.Fatalf("the Session block doesn't show b2's name, role and state:\n%s", col)

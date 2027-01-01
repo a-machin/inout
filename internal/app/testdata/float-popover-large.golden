@@ -1,22 +1,22 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││> send the ready answers with s                                                                                                  │
 │ ✦ R1 release.sh · book-clu 9m││ No description yet. ^b . adds one ││  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │
-│ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││⏺ │Tally                                                                                                                      │  │
-╰──────────────────────────────╯│ ◌3 ●1                             ││  │                                                                                                                           │  │
+│ ● 5J1 Esc back… · Decision 2m││                                   ││⏺ │Tally                                                                                                                      │  │
+╰──────────────────────────────╯│ ● 5J1 needs you: Allow?           ││  │                                                                                                                           │  │
 ╭ PROJECTS ────────────────────╮│                                   ││⏺ │  shipped   12                                                                                                             │  │
-│ 1 ✳ Main harness    ^⇧space ✓││ REPO                              ││  │  waiting    3                                                                                                             │  │
-│ ⌂ Top level                ◌1││ + No main agent · add one         ││  │  blocked    1                                                                                                             │  │
-│ ▾ inout                      ││ ☐ Board                           ││  │                                                                                                                           │  │
-│   2 InOut                  ◌1││                                   ││  │  r refresh   q close                                                                                                      │  │
-│▎  3 Decisions revamp    ◌3 ●1││ PROJECT                           ││  │  row 8                                                                                                                    │  │
-│   4 InOut plugins          ◌1││ ✳ Project harness              ^⇧s││  │  row 9                                                                                                                    │  │
-│   5 InOut redesign         ◌1││ ✎ Notes                        ^⇧e││  │  row 10                                                                                                                   │  │
-│ ▾ kitchen-timer              ││ # Forum                       ^b f││  │  row 11                                                                                                                   │  │
-│   6 AB-642 Picnic weekend  ◌1││                                   ││  │  row 12                                                                                                                   │  │
-│   7 RFC-117 Shopping API   ◌1││ SESSIONS 2                 ^t +new││  │  row 13                                                                                                                   │  │
-│   8 AB-425 PR 12 review    ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 14                                                                                                                   │  │
-│   9 Dev Env tooling         ✓││▎2 1A1 Sending                    ◌││  │  row 15                                                                                                                   │  │
-│ ▾ foundry-game-cardboard     ││                                   ││  │  row 16                                                                                                                   │  │
+│ 1 ✳ Main harness    ^⇧space ✓││ ◌ 1 building                      ││  │  waiting    3                                                                                                             │  │
+│ ⌂ Top level                ◌1││                                   ││  │  blocked    1                                                                                                             │  │
+│ ▾ inout                      ││ ✳ Project harness              ^⇧s││  │                                                                                                                           │  │
+│   2 InOut                  ◌1││ ✎ Notes                        ^⇧e││  │  r refresh   q close                                                                                                      │  │
+│▎  3 Decisions revamp    ◌3 ●1││ # Forum                       ^b f││  │  row 8                                                                                                                    │  │
+│   4 InOut plugins          ◌1││                                   ││  │  row 9                                                                                                                    │  │
+│   5 InOut redesign         ◌1││ REPO                              ││  │  row 10                                                                                                                   │  │
+│ ▾ kitchen-timer              ││ + No main agent · add one         ││  │  row 11                                                                                                                   │  │
+│   6 AB-642 Picnic weekend  ◌1││ ☐ Board                           ││  │  row 12                                                                                                                   │  │
+│   7 RFC-117 Shopping API   ◌1││                                   ││  │  row 13                                                                                                                   │  │
+│   8 AB-425 PR 12 review    ◌1││ SESSIONS 2                 ^t +new││  │  row 14                                                                                                                   │  │
+│   9 Dev Env tooling         ✓││ 1 5J1 Esc back to Claude         ●││  │  row 15                                                                                                                   │  │
+│ ▾ foundry-game-cardboard     ││▎2 1A1 Sending                    ◌││  │  row 16                                                                                                                   │  │
 │   Foundry game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
 │ ▾ No repo                    ││                                   ││  │  row 18                                                                                                                   │  │
 │   General                   ✓││                                   ││  │  row 19                                                                                                                   │  │
@@ -28,11 +28,11 @@
 │                              ││                                   ││  │  row 25                                                                                                                   │  │
 │                              ││                                   ││  │  row 26                                                                                                                   │  │
 │                              ││                                   ││  │  row 27                                                                                                                   │  │
-│                              │╰───────────────────────────────────╯│  │  row 28                                                                                                                   │  │
-│                              │╭ SESSION ──────────────────────────╮│  │  row 29                                                                                                                   │  │
-│                              ││ 1A1 Sending                       ││  │  row 30                                                                                                                   │  │
-│                              ││ ◌ working                         ││  │  row 31                                                                                                                   │  │
-│                              ││ No summary yet                    ││  │  row 32                                                                                                                   │  │
+│                              ││                                   ││  │  row 28                                                                                                                   │  │
+│                              ││                                   ││  │  row 29                                                                                                                   │  │
+│                              ││                                   ││  │  row 30                                                                                                                   │  │
+│                              ││                                   ││  │  row 31                                                                                                                   │  │
+│                              ││                                   ││  │  row 32                                                                                                                   │  │
 │                              ││                                   ││  │  row 33                                                                                                                   │  │
 │                              ││                                   ││  │  row 34                                                                                                                   │  │
 │                              ││                                   ││  │  row 35                                                                                                                   │  │
@@ -42,9 +42,9 @@
 │                              ││                                   ││  │  row 39                                                                                                                   │  │
 │                              ││                                   ││  │  row 40                                                                                                                   │  │
 │                              ││                                   ││  │  row 41                                                                                                                   │  │
-│                              ││                                   ││  │  row 42                                                                                                                   │  │
-│                              ││                                   ││  │  row 43                                                                                                                   │  │
-│                              ││                                   ││  ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│  │  row 42                                                                                                                   │  │
+│                              │╭ SESSION ──────────────────────────╮│  │  row 43                                                                                                                   │  │
+│                              ││ No summary yet                    ││  ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  │
+╰──────────────────────────────╯│ ◌ working                         ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help · esc close                                                                                                                            ● 2 need you ^⇧g go to next

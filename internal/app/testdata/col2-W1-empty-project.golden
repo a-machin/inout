@@ -1,14 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Billing exports › Project harness ────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌1││ Billing exports                   ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Main agent: working               ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
-│ ▾ No repo                    ││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
-│▎  2 Billing exports        ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│                              ││ # Forum                       ^b f││                                                                                                                                 │
-│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
+╰──────────────────────────────╯│ No plan yet                       ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
+│▎  2 Billing exports        ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 0                 ^t +new││                                                                                                                                 │
 │                              ││ No sessions yet. The harness      ││                                                                                                                                 │
@@ -28,23 +26,25 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ Project harness                   ││                                                                                                                                 │
-│                              ││ ◌ working                         ││                                                                                                                                 │
-│                              ││ No summary yet                    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working                         ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help

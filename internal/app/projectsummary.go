@@ -29,13 +29,13 @@ type summaryRoom struct {
 }
 
 // summaryRooms is the summary with all its rows, then in less and less room:
-// what has finished goes first, then what's next, and what waits for the user
-// stays.
+// what has finished goes first, then what's next. What waits for the user stays,
+// and goes over the rest as soon as anything goes.
 var summaryRooms = []summaryRoom{
 	{about: maxAboutRows, asked: 2, needs: 3, doing: 2, finished: 1, next: 1},
 	{about: 3, asked: 2, needs: 3, doing: 2, finished: 1, next: 1},
-	{about: 3, asked: 2, needs: 3, doing: 1, next: 1},
-	{about: 2, asked: 2, needs: 2, doing: 1},
+	{about: 3, asked: 2, needs: 3, doing: 1, next: 1, waitsFirst: true},
+	{about: 2, asked: 2, needs: 2, doing: 1, waitsFirst: true},
 	{about: 2, asked: 1, needs: 1, doing: 1, waitsFirst: true},
 	{about: 1, asked: 1, needs: 1, doing: 1, waitsFirst: true},
 }

@@ -45,7 +45,7 @@ func rowY(t *testing.T, h *harness, prefix string) int {
 	t.Helper()
 	h.plain()
 	for i, r := range colRows(h) {
-		if strings.HasPrefix(r.Left, prefix) {
+		if !r.Summary && strings.HasPrefix(r.Left, prefix) {
 			return i - h.m.shell.list.top + 1
 		}
 	}

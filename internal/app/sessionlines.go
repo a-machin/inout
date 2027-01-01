@@ -646,7 +646,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		same := sameLines(th, f.Same, t.SameUntold)
 		if f.CarryAt != 0 {
-			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
+			carry = plain(carryLine(f), 1, text)
 		}
 		return [][]styledLine{stageLines(th, f, w, stageRows), loose, seeLine(see, muted, text), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
@@ -960,4 +960,9 @@ func cutTo(rows []styledLine, h int) []styledLine {
 // planCount is how far through its plan a record says the session is: "3 of 5".
 func planCount(r *protocol.SessionRecord) string {
 	return strconv.Itoa(min(r.PlanDone, r.PlanTotal)) + " of " + strconv.Itoa(r.PlanTotal)
+}
+
+// carryLine says when the stopped sessions of f's project carry on.
+func carryLine(f sessionFacts) string {
+	return "Carrying on at " + timetext.Soon(time.Unix(f.CarryAt, 0), f.Now)
 }

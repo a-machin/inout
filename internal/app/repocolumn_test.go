@@ -202,7 +202,7 @@ func TestRepoAgentFromTheHomeListsTheHome(t *testing.T) {
 // included and the headings and the offer not, and never leave Beta.
 func TestWalkGoesThroughTheRepoRows(t *testing.T) {
 	h := repoWindow(t, "b2", 200, 60)
-	want := []string{"inm", "db", "bm", "nb", "fb", "b1", "b2"}
+	want := []string{"bm", "nb", "fb", "inm", "db", "b1", "b2"}
 	for _, key := range []string{"ctrl+shift+n", "ctrl+shift+p"} {
 		var got []string
 		for range want {
@@ -224,8 +224,8 @@ func TestWalkGoesThroughTheRepoRows(t *testing.T) {
 	}
 	// Quicker than the server: each press goes on from the last.
 	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
-	if h.m.focused != "bm" {
-		t.Fatalf("three quick steps end on %q, want Beta's harness", h.m.focused)
+	if h.m.focused != "fb" {
+		t.Fatalf("three quick steps end on %q, want Beta's forum", h.m.focused)
 	}
 
 	h = repoWindow(t, "s1", 200, 60)
@@ -239,7 +239,7 @@ func TestWalkGoesThroughTheRepoRows(t *testing.T) {
 func TestRepoSectionFoldsAndNumbers(t *testing.T) {
 	h := repoWindow(t, "b2", 200, 60)
 	h.m.shell.list.fold(h.m, "repo")
-	if got := columnRows(h.m); !slices.Equal(got[:3], []string{"▸ REPO", "PROJECT", "✳ Project harness"}) {
+	if got := columnRows(h.m); !slices.Equal(got[:5], []string{"✳ Project harness", "✎ Notes", "# Forum", "▸ REPO", "SESSIONS 2"}) {
 		t.Fatalf("folded %q", got)
 	}
 	h.press("ctrl+shift+n")
@@ -316,7 +316,7 @@ func TestRepoAgentClick(t *testing.T) {
 // A window too narrow for the columns lists the same rows.
 func TestRepoSectionNarrow(t *testing.T) {
 	h := repoWindow(t, "b1", 90, 30)
-	if got := columnRows(h.m); len(got) < 3 || got[0] != "REPO" || got[1] != "✳ inout main agent" {
+	if got := columnRows(h.m); len(got) < 5 || got[3] != "REPO" || got[4] != "✳ inout main agent" {
 		t.Fatalf("narrow column 2 has %q", got)
 	}
 }
@@ -392,14 +392,13 @@ func TestPaletteFromTheRepoAgent(t *testing.T) {
 	}
 }
 
-// The repo's agent is called one thing: on its row, the terminal's title and
-// the Session block.
+// The repo's agent is called one thing: on its row and in the terminal's title.
 func TestRepoAgentHasOneName(t *testing.T) {
 	h := repoWindow(t, "b1", 200, 60)
 	h.m.goToRepoAgent("in")
 	h.repoFollow()
 	p := h.plain()
-	if !strings.Contains(p, "╭ inout › inout main agent") || strings.Count(p, "inout main agent") != 3 || strings.Count(p, "Project harness") != 1 {
+	if !strings.Contains(p, "╭ inout › inout main agent") || strings.Count(p, "inout main agent") != 2 || strings.Count(p, "Project harness") != 1 {
 		t.Fatalf("the names differ:\n%s", p)
 	}
 }
@@ -445,7 +444,7 @@ func viewingBeta(t *testing.T) *harness {
 // Two steps quicker than the server: its list for the first, with the window
 // already on the way to the second, still leaves column 2 on Beta.
 func TestQuickStepsStayInTheProject(t *testing.T) {
-	h := repoWindow(t, "b2", 200, 60)
+	h := repoWindow(t, "fb", 200, 60)
 	h.press("ctrl+shift+n", "ctrl+shift+n") // the agent, then Beta's board
 	h.srv.take()
 	h.repoServer("in")
@@ -453,8 +452,8 @@ func TestQuickStepsStayInTheProject(t *testing.T) {
 		t.Fatalf("on %q listing %q, want Beta's board", h.m.focused, h.m.viewed())
 	}
 	h.press("ctrl+shift+n")
-	if h.m.focused != "bm" {
-		t.Fatalf("a third step went to %q, want Beta's harness", h.m.focused)
+	if h.m.focused != "b1" {
+		t.Fatalf("a third step went to %q, want Beta's first session", h.m.focused)
 	}
 	h.repoServer("pb")
 	h.m.SelectTab("inm") // another way than from its row, once back

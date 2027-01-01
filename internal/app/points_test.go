@@ -26,6 +26,7 @@ func pointsTabs(lists ...protocol.PointList) []protocol.TabInfo {
 
 func TestPointsBlock(t *testing.T) {
 	h := sessionWindow(t, "f", pointsTabs(pointsMade()))
+	h.m.Focus(BlockSession)                                  // the short block leaves them to the mark on its row
 	got := strings.Join(strings.Fields(sessionText(h)), " ") // the counts wrap
 	for _, want := range []string{"You said 3 things", "1 done", "1 disagreed", "? 3 where did search go"} {
 		if !strings.Contains(got, want) {

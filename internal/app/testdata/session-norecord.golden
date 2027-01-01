@@ -1,12 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◆ 1 decision waits for you        ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
-│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ⌂ Top level                  ││ ◌ 2 building, 1 finished          ││                                                                                                                                 │
+│ ▾ No repo                    ││                                   ││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │                              ││ # Forum                       ^b f││                                                                                                                                 │
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -28,23 +29,22 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 1A1 Sending                       ││                                                                                                                                 │
-│                              ││ ◌ working 7m                      ││                                                                                                                                 │
 │                              ││ "fix the race in the ack test"    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working 7m                      ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help

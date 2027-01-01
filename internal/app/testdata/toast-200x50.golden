@@ -1,22 +1,22 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││                                                                                ▎──────────────────────────────────────────────╮ │
 │ ✦ R1 release.sh · book-clu 9m││ No description yet. ^b . adds one ││                                                                                ▎ ● 5J1 Esc back to Claude · needs you         │ │
-│ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
-╰──────────────────────────────╯│ ◌3 ●1                             ││                                                                                ▎──────────────────────────────────────────────╯ │
+│ ● 5J1 Esc back… · Decision 2m││                                   ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
+╰──────────────────────────────╯│ ● 5J1 needs you: Allow Bash(make …││                                                                                ▎──────────────────────────────────────────────╯ │
 ╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
-│ 1 ✳ Main harness    ^⇧space ✓││ REPO                              ││                                                                                                                                 │
-│ ⌂ Top level                ◌1││ + No main agent · add one         ││                                                                                                                                 │
-│ ▾ inout                      ││ ☐ Board                           ││                                                                                                                                 │
-│   2 InOut                  ◌1││                                   ││                                                                                                                                 │
-│▎  3 Decisions revamp    ◌3 ●1││ PROJECT                           ││                                                                                                                                 │
-│   4 InOut plugins          ◌1││ ✳ Project harness              ^⇧s││                                                                                                                                 │
-│   5 InOut redesign         ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ kitchen-timer              ││ # Forum                       ^b f││                                                                                                                                 │
-│   6 AB-642 Picnic weekend  ◌1││                                   ││                                                                                                                                 │
-│   7 RFC-117 Shopping API   ◌1││ SESSIONS 2                 ^t +new││                                                                                                                                 │
-│   8 AB-425 PR 12 review    ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
-│   9 Dev Env tooling         ✓││▎2 1A1 Sending                    ◌││                                                                                                                                 │
-│ ▾ foundry-game-cardboard     ││                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness    ^⇧space ✓││ ◌ 1 building                      ││                                                                                                                                 │
+│ ⌂ Top level                ◌1││                                   ││                                                                                                                                 │
+│ ▾ inout                      ││ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│   2 InOut                  ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│▎  3 Decisions revamp    ◌3 ●1││ # Forum                       ^b f││                                                                                                                                 │
+│   4 InOut plugins          ◌1││                                   ││                                                                                                                                 │
+│   5 InOut redesign         ◌1││ REPO                              ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ + No main agent · add one         ││                                                                                                                                 │
+│   6 AB-642 Picnic weekend  ◌1││ ☐ Board                           ││                                                                                                                                 │
+│   7 RFC-117 Shopping API   ◌1││                                   ││                                                                                                                                 │
+│   8 AB-425 PR 12 review    ◌1││ SESSIONS 2                 ^t +new││                                                                                                                                 │
+│   9 Dev Env tooling         ✓││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
+│ ▾ foundry-game-cardboard     ││▎2 1A1 Sending                    ◌││                                                                                                                                 │
 │   Foundry game             ◌2││                                   ││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                   ✓││                                   ││                                                                                                                                 │
@@ -28,23 +28,23 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 1A1 Sending                       ││                                                                                                                                 │
-│                              ││ ◌ working                         ││                                                                                                                                 │
 │                              ││ No summary yet                    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working                         ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help                                                                                                                                        ● 2 need you ^⇧g go to next

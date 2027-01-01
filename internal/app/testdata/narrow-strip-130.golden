@@ -1,22 +1,22 @@
 ╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ───────────────────────── keys go to the program ╮
 │ All   ●││ Decisions revamp                  ││                                                                                 │
 ╰────────╯│ No description yet. ^b . adds one ││                                                                                 │
-╭────────╮│ Main agent: idle                  ││                                                                                 │
-│ ✳ Hns ✓││ ◌3 ●1                             ││                                                                                 │
+╭────────╮│                                   ││                                                                                 │
+│ ✳ Hns ✓││ ● 5J1 needs you: Allow?           ││                                                                                 │
 │ ⌂ Top ◌││                                   ││                                                                                 │
-│        ││ REPO                              ││                                                                                 │
-│ InOu  ◌││ + No main agent · add one         ││                                                                                 │
-│▎DecR  ●││ ☐ Board                           ││                                                                                 │
-│ InOP  ◌││                                   ││                                                                                 │
-│ InOR  ◌││ PROJECT                           ││                                                                                 │
-│        ││ ✳ Project harness              ^⇧s││                                                                                 │
-│ A642  ◌││ ✎ Notes                        ^⇧e││                                                                                 │
-│ R117  ◌││ # Forum                       ^b f││                                                                                 │
-│ A425  ◌││                                   ││                                                                                 │
-│ DevE  ✓││ SESSIONS 2                 ^t +new││                                                                                 │
-│        ││ 1 5J1 Esc back to Claude         ●││                                                                                 │
-│ FouG  ◌││▎2 1A1 Sending                    ◌││                                                                                 │
+│        ││ ◌ 1 building                      ││                                                                                 │
+│ InOu  ◌││                                   ││                                                                                 │
+│▎DecR  ●││ ✳ Project harness              ^⇧s││                                                                                 │
+│ InOP  ◌││ ✎ Notes                        ^⇧e││                                                                                 │
+│ InOR  ◌││ # Forum                       ^b f││                                                                                 │
 │        ││                                   ││                                                                                 │
+│ A642  ◌││ REPO                              ││                                                                                 │
+│ R117  ◌││ + No main agent · add one         ││                                                                                 │
+│ A425  ◌││ ☐ Board                           ││                                                                                 │
+│ DevE  ✓││                                   ││                                                                                 │
+│        ││ SESSIONS 2                 ^t +new││                                                                                 │
+│ FouG  ◌││ 1 5J1 Esc back to Claude         ●││                                                                                 │
+│        ││▎2 1A1 Sending                    ◌││                                                                                 │
 │ Gene  ✓││                                   ││                                                                                 │
 │ booC  ✦││                                   ││                                                                                 │
 │ A412  ✓││                                   ││                                                                                 │

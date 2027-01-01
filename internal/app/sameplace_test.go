@@ -74,6 +74,7 @@ func TestSameLinesOnLowTokenUse(t *testing.T) {
 	tabs[3].SamePlace = []protocol.SamePlace{{Tab: "a", File: "pane/text.go", Func: "drawBox"}}
 	tabs[3].SameUntold = true
 	h := sessionWindow(t, "k", tabs)
+	h.m.Focus(BlockSession)
 	if got := sessionText(h); !strings.Contains(got, "text.go, drawBox\n  Off: token use is low") {
 		t.Fatalf("the block:\n%s", got)
 	}

@@ -1,7 +1,7 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││                                                                                                                                 │
 │ ✦ R1 release.sh · book-clu 9m││ No description yet. ^b . adds one ││                                                                                                                                 │
-│ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││                                                                                                                                 │
+│ ● 5J1 Esc back… · Decision 2m││                                   ││                                                                                                                                 │
 │ 🔔 5 new notif╭ Global › Notifications │ Decisions revamp ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── × ╮               │
 ╰───────────────│                            │ NEEDS YOU                                                                                                                               │               │
 ╭ PROJECTS ─────│ 1 ✳ Main harness   ^⇧space │ ✦ R1 flagged you: can't find the tag · book-clue-dev catch-up                                               9m                          │               │
@@ -44,7 +44,7 @@
 │               │                            │                                                                                                                                         │               │
 │               │                            │                                                                                                                                         │               │
 │               ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯               │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+│                              ││ No summary yet                    ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working                         ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ go to it · j/k move · esc close · ^t new shell · ^⇧n next tab · ^⇧p previous tab · ^b more keys · ^⌥p palette · ^⇧? help · ^| close                                        ● 2 need you ^⇧g go to next

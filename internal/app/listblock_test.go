@@ -45,7 +45,7 @@ func colLefts(rows []listRow) []string {
 func rowWith(t *testing.T, rows []listRow, prefix string) listRow {
 	t.Helper()
 	for _, r := range rows {
-		if strings.HasPrefix(r.Left, prefix) {
+		if !r.Summary && strings.HasPrefix(r.Left, prefix) {
 			return r
 		}
 	}
@@ -211,12 +211,12 @@ func TestDecisionCount(t *testing.T) {
 	h := colWindow(t, tabs, projects, "p")
 	var counts string
 	for _, r := range colRows(h) {
-		if strings.HasPrefix(r.Left, "◌") {
+		if r.Summary && r.Symbol == "◆" {
 			counts = r.Left
 		}
 	}
-	if counts != "◌1 ●1 ◆5" {
-		t.Errorf("counts %q, want ◌1 ●1 ◆5", counts)
+	if !strings.HasPrefix(counts, "5 decisions wait") {
+		t.Errorf("counts %q, want all 5", counts)
 	}
 	if w := rowWith(t, colRows(h), "1B1"); !strings.HasPrefix(w.Right, "↗ ") {
 		t.Errorf("badge missing from its row: %+v", w)

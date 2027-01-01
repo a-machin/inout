@@ -1,23 +1,23 @@
 ╭────────╮╭ PROJECT ─────────────────╮╭ Decisions revamp › 1A1 Sending ──────────────────────── keys go to the program ╮
 │ All   ●││ Decisions revamp         ││                               ▎──────────────────────────────────────────────╮ │
-╰────────╯│ No description yet. ^b .…││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
-╭────────╮│ Main agent: idle         ││                               ▎ Allow Bash(make test)?                ^⇧g go │ │
-│ ✳ Hns ✓││ ◌3 ●1                    ││                               ▎──────────────────────────────────────────────╯ │
-│ ⌂ Top ◌││                          ││                                                                                │
-│        ││ REPO                     ││                                                                                │
-│ InOu  ◌││ + No main agent · add one││                                                                                │
-│▎DecR  ●││ ☐ Board                  ││                                                                                │
-│ InOP  ◌││                          ││                                                                                │
-│ InOR  ◌││ PROJECT                  ││                                                                                │
-│        ││ ✳ Project harness     ^⇧s││                                                                                │
-│ A642  ◌││ ✎ Notes               ^⇧e││                                                                                │
-│ R117  ◌││ # Forum              ^b f││                                                                                │
-│ A425  ◌││                          ││                                                                                │
-│ DevE  ✓││ SESSIONS 2        ^t +new││                                                                                │
-│        ││ 1 5J1 Esc back to Clau… ●││                                                                                │
-│ FouG  ◌││▎2 1A1 Sending           ◌││                                                                                │
+╰────────╯│ No description yet. ^b . ││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
+╭────────╮│ adds one                 ││                               ▎ Allow Bash(make test)?                ^⇧g go │ │
+│ ✳ Hns ✓││                          ││                               ▎──────────────────────────────────────────────╯ │
+│ ⌂ Top ◌││ ● 5J1 needs you: Allow B…││                                                                                │
 │        ││                          ││                                                                                │
-│ Gene  ✓││                          ││                                                                                │
+│ InOu  ◌││ ◌ 1 building             ││                                                                                │
+│▎DecR  ●││                          ││                                                                                │
+│ InOP  ◌││ ✳ Project harness     ^⇧s││                                                                                │
+│ InOR  ◌││ ✎ Notes               ^⇧e││                                                                                │
+│        ││ # Forum              ^b f││                                                                                │
+│ A642  ◌││                          ││                                                                                │
+│ R117  ◌││ REPO                     ││                                                                                │
+│ A425  ◌││ + No main agent · add one││                                                                                │
+│ DevE  ✓││ ☐ Board                  ││                                                                                │
+│        ││                          ││                                                                                │
+│ FouG  ◌││ SESSIONS 2        ^t +new││                                                                                │
+│        ││ 1 5J1 Esc back to Clau… ●││                                                                                │
+│ Gene  ✓││▎2 1A1 Sending           ◌││                                                                                │
 │ booC  ✦││                          ││                                                                                │
 │ A412  ✓││                          ││                                                                                │
 │ A425  ✓││                          ││                                                                                │

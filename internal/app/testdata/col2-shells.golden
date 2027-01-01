@@ -1,17 +1,15 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Recipe app › zsh ─────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌1││ Recipe app                        ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ No main agent running.            ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ REPO                              ││                                                                                                                                 │
-│ ▾ recipes                    ││ + No main agent · add one         ││                                                                                                                                 │
-│▎  2 Recipe app             ◌1││ ☐ Board                           ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││ PROJECT                           ││                                                                                                                                 │
-│                              ││ ✳ Project harness              ^⇧s││                                                                                                                                 │
-│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│                              ││ # Forum                       ^b f││                                                                                                                                 │
+╰──────────────────────────────╯│ No plan yet                       ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ recipes                    ││ # Forum                       ^b f││                                                                                                                                 │
+│▎  2 Recipe app             ◌1││                                   ││                                                                                                                                 │
+│                              ││ REPO                              ││                                                                                                                                 │
+│                              ││ + No main agent · add one         ││                                                                                                                                 │
+│                              ││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 6                 ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Login page              ◌14m││                                                                                                                                 │
@@ -28,23 +26,25 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 2 zsh · shell                     ││                                                                                                                                 │
 │                              ││ ✗ npm test · exit 1 after 3m      ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help

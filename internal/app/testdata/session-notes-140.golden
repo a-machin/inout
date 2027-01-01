@@ -2,11 +2,12 @@
 │ All projects          ◌3││ Decisions revamp            ││                                                                                │
 │ Nothing needs you       ││ No description yet. ^b .    ││                                                                                │
 ╰─────────────────────────╯│ adds one                    ││                                                                                │
-╭ PROJECTS ───────────────╮│ Now: esc back to Claude     ││                                                                                │
-│ 1 ✳ Main harness ^⇧space││ ◆1                          ││                                                                                │
+╭ PROJECTS ───────────────╮│                             ││                                                                                │
+│ 1 ✳ Main harness ^⇧space││ ◆ 1 decision waits for you  ││                                                                                │
 │ ⌂ Top level             ││                             ││                                                                                │
-│ ▾ No repo               ││ PROJECT                     ││                                                                                │
-│▎  2 Decisions revamp    ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
+│ ▾ No repo               ││ ◌ 2 building, 1 finished    ││                                                                                │
+│▎  2 Decisions revamp    ││                             ││                                                                                │
+│                         ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
 │                         ││ ✎ Notes                  ^⇧e││                                                                                │
 │                         ││ # Forum                 ^b f││                                                                                │
 │                         ││ ☐ Board                 ^b B││                                                                                │
@@ -22,19 +23,18 @@
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
 │                         │╰─────────────────────────────╯│                                                                                │
 │                         │╭ SESSION ────────────────────╮│                                                                                │
-│                         ││ 5K1 Text box · builder      ││                                                                                │
-│                         ││ ◌ working 2m · Edit pane/t… ││                                                                                │
-│                         ││ Building the answer box in  ││                                                                                │
-│                         ││ the decisions pane, with    ││                                                                                │
-│                         ││ vim keys.                   ││                                                                                │
-│                         ││ Now: wiring vim keys into   ││                                                                                │
-│                         ││ the box                     ││                                                                                │
-│                         ││ Plan ▰▰▰▱▱ 3 of 5           ││                                                                                │
-│                         ││ 5 notes from Claude         ││                                                                                │
-│                         ││ Context 38% · ◆ 1 decision  ││                                                                                │
-│                         ││                             ││                                                                                │
-╰─────────────────────────╯│                             ││                                                                                │
+│                         ││ wiring vim keys into the…   ││                                                                                │
+╰─────────────────────────╯│ step 4 of 5 · ◆ 1 decision  ││                                                                                │
  ^⇧? help       InOut Term ╰─────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help

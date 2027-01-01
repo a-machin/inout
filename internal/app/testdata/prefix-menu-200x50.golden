@@ -28,9 +28,9 @@
 │ |       global float      e    notes             tab  back to last one   arrows  go to an area    │                                                                                                  │
 │ N j     notices, card     f    forum             1-9  go to session      [ h q   copy, link, menu │                                                                                                  │
 │ w       overview          B V  board, changes    t    new shell          z       hide the lists   │                                                                                                  │
-│ y       catch me up       .    its settings      c    new Claude         v ]     side view, past  │                                                                                                  │
-│ g G     needs you, back   \    project float     C    new, pick agent                             │                                                                                                  │
-│ : /     palette           O    all notes         x r  close, rename      SPLIT                    │                                                                                                  │
+│ y       catch me up       .    its settings      c C  new Claude, pick   v ]     side view, past  │                                                                                                  │
+│ g G     needs you, back   \    project float     x r  close, rename                               │                                                                                                  │
+│ : /     palette           O    all notes         '    whole summary      SPLIT                    │                                                                                                  │
 │ J K     step projects                            X    clear its notes    s       split with a tab │                                                                                                  │
 │ o ⇧tab  projects, back                           m    move to project    - M     last or harness  │                                                                                                  │
 │ ? ,     help, settings                           < >  move up, down      % "     new shell beside │                                                                                                  │

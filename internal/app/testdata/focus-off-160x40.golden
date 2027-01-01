@@ -1,14 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Recipe app › Photo prototype ─────────────────────────────────── keys go to the program ╮
 │ All projects               ◌3││ Recipe app                        ││                                                                                         │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                         │
-╰──────────────────────────────╯│ No main agent running.            ││                                                                                         │
+╰──────────────────────────────╯│ No plan yet                       ││                                                                                         │
 ╭ PROJECTS ────────────────────╮│                                   ││                                                                                         │
-│ 1 ✳ Main harness      ^⇧space││ PROJECT                           ││                                                                                         │
-│ ⌂ Top level                  ││ ✳ Project harness              ^⇧s││                                                                                         │
-│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                         │
-│▎  2 Recipe app               ││ # Forum                       ^b f││                                                                                         │
-│   3 Login page               ││ ☐ Board                       ^b B││                                                                                         │
-│                              ││                                   ││                                                                                         │
+│ 1 ✳ Main harness      ^⇧space││ ✳ Project harness              ^⇧s││                                                                                         │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                         │
+│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                         │
+│▎  2 Recipe app               ││ ☐ Board                       ^b B││                                                                                         │
+│   3 Login page               ││                                   ││                                                                                         │
 │                              ││ SESSIONS 1                 ^t +new││                                                                                         │
 │                              ││▎1 Photo prototype                ◌││                                                                                         │
 │                              ││                                   ││                                                                                         │
@@ -22,19 +21,20 @@
 │                              ││                                   ││                                                                                         │
 │                              ││                                   ││                                                                                         │
 │                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
+│                              ││                                   ││                                                                                         │
 │                              │╰───────────────────────────────────╯│                                                                                         │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                         │
-│                              ││ Photo prototype                   ││                                                                                         │
-│                              ││ ◌ working                         ││                                                                                         │
-│                              ││ No summary yet                    ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-│                              ││                                   ││                                                                                         │
-╰──────────────────────────────╯│                                   ││                                                                                         │
+╰──────────────────────────────╯│ ◌ working                         ││                                                                                         │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
 ^b more keys · ^⌥p palette · ^⇧? help

@@ -2,7 +2,7 @@ package app
 
 // This file is the Session block while it's short: one or two lines on what the
 // session is doing, its step of how many and its context. What it asks shows
-// whole. The rest is a key or a click away (sessionlines.go).
+// whole, and a project its budget stopped says so. The rest is a key or a click away (sessionlines.go).
 
 import (
 	"cmp"
@@ -114,6 +114,15 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 	}
 	if len(facts) > 0 {
 		out = append(out, facts.fit(w))
+	}
+	// Why nothing in its project moves, which is the same for all its sessions.
+	if ask == "" {
+		if b := budgetOf(f.Projects, t.ProjectID); b != "" {
+			out = append(out, plain(b, 1, text)...)
+		}
+		if f.CarryAt != 0 {
+			out = append(out, plain(carryLine(f), 1, text)...)
+		}
 	}
 	return out
 }

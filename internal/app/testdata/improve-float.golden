@@ -1,7 +1,7 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
 ╭ PROJECTS ─────╭ Improve prompt · 1A1 Sending ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1 question to fill in ╮               │
 │ 1 ✳ Main harne│ YOUR DRAFT                                                                       │ BRIEF                                                                             │               │
 │ ⌂ Top level   │ fix the flaky login test pls                                                     │ Fix the flaky login test. It passes on its own and fails in a full run.           │               │
@@ -44,7 +44,7 @@
 │               │                                                                                                                                                                      │               │
 │               │ Not in your draft or this session: ABC-9                                                                                                                             │               │
 │               ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯               │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+│                              ││ "fix the race in the ack test"    ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working 7m                      ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ use the brief · esc keep mine · ↑↓ scroll · y copy the brief

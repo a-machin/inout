@@ -1,20 +1,21 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Text box ────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects            ◌4 ●1││ Decisions revamp                  ││                                                                                                                                 │
 │ ● Esc back to Cl… · Decision ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
-│ 1 ✳ Main harness      ^⇧space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◆ 2 decisions wait for you        ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ ● 5J1 needs you                   ││                                                                                                                                 │
 │ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                      ││ REPO                              ││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
-│   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
-│   4 AB-642 Picnic weekend    ││ PROJECT                           ││                                                                                                                                 │
-│   5 RFC-117 Shopping API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│   6 AB-425 PR 12 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│   7 AB-425/AB-864 tickets    ││                                   ││                                                                                                                                 │
-│ ▸ Archived (1)               ││ SESSIONS 10                ^t +new││                                                                                                                                 │
+│ ▾ inout                      ││ ◌ 3 building, 6 finished          ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││                                   ││                                                                                                                                 │
+│   3 InOut                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│   4 AB-642 Picnic weekend    ││ # Forum                       ^b f││                                                                                                                                 │
+│   5 RFC-117 Shopping API     ││                                   ││                                                                                                                                 │
+│   6 AB-425 PR 12 review      ││ REPO                              ││                                                                                                                                 │
+│ ▾ No repo                    ││ + No main agent · add one         ││                                                                                                                                 │
+│   7 AB-425/AB-864 tickets    ││ ☐ Board                           ││                                                                                                                                 │
+│ ▸ Archived (1)               ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 10                ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
 │                              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
@@ -28,23 +29,22 @@
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
-│                              │╰───────────────────────────────────╯│                              │                                                                                                  │
-│                              │╭ SESSION ──────────────────────────╮│ + New project…               │                                                                                                  │
-│                              ││ 5K1 Text box                      │╰──────────────────────────────╯                                                                                                  │
-│                              ││ ◌ working 2m                      ││                                                                                                                                 │
+│                              ││                                   ││                              │                                                                                                  │
+│                              ││                                   ││ + New project…               │                                                                                                  │
+│                              ││                                   │╰──────────────────────────────╯                                                                                                  │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                                                                                                                                 │
+│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ No summary yet                    ││                                                                                                                                 │
-│                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working 2m · ◆ 1 decision       ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ move here · ↑/↓ move · esc cancel                                                                                                                                           ● 1 needs you ^⇧g go to it

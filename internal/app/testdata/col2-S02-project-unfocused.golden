@@ -1,18 +1,16 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ kitchen-timer › AB-642 Picnic weekend › Picnic weekend prompt 1C ───────────────────────────────────────────────────────────────╮
 │ All projects               ◌1││ AB-642 Picnic weekend             ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: PR 12 review answered;       ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ waiting on the 1C prompt to finis…││                                                                                                                                 │
-│ 1 ✳ Main harness      ^⇧space││ ◌1                                ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ kitchen-timer              ││ REPO                              ││                                                                                                                                 │
-│▎  2 AB-642 Picnic weekend  ◌1││ + No main agent · add one         ││                                                                                                                                 │
-│                              ││ ☐ Board                           ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◌ 1 building, 6 finished          ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│▎  2 AB-642 Picnic weekend  ◌1││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││ PROJECT                           ││                                                                                                                                 │
-│                              ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
-│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│                              ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
+│                              ││ REPO                              ││                                                                                                                                 │
+│                              ││ + No main agent · add one         ││                                                                                                                                 │
+│                              ││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 7                 ^t +new││                                                                                                                                 │
 │                              ││▎1 Picnic weekend prompt 1C     ◌3h││                                                                                                                                 │
@@ -28,23 +26,25 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ Picnic weekend prompt 1C          ││                                                                                                                                 │
-│                              ││ ◌ working 3h                      ││                                                                                                                                 │
 │                              ││ No summary yet                    ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working 3h                      ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back

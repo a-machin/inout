@@ -74,6 +74,7 @@ func TestSummariesTurnedOffByHandArentTokenUses(t *testing.T) {
 func TestOffOpensTheSetting(t *testing.T) {
 	h := sessionWindow(t, "k", autoTab())
 	onLow(h)
+	h.m.Focus(BlockSession)
 	clickSession(h, "Not updated")
 	if !h.m.placeShowing() {
 		t.Fatal("Settings didn't open")

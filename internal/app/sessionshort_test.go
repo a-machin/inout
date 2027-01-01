@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -82,6 +83,20 @@ func TestClickOpensTheSessionSummary(t *testing.T) {
 	h.clicked(x, y)
 	if h.m.FocusedBlock() != BlockSession || !strings.Contains(sessionText(h), "1A1 Sending") {
 		t.Errorf("it isn't open:\n%s", sessionText(h))
+	}
+}
+
+// What stopped a whole project shows in the short block too, unless it asks something.
+func TestShortBlockSaysWhyNothingMoves(t *testing.T) {
+	f := eightSteps()
+	f.Tab.ProjectID, f.CarryAt = "p", f.Now.Add(time.Hour).Unix()
+	f.Projects = []protocol.ProjectInfo{{ID: "p", Name: "Recipe app", Budget: "The week is at 85%. Stopped by your budget."}}
+	if got := shortText(f, 33); !strings.Contains(got, "The week is at 85%.") || !strings.Contains(got, "Carrying on at ") || strings.Count(got, "\n") != 3 {
+		t.Errorf("it says\n%s", got)
+	}
+	f.Tab.NeedsYou = "Which of the two?"
+	if got := shortText(f, 33); strings.Contains(got, "85%") || strings.Contains(got, "Carrying") {
+		t.Errorf("asking, it says\n%s", got)
 	}
 }
 

@@ -436,11 +436,11 @@ func TestNextStepsThroughTheWholeProject(t *testing.T) {
 		for _, from := range []BlockID{BlockTerminal, BlockList, BlockProjects} {
 			h := stepWindow(t, "a1")
 			h.m.Focus(from)
-			wantSteps(t, keys[0], steps(h, keys[0], 7, openTab), "ba", "am", "na", "fa", "a2", "a1", "ba")
+			wantSteps(t, keys[0], steps(h, keys[0], 7, openTab), "am", "na", "fa", "ba", "a2", "a1", "am")
 			wantFocus(t, h, from, keys[0])
-			wantSteps(t, keys[1], steps(h, keys[1], 7, openTab), "a1", "a2", "fa", "na", "am", "ba", "a1")
+			wantSteps(t, keys[1], steps(h, keys[1], 7, openTab), "a1", "a2", "ba", "fa", "na", "am", "a1")
 			wantFocus(t, h, from, keys[1])
-			steps(h, keys[0], 3, openTab)
+			steps(h, keys[0], 2, openTab)
 			if r := onRow(t, h); r.Tab != "na" {
 				t.Errorf("column 2 highlights %q, want the notes shown", r.Left)
 			}
@@ -456,7 +456,7 @@ func TestNextFromTheSessionBlock(t *testing.T) {
 	for _, c := range []struct {
 		tab   string
 		focus BlockID
-	}{{"a1", BlockSession}, {"ba", BlockList}} {
+	}{{"a1", BlockSession}, {"am", BlockSession}, {"na", BlockList}} {
 		steps(h, "ctrl+shift+n", 1, openTab)
 		wantPlace(t, h, "next", ScopeProject, "pa", c.tab, c.focus)
 	}

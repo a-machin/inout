@@ -222,6 +222,10 @@ func (b *sessionBlock) summary(m *Model, w, h int) []styledLine {
 	if !b.whole(m) {
 		return cutTo(shortLines(m.theme, f, w, b.only(m, f.Tab.ID)), h)
 	}
+	// Rows makes room for all of it, and with few rows blockLines cuts as if there were none.
+	if all := blockLines(m.theme, f, w, unbounded); len(all) <= h {
+		return all
+	}
 	return blockLines(m.theme, f, w, h)
 }
 

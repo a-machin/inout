@@ -7,9 +7,9 @@
 │ |       global float      tab  back to last one   arrows  go to an area    │                     │
 │ N j     notices, card     1-9  go to session      [ h q   copy, link, menu │                     │
 │ w       overview          t    new shell          z       hide the lists   │                     │
-│ y       catch me up       c    new Claude         v ]     side view, past  │                     │
-│ g G     needs you, back   C    new, pick agent                             │                     │
-│ : /     palette           x r  close, rename      SPLIT                    │                     │
+│ y       catch me up       c C  new Claude, pick   v ]     side view, past  │                     │
+│ g G     needs you, back   x r  close, rename                               │                     │
+│ : /     palette           '    whole summary      SPLIT                    │                     │
 │ J K     step projects     X    clear its notes    s       split with a tab │                     │
 │ o ⇧tab  projects, back    m    move to project    - M     last or harness  │                     │
 │ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │

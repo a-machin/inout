@@ -293,8 +293,8 @@ func TestSessionBlockGoldens(t *testing.T) {
 	}
 }
 
-// The block is three eighths of column 2, within 7 and 18 rows, whatever it
-// says. With the keys it follows what it says, up to half of column 2.
+// The block is a line or two. Open, it's what it says, up to three eighths of
+// column 2 or 18 rows. With the keys it follows what it says, up to half of column 2.
 func TestSessionBlockHeight(t *testing.T) {
 	rows := func(h *harness) int {
 		r, ok := h.m.blockRect(BlockSession)
@@ -322,7 +322,7 @@ func TestSessionBlockHeight(t *testing.T) {
 	if got := rows(tall); got != 2+questionRows+1 {
 		t.Errorf("one that asks is %d rows, want its question whole and a line", got)
 	}
-	open := func(h *harness) *harness { h.press("ctrl+b", "O"); return h }
+	open := func(h *harness) *harness { h.press("ctrl+b", "'"); return h }
 	if got := rows(open(tall)); got != 18 {
 		t.Errorf("a full block is %d rows without the keys, want 18", got)
 	}
@@ -461,7 +461,7 @@ func TestSessionBlockClicks(t *testing.T) {
 		}
 		return n
 	}
-	clickSession(h, "Building")
+	clickSession(h, "wiring vim")
 	wantFocus(t, h, BlockSession, "a click on the block")
 	for _, text := range []string{"Claude's notes", "Left paste", "server change", "Check ctrl+c", "working 2m", "Plan"} {
 		clickSession(h, text)
@@ -484,6 +484,7 @@ func TestSessionLabel(t *testing.T) {
 		k.State, k.Tool, k.Since = state, "", ago(2*time.Minute)
 		k.Decorations = []protocol.Decoration{{Plugin: "notes", Slot: "tab.label", Text: "review", Style: "accent"}}
 		h := sessionWindow(t, "k", tabs)
+		h.m.Focus(BlockSession)
 		if lines := strings.Split(sessionText(h), "\n"); !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == want }) {
 			t.Errorf("%s: no line reads %q:\n%s", state, want, sessionText(h))
 		}
@@ -766,7 +767,7 @@ func highlight(t *testing.T, tab string, harness bool) {
 func TestHighlightedHarness(t *testing.T) {
 	highlight(t, "main", true)
 	h := recordWindow(t, "k", sessionTabs())
-	if got := sessionText(h); !strings.Contains(got, "9 of 12 workstreams done.") || strings.Contains(got, "x close") {
+	if got := sessionText(h); !strings.Contains(got, "esc back to Claude") || strings.Contains(got, "x close") {
 		t.Fatalf("with the harness's row highlighted the block says:\n%s", got)
 	}
 	h.m.Focus(BlockSession)
@@ -799,7 +800,7 @@ func TestHighlightedHarnessNotOpen(t *testing.T) {
 func TestHighlightedSession(t *testing.T) {
 	highlight(t, "f", false)
 	h := sessionWindow(t, "k", sessionTabs())
-	if got := sessionText(h); !strings.Contains(got, "5K1 Text box") {
+	if got := sessionText(h); !strings.Contains(got, "wiring vim keys") {
 		t.Errorf("the block says:\n%s", got)
 	}
 }

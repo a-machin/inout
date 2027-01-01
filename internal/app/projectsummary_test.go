@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -83,10 +84,14 @@ func TestSummaryOfOneAgent(t *testing.T) {
 		if got := sessionText(h); strings.Contains(got, "Sort by aisle") || strings.Contains(got, "step 3") || !strings.Contains(got, "working 3m") {
 			t.Errorf("main %v, the block says\n%s", main, got)
 		}
-		// A second session, and it's the project's own.
+		// A second session, and it's the project's own. The main agent isn't one of those building.
+		building := "◌ 2 building"
+		if main {
+			building = "◌ 1 building"
+		}
 		two := protocol.TabInfo{ID: "c", Name: "Checker", Title: "Checker", ProjectID: "p", Kind: "claude", State: "working", Running: true, Since: agoAt(time.Minute)}
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{one, two}, Projects: []protocol.ProjectInfo{p}, Project: "p"})
-		if got := strings.Join(summaryOf(h), "\n"); strings.Contains(got, "steps done") || !strings.Contains(got, "0 of 3 done, 1 going") || !strings.Contains(got, "◌ 2 building") {
+		if got := strings.Join(summaryOf(h), "\n"); strings.Contains(got, "steps done") || !strings.Contains(got, "0 of 3 done, 1 going") || !strings.Contains(got, building) {
 			t.Errorf("main %v, with a second session:\n%s", main, got)
 		}
 	}
@@ -163,11 +168,29 @@ func TestSummaryWithNothingToSay(t *testing.T) {
 }
 
 // Short of room what has finished goes before what waits, the decisions go over
-// the bar, and no row is wider than the list.
+// the bar, and no row is wider than the list. With more sessions it stays that way.
 func TestSummaryInAShortWindow(t *testing.T) {
 	tabs, projects := bigProject()
 	h := colWindow(t, tabs, projects, "p")
-	for _, size := range [][2]int{{80, 24}, {80, 40}, {100, 24}, {100, 40}, {170, 24}, {170, 34}, {170, 50}} {
+	var short bool
+	for more := range 12 {
+		if more > 0 {
+			id := "2A" + strconv.Itoa(more)
+			tabs = append(tabs, protocol.TabInfo{ID: id, Key: id, Name: id, Title: id, ProjectID: "p", Kind: "claude", State: "working", Running: true})
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "p"})
+		}
+		h.update(tea.WindowSizeMsg{Width: 170, Height: 24})
+		text := strings.Join(summaryOf(h), "\n")
+		first := strings.Index(text, "decisions wait") < strings.Index(text, "▰")
+		if first == strings.Contains(text, "✓") || short && !first {
+			t.Errorf("with %d more sessions:\n%s", more, text)
+		}
+		short = first
+	}
+	if !short {
+		t.Error("it never ran short of room")
+	}
+	for _, size := range [][2]int{{80, 24}, {80, 50}, {100, 24}, {100, 50}, {170, 24}, {170, 50}} {
 		h.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		h.m.Focus(BlockList)
 		got := summaryOf(h)

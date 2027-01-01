@@ -1,21 +1,21 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout-dr-textbox › Decisions revamp › 5K1 Text box ─────────────────────────────────────────────────────────────────────────────╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◆ 1 decision waits for you        ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
-│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│                              ││ # Forum                       ^b f││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││ ☐ Board                       ^b B││              │ QUESTION                                                                                         │               │
-│                              ││                                   ││              │ Why does the summary use the small model?                                                        │               │
-│                              ││ SESSIONS 4                 ^t +new││              │ ANSWER                                                                                           │               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ Because the small model is cheaper per turn.                                                     │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ ASK NEXT                                                                                         │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ What does it cost?                                                                               │               │
-│                              ││ 4 zsh                             ││              │ Can I turn it off?                                                                               │               │
-│                              ││                                   ││              │ DECISIONS                                                                                        │               │
+│ ⌂ Top level                  ││ ◌ 2 building, 1 finished          ││                                                                                                                                 │
+│ ▾ No repo                    ││                                   ││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│                              ││ ✎ Notes                        ^⇧e││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││ # Forum                       ^b f││              │ QUESTION                                                                                         │               │
+│                              ││ ☐ Board                       ^b B││              │ Why does the summary use the small model?                                                        │               │
+│                              ││                                   ││              │ ANSWER                                                                                           │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ Because the small model is cheaper per turn.                                                     │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ ASK NEXT                                                                                         │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ What does it cost?                                                                               │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ Can I turn it off?                                                                               │               │
+│                              ││ 4 zsh                             ││              │ DECISIONS                                                                                        │               │
 │                              ││                                   ││              │ ◆ 1 waiting                                                                                      │               │
 │                              ││                                   ││              │ LINKS                                                                                            │               │
 │                              ││                                   ││              │ branch dr-textbox                                                                                │               │
@@ -28,13 +28,13 @@
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
-│                              │╰───────────────────────────────────╯│              │                                                                                                  │               │
-│                              │╭ SESSION ──────────────────────────╮│              │                                                                                                  │               │
-│                              ││ 5K1 Text box · builder            ││              │                                                                                                  │               │
-│                              ││ ◌ working 2m · Edit pane/text.go  ││              │                                                                                                  │               │
-│                              ││ Because the small model is        ││              │                                                                                                  │               │
-│                              ││ cheaper per turn.                 ││              │                                                                                                  │               │
-│                              ││ Context 38% · ◆ 1 decision        ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
@@ -42,9 +42,9 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                                                                                                                                 │
+│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
+│                              ││ Because the small model is…       ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌ working 2m · ◆ 1 decision       ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 tab links · d decisions · y copy it all · j/k scroll · esc close
