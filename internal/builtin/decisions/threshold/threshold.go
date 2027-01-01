@@ -542,6 +542,9 @@ func (k kept) place(tab, project string, p Placed, reopened string, before was, 
 			// The one that moves a tab this new is most likely the one that
 			// started it, which InOut no longer says.
 			was = min(was, by)
+			if says && k.shell(p.By) {
+				was = min(was, DefaultStep) // as what such a shell starts is
+			}
 		}
 		if was < theirs {
 			keep(was, "moved")
