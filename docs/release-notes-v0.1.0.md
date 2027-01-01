@@ -18,5 +18,6 @@ The first release. InOut keeps your shells and Claude Code sessions in one windo
 ## Known faults
 
 - **Linux hasn't been tested for this release.** It's meant to work, so please say what doesn't.
+- **The build for Intel Macs hasn't been run on one.** It's made the same way as the one for Apple silicon, so please say what doesn't work.
 - Notes belong to a repo by where it is on your computer. If you move or rename the repo's folder, new notes start in a new folder. The old ones are still in `~/.local/share/inout/tab-notes`.
 - The window's text calls the session that looks after a project a "harness" in some places and a "main agent" in others. They're the same thing.
