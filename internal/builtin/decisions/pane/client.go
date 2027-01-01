@@ -136,7 +136,15 @@ func Run(getenv func(string) string, strip bool) error {
 	k := &conn{}
 	data := getenv("INOUT_PLUGIN_DATA")
 	cfg := Config{Socket: getenv("INOUT_SOCKET"), Tab: getenv("INOUT_TAB_ID"), Theme: ThemeFrom(getenv), Act: k.send, Data: data, Strip: strip, Settings: getenv("INOUT_SETTINGS")}
-	p := newProgram(New(cfg))
+	m := New(cfg)
+	if !strip {
+		m.cfg.Place = placeFile(data, cfg.Tab)
+		before := getenv("INOUT_PANEL_BEFORE")
+		if p := takePlace(data, before, m.cfg.Place, timeNow()); p != nil || before != "" {
+			m = m.startedAgain(p)
+		}
+	}
+	p := newProgram(m)
 	sock := filepath.Join(data, Socket)
 	window := getenv("INOUT_PANEL_WINDOW")
 	go keepConnected(sock, func() Hello {

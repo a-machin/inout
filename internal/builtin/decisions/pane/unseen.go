@@ -36,6 +36,9 @@ type unseen struct {
 	until     time.Time
 	why, text string
 	typing    bool
+	// again is that the pane has just started in the place of another, rather than
+	// that a decision went.
+	again bool
 }
 
 func unseenAfter(why string, typing bool) unseen {
@@ -233,6 +236,9 @@ func (m Model) changedUnder(before Model, msg tea.Msg) Model {
 	s, snapshot := msg.(Snapshot)
 	if snapshot {
 		if s.View != "" && s.View != "open" || s.Session != before.snap.Session || s.Tab.ID != before.snap.Tab.ID {
+			if m.unseen.again && m.unseen.waits() {
+				return m // serve has only now found where the window is
+			}
 			if m.status == m.unseen.text {
 				m.status = ""
 			}

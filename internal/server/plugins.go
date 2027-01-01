@@ -1221,7 +1221,7 @@ func (c *client) panel(m protocol.Message) {
 	}
 	if now.open && !was.open {
 		// Starting a holder takes a moment: never on the reader.
-		go s.startPanel(c, p.Manifest, pn)
+		go s.startPanel(c, p.Manifest, pn, m.Before)
 	}
 }
 
@@ -1233,13 +1233,14 @@ const panelWait = 50 * time.Millisecond
 // sends window c the panel with its tab while c still docks it. A panel
 // still being brought back by Start is waited for rather than started a
 // second time. A per-window panel's tab is c's own, so one c stopped
-// docking (or c closed) while it started is closed.
-func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
+// docking (or c closed) while it started is closed. before is the tab it had
+// with the last server, "" for none.
+func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel, before string) {
 	window := ""
 	if pn.PerWindow {
 		window = c.name
 	}
-	tab, err := s.panelTab(m, pn, window)
+	tab, err := s.panelTab(m, pn, window, before)
 	s.mu.Lock()
 	st, open := s.docked[c][pn.ID]
 	closing := !open && err == nil && window != ""
@@ -1275,8 +1276,10 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 // panelTab is panel pn's tab for window (its name for a per-window panel,
 // "" for one shared by every window), started if it isn't running. One
 // panel tab is started at a time, so two windows docking a shared panel at
-// once share one. One the server is closing is waited for and replaced.
-func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*Tab, error) {
+// once share one. One the server is closing is waited for and replaced. A
+// per-window one's program is told before, the tab the window had it in with
+// the last server, and is always a new one then.
+func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window, before string) (*Tab, error) {
 	of := panelOf(m.ID, pn.ID, window)
 	for {
 		s.panelMu.Lock()
@@ -1287,6 +1290,13 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*
 				where = panelPending
 			}
 			s.mu.Unlock()
+		}
+		if where == panelListed && window != "" && before != "" {
+			// Another window had the name with the last server, or this one did and
+			// its program is the old build's.
+			s.panelMu.Unlock()
+			s.closePanelTab(tab.Record.ID)
+			continue
 		}
 		switch where {
 		case panelListed:
@@ -1312,6 +1322,9 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*
 		env = append(env, "INOUT_PANEL_ID="+pn.ID)
 		if window != "" {
 			env = append(env, "INOUT_PANEL_WINDOW="+window)
+			if validPinID(before) { // a tab's id has the same form
+				env = append(env, "INOUT_PANEL_BEFORE="+before)
+			}
 		}
 		tab, err = s.tabs.OpenPanel(of, m.Dir, m.Argv(pn.Command), env, pluginText(pn.Title))
 		s.panelMu.Unlock()

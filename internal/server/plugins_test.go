@@ -2545,6 +2545,58 @@ func TestAPanelRunningAnotherProgramCloses(t *testing.T) {
 	}
 }
 
+// A window that had a panel with the last server says which tab it was in, and
+// the new program is told, so it can go on from there. Anything that isn't a tab's id
+// isn't passed on.
+func TestAPanelIsToldTheTabItHadBefore(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for before, want := range map[string]string{"0123456789abcdef": "0123456789abcdef", "../../elsewhere": "", "": ""} {
+		c := windowOn(t, srv, tab.Record.ID)
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Before: before})
+		got, env := "", ts.Get(c.panelMessage("fake", true).Tab).Record.Env
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "INOUT_PANEL_BEFORE="); ok {
+				got = v
+			}
+		}
+		if got != want {
+			t.Errorf("before %q: the program was told %q, want %q", before, got, want)
+		}
+	}
+}
+
+// A window can be given the name another had with the last server. Its panel is then a
+// new one, and not the other's.
+func TestAPanelLeftUnderTheWindowsNameIsntGivenToIt(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	p, pn, ok := srv.host.Catalogue().Panel("fake")
+	if !ok {
+		t.Fatal("no panel")
+	}
+	left, err := ts.OpenPanel("fake/fake@"+srv.clientsNow()[0].name, dir, p.Manifest.Argv(pn.Command), nil, "Fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Before: "0123456789abcdef"})
+	if got := c.panelMessage("fake", true).Tab; got == left.Record.ID {
+		t.Error("the window was given the panel another window had")
+	}
+	eventually(t, 5*time.Second, "the one left to close", func() bool { return ts.Get(left.Record.ID) == nil })
+}
+
 // TestSharedPanelUnchanged: a panel without perWindow still runs once,
 // shared by every window, and stays when a window closes.
 func TestSharedPanelUnchanged(t *testing.T) {

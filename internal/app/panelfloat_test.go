@@ -518,8 +518,8 @@ func TestPerWindowPanelOverAReconnect(t *testing.T) {
 	h.press("l")
 	srv2.take()
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
-	if p := panelSent(srv2.take(), "decisions"); len(p) != 1 || !p[0].Open || !p[0].Focus {
-		t.Fatalf("the new server was sent %+v, want the panel open", p)
+	if p := panelSent(srv2.take(), "decisions"); len(p) != 1 || !p[0].Open || !p[0].Focus || p[0].Before != "dt" {
+		t.Fatalf("the new server was sent %+v, want the panel open, with the tab it had", p)
 	}
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "decisions", Open: true, Focus: true, Tab: "dt2"})
 	if f.Tab() != "dt2" {
