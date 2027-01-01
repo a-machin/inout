@@ -456,7 +456,7 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where o
 	rec.ID, rec.Order = newID(), 0
 	rec.Reopened = got.Was
 	if !retry { // which nobody asked for, so it's still whoever's it was
-		rec.Placed = ts.placing(by)
+		rec.Placed = placedBy(by)
 	}
 	ts.mu.Lock()
 	live := ts.projectLive
@@ -895,35 +895,15 @@ func tildePath(path, home string) string {
 	return path
 }
 
-// placedBy is agent tab by having opened a tab now, or the user with "". A caller
+// placedBy is agent tab by having opened a tab now, or the user with "". by can be a
+// shell: one somebody other than the user typed in, or whose Claude has ended, which
+// still has the step it was given. What a shell lends is the plugin's to say. A caller
 // that can't tell which leaves Placed nil instead (see addInFirst).
 func placedBy(by string) *store.Placed {
 	if by == "" {
 		return &store.Placed{How: store.PlacedUser, At: time.Now().UnixMilli()}
 	}
 	return &store.Placed{How: store.PlacedStarted, By: by, At: time.Now().UnixMilli()}
-}
-
-// placing is placedBy, but unknown where by is a tab with no agent in it: InOut
-// knows only that somebody else typed there, and a shell has no step of its own that
-// would hold down what it starts. By stays, for InOut itself. One that has closed is
-// left as it is, as a plugin holds down what a tab it can't see started.
-func (ts *Tabs) placing(by string) *store.Placed {
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	return ts.placingLocked(by)
-}
-
-func (ts *Tabs) placingLocked(by string) *store.Placed {
-	p := placedBy(by)
-	r, there := ts.pending[by]
-	if e := ts.tabs[by]; e != nil {
-		r, there = e.tab.Record, true
-	}
-	if there && !holdsAgent(r) {
-		p.How = store.PlacedUnknown
-	}
-	return p
 }
 
 // placedAfter is p with a later At than was has, by which a plugin knows it's new.

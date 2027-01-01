@@ -468,7 +468,7 @@ func (ts *Tabs) reopenConversation(session, focused string, where openWhere, by 
 	}
 	rec, _ = ts.restored(rec)
 	rec.ID = newID()
-	rec.Reopened, rec.Placed = was.ID, ts.placing(by)
+	rec.Reopened, rec.Placed = was.ID, placedBy(by)
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()

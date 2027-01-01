@@ -144,7 +144,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		End:      s.endImprover,
 	}
 	ctx := s.untilClosed()
-	start := func(byHand bool, raw json.RawMessage) (any, error) {
+	start := func(byHand bool, tab string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Force bool `json:"force"`
 		}
@@ -154,7 +154,13 @@ func (s *Server) registerImprove() *weekly.Runner {
 		if err := othersFiles(); err != nil {
 			return nil, err
 		}
-		id, err := runner.Start(ctx, a.Force, byHand)
+		var id string
+		var err error
+		if byHand {
+			id, err = runner.Start(ctx, a.Force, true)
+		} else {
+			id, err = runner.StartFor(ctx, a.Force, tab)
+		}
 		if errors.Is(err, spend.ErrLow) && !byHand {
 			return nil, errors.New("token use is low, so only the user can start a run: tell them, and they can run inout improve run in a shell")
 		}
@@ -163,8 +169,10 @@ func (s *Server) registerImprove() *weekly.Runner {
 		}
 		return id, nil
 	}
-	s.calls[improveRunOp] = func(_ string, raw json.RawMessage) (any, error) { return start(false, raw) }
-	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, raw) }
+	s.callsBy[improveRunOp] = func(caller string, pid int, raw json.RawMessage) (any, error) {
+		return start(false, s.whoseDoing(caller, pid), raw)
+	}
+	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, "", raw) }
 	return runner
 }
 
@@ -275,7 +283,8 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	if err != nil {
 		return improve.Session{}, err
 	}
-	tab, err := s.openSession("", role, Opening{Cwd: o.Cwd, Prompt: o.Prompt, Key: o.Key, Title: o.Title, Project: p.ID, Root: true, ByUser: true})
+	tab, err := s.openSession("", role, Opening{Cwd: o.Cwd, Prompt: o.Prompt, Key: o.Key, Title: o.Title, Project: p.ID, Root: true,
+		PlacedBy: o.Asker.Tab, ByUser: !o.Asker.Agent})
 	if err != nil {
 		return improve.Session{}, err
 	}

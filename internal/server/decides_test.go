@@ -273,7 +273,7 @@ func TestWhoseANewSessionIs(t *testing.T) {
 		if p := tab.Record.Placed; p != nil {
 			by = p.By
 		}
-		if told := placedAs(t, srv, id); (told == nil) != (c.from == typedIn.Record.ID) {
+		if told := placedAs(t, srv, id); told == nil || told.By != c.by {
 			t.Errorf("of one opened from %s a plugin is told %+v", c.what, told)
 		}
 		if by != c.by {

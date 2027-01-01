@@ -124,9 +124,9 @@ func TestAClaudeTheUserTypesIsTheirs(t *testing.T) {
 	}
 }
 
-// Where a shell is all InOut knows of who did it, a plugin isn't told that shell did:
-// it has no step that would hold anything down.
-func TestAShellIsNobodysStarter(t *testing.T) {
+// Where a shell is all InOut knows of who did it, a plugin is told that shell did: one
+// whose Claude has ended still has its step, and the plugin has a rule for the rest.
+func TestWhatIsDoneFromAShellIsSaidToBeItsDoing(t *testing.T) {
 	srv, ts, project, one, _ := decidesServer(t)
 	other, err := srv.work.Create("Till", "", time.Now())
 	must(t, err)
@@ -142,10 +142,9 @@ func TestAShellIsNobodysStarter(t *testing.T) {
 	first := ts.Get(moved).Record.Placed.At
 	ts.MoveToProject(moved, other.ID, shell)
 
-	for what, id := range map[string]string{"started": typed, "moved": moved} {
-		p := ts.Get(id).Record.Placed
-		if told := placedAs(t, srv, id); told != nil || p == nil || p.How != store.PlacedUnknown || p.By != shell {
-			t.Errorf("%s: a plugin is told %+v, and the record has %+v", what, told, p)
+	for how, id := range map[string]string{store.PlacedStarted: typed, store.PlacedMoved: moved} {
+		if p := placedAs(t, srv, id); p == nil || p.How != how || p.By != shell {
+			t.Errorf("a plugin is told %+v, want %s by %q", p, how, shell)
 		}
 	}
 	if at := ts.Get(moved).Record.Placed.At; at <= first {
@@ -175,7 +174,7 @@ func TestAPluginIsAskedByATabItHoldsDown(t *testing.T) {
 	}{
 		"started by it":                  {store.Placed{How: store.PlacedStarted, By: one, At: 500}, true},
 		"started by it before":           {store.Placed{How: store.PlacedStarted, By: one, At: store.PlacedBefore}, false},
-		"started by a shell":             {store.Placed{How: store.PlacedUnknown, By: "shell", At: 500}, true},
+		"started by a shell":             {store.Placed{How: store.PlacedStarted, By: "shell", At: 500}, true},
 		"started, and nobody said by it": {store.Placed{How: store.PlacedUnknown, At: 500}, false},
 	} {
 		ts.update(id, func(r *store.TabRecord) bool { r.OpenedFor, r.Placed = one, &c.placed; return true })
@@ -190,5 +189,22 @@ func TestAPluginIsAskedByATabItHoldsDown(t *testing.T) {
 		if asked++; len(calls) != asked || calls[asked-1]["tab"] != want {
 			t.Errorf("%s: the plugin heard %v, want the last from %q", what, calls, want)
 		}
+	}
+}
+
+// What a Claude left running in its tab starts another from, once it has ended, and the
+// step that tab was given still counts.
+func TestWhatAnEndedClaudeLeftStartsIsSaidToBeItsDoing(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	shell := usersShellIn(t, srv, one, ts.Get(one).Record.ProjectID)
+	pid := ts.Get(shell).Term.ProgramPID()
+	ts.Hook(shell, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+	ts.Hook(shell, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "prompt_input_exit"})
+	id, fail := opCall(t, srv, "new-tab", shell, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	if p := placedAs(t, srv, id); p == nil || p.How != store.PlacedStarted || p.By != shell {
+		t.Errorf("a plugin is told %+v, want started by %q", p, shell)
 	}
 }

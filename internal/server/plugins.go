@@ -86,9 +86,8 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
 		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID),
 		Placed: r.Placed, Reopened: r.Reopened}
-	// A tab that had one and now has none, in the same project, is to the Decisions
-	// plugin a new session nobody is known to have started, which it holds down. So
-	// an open tab's becomes unknown only for that (Hook) or a move (MoveToProject).
+	// An open tab's never becomes unknown. To the Decisions plugin one that had a
+	// placed and has none now would be a new session, which it holds down.
 	if r.Placed != nil && r.Placed.How == store.PlacedUnknown {
 		t.Placed = nil
 	}
@@ -489,7 +488,7 @@ func (s *Server) registerPluginCalls() {
 		// doing of that one, whose step it goes by.
 		// One started from a shell somebody else typed in is held down as itself too.
 		p := rec.Placed
-		started := !rec.FloatShell && p != nil && p.At > store.PlacedBefore && (p.How == store.PlacedStarted || p.How == store.PlacedUnknown && p.By != "")
+		started := !rec.FloatShell && p != nil && p.At > store.PlacedBefore && p.How == store.PlacedStarted
 		if by := s.whoseDoing(rec.ID, 0); by != "" && by != rec.ID && !started && (rec.FloatShell || !rec.InFloat()) {
 			if call.Tab = by; s.tabs.Get(by) == nil {
 				return nil, errors.New("the session that started this one has closed, so a plugin can't tell whose step to go by: ask from another session instead")
