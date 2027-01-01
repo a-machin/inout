@@ -55,6 +55,12 @@ func dial(ctx context.Context) (net.Conn, error) {
 // ErrNoServer, and ErrTwoInOuts when it isn't clear which InOut is meant. An op
 // that fails returns its error text as the error.
 func Call(ctx context.Context, op, caller string, args, out any) error {
+	return CallOver(ctx, dial, op, caller, args, out)
+}
+
+// CallOver is Call over a connection that dial makes, for a caller that reaches
+// the server some other way than its socket.
+func CallOver(ctx context.Context, dial func(context.Context) (net.Conn, error), op, caller string, args, out any) error {
 	m := protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller}
 	if args != nil {
 		b, err := json.Marshal(args)

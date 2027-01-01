@@ -324,6 +324,10 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.Op == "deliveries-watch" {
 			return c.watch(m)
 		}
+		if m.Op == "tools" {
+			c.tools(m)
+			return false
+		}
 		if m.Op == "theme-watch" { // it's only told colours, so any program may
 			c.watchTheme()
 			return true

@@ -60,6 +60,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `autoUpdate` | Install updates automatically | `false` | now |
 | `stopPkill` | Stop agents using pkill | `true` | now |
 | `stopServerCopies` | Stop second copies of dev servers | `true` | now |
+| `shareTools` | Share InOut's tools across sessions | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
 | `plugins` | Extra plugin settings | `{}` | now |
 
@@ -156,6 +157,7 @@ What each setting does, by its name in `settings.json`:
 - **`improvements.excerpts`**: whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read. Off, as it is until you switch it on, the digest has only counts and labels.
 - **`lookForUpdates`**: whether InOut asks GitHub every 6 hours for a new release, and asks you before it installs one. `inout update` works either way.
 - **`autoUpdate`**: whether a new release it finds is installed without asking you.
+- **`shareTools`**: whether one program runs InOut's own tools for every session's Claude. Off, each session has a whole one of its own, which takes about 9 MB more for each. Turning it off needs no restart: open sessions change over by themselves, also when the shared program has hung or keeps ending. A call under way then is answered with an error saying it may or may not have been done. Turned on again, a session shares from when its Claude next starts. It's also off after a start while `settings.json` can't be read. At most 16 sessions in one tab share it, and any more there have their own.
 
 If InOut starts while `settings.json` can't be read, it neither updates nor archives by itself. The same goes for either one alone when what it's set to can't be read. A project with its own `archiveAfterHours` still goes by that. One whose own can't be read isn't archived, and in the same way its sessions aren't put to sleep while its `sleepAfterHours` can't be read.
 
@@ -268,7 +270,7 @@ Each change is written to `settings.json` straight away and applied in every win
 
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
-These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, could leave you without your shortcuts, or could hide a session that's stuck on you: `whenStuck`, `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `notifications.click`, `agent`, `plugins`, `standingProjects`, `lookForUpdates`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, could leave you without your shortcuts, or could hide a session that's stuck on you: `whenStuck`, `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `notifications.click`, `agent`, `plugins`, `standingProjects`, `lookForUpdates`, `autoUpdate`, `shareTools`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
 "Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
 

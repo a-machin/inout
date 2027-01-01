@@ -36,6 +36,7 @@ type spot struct {
 // without asking, by file and name.
 var reviewed = map[string]spot{
 	// Programs.
+	"cmd/inout/main.go becomeSmallTools":                        {1, "becomes the small tools program, for the same session"},
 	"internal/app/motion.go linuxReduceMotion":                  {1, "reads the desktop's Reduce motion"},
 	"internal/app/open.go openTarget":                           {1, "opens a file or address in the user's own program"},
 	"internal/builtin/decisions/check/check.go Command":         {1, "a check's claude, which Claude.Run refuses to start without a Permit"},
@@ -63,11 +64,14 @@ var reviewed = map[string]spot{
 	"internal/plugin/process.go Start":                          {1, "a plugin's program: plugins are told the setting"},
 	"internal/roles/roles.go claudePlugins":                     {1, "claude plugin list, which calls no model"},
 	"internal/server/clicked.go macClickable":                   {1, "terminal-notifier, which shows a notification"},
+	"internal/server/sharedtools.go sharedProgram.start":        {1, "runs the sessions' InOut tools, which call no model"},
 	"internal/server/update.go binaryProtocol":                  {1, "inout version"},
 	"internal/server/waits.go wait.askGH":                       {1, "gh, reading only, for a wait the session set: it calls no model"},
 	"internal/starting/starting.go Detached":                    {1, "InOut's own server"},
 	"internal/tabprog/swap.go NewSwap":                          {1, "becomes the inout installed now"},
 	"internal/tabprog/swap.go installedBuild":                   {1, "inout version"},
+	"internal/toolrelay/toolrelay.go Main":                      {1, "becomes inout mcp again, for the same session"},
+	"internal/toolrelay/toolrelay.go startWhole":                {1, "inout mcp, which calls no model"},
 	"internal/update/probe.go command":                          {1, "a downloaded inout, asked for its version and hold --can-resume"},
 
 	// Text in sessions.

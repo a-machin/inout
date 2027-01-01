@@ -328,6 +328,12 @@
       "title": "How far back you can scroll",
       "type": "integer"
     },
+    "shareTools": {
+      "default": true,
+      "description": "Claude in each session has tools for InOut itself, such as opening a tab. On, one program runs them for every session, which takes about 9 MB less memory for each. Off, each session runs its own, so try that if those tools keep failing. Open sessions change over without restarting, and one using a tool just then may be told it might not have been done. Back on, each joins when its Claude next starts.",
+      "title": "Share InOut's tools across sessions",
+      "type": "boolean"
+    },
     "shell": {
       "description": "What a new shell tab starts, for you to type commands in. Give only the program, such as /bin/zsh, with no options after it.",
       "title": "Program for a shell tab",

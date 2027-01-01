@@ -96,9 +96,13 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 	}
 	s.notTold, s.notToldAt = from, time.Now()
 	clicksOn := set.Notifications.Click && !s.tabs.cfg().Notifications.Click
+	shared := s.tabs.cfg().ShareTools
 	s.tabs.setSettings(set)
 	if clicksOn {
 		s.tryClick(set)
+	}
+	if set.ShareTools != shared {
+		s.shareToolsChanged(set.ShareTools)
 	}
 	s.tabs.giveEmoji()
 	s.spend.Set(spend.Level(set.TokenUse))

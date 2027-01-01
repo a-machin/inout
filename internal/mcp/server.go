@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 	"github.com/AaronMachin/inout/internal/unseen"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -65,7 +68,8 @@ func Run(ctx context.Context, env func(string) string) error {
 func run(ctx context.Context, tab string, env func(string) string, over sdk.Transport) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	m, s := newServer(tab, env)
+	s := &server{tab: tab, env: env, via: Via{Call: client.Call, Reachable: client.Reachable}}
+	m := newServer(s)
 	if s.toolsMissing || s.rulesMissing {
 		go s.addToolsLater(ctx, m)
 	}
@@ -301,8 +305,12 @@ type (
 
 // server is the tools for one tab: "" when not running in an InOut tab.
 type server struct {
-	tab string
-	env func(string) string // the environment `inout mcp` was started with
+	tab   string
+	env   func(string) string // the environment `inout mcp` was started with
+	via   Via
+	hasMu sync.Mutex
+	has   map[string]bool // the plugins' tools it has been given
+	known bool            // the server has said what those are
 	// toolsMissing and rulesMissing are that the server didn't answer when asked
 	// for the plugins' tools, and for their instructions, as this started.
 	toolsMissing, rulesMissing bool
@@ -311,12 +319,14 @@ type server struct {
 // NewServer is the MCP server for tab ("" outside an InOut tab), started
 // with environment env.
 func NewServer(tab string, env func(string) string) *sdk.Server {
-	m, _ := newServer(tab, env)
-	return m
+	return newServer(&server{tab: tab, env: env, via: Via{Call: client.Call, Reachable: client.Reachable}})
 }
 
-func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
-	s := &server{tab: tab, env: env}
+// schemas is what each tool's arguments look like, made once for every session's
+// tools.
+var schemas = sdk.NewSchemaCache()
+
+func newServer(s *server) *sdk.Server {
 	// Asking for the plugins' instructions and tools shares one limit, so a
 	// server that doesn't answer costs a start toolsWait, not twice that.
 	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
@@ -324,7 +334,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	rules, err := s.pluginInstructions(ctx, false)
 	s.rulesMissing = err != nil
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
-		&sdk.ServerOptions{Instructions: Instructions + unseen.Said(rules)})
+		&sdk.ServerOptions{Instructions: Instructions + unseen.Said(rules), SchemaCache: schemas})
 	m.AddReceivingMiddleware(shortSchemas, noneUnseen)
 	add(m, s, "whoami", "This tab's id, name, project, role, key, parent and state, its project's main agent (main), and its repo's home project (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
@@ -362,7 +372,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 				a.Kind = "shell"
 			}
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "new-tab", a
 		})
@@ -393,7 +403,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	addWithin(m, s, "start_session", "Starts a session as a role in a tab under this one, in this project, and gives its tab id.",
 		startWait, func(a startArgs) (string, any) {
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "start-session", a
 		})
@@ -417,7 +427,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 		func(a projectSetRepoArgs) (string, any) {
 			// A relative path is made full here, as the server isn't in this folder.
 			if strings.Contains(a.Repo, "/") {
-				a.Repo = absolute(a.Repo)
+				a.Repo = s.absolute(a.Repo)
 			}
 			return "project-set-repo", a
 		})
@@ -436,7 +446,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	addAsking(m, s, "repo_home_create", "When the user asks for a repo to have a main agent: makes a project the repo's home and opens its main agent.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
-				a.Repo = absolute(a.Repo)
+				a.Repo = s.absolute(a.Repo)
 			}
 			return "repo-home-create", a
 		})
@@ -445,7 +455,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	addAsking(m, s, "project_create", "When the user asks for a project: makes one, or carries on in an existing one, and starts its first session. Gives both ids.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "project-create", a
 		})
@@ -465,7 +475,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers the user a file to view, edit or copy the path of, and says what they picked, or that it's still waiting after 10 seconds."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
-			a.Path = absolute(a.Path)
+			a.Path = s.absolute(a.Path)
 			var id string
 			if res, err := s.call(ctx, "offer", a, &id); res != nil || err != nil {
 				return res, nil, err
@@ -473,10 +483,10 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 			if id == "" {
 				return nil, nil, errors.New("InOut didn't take the offer")
 			}
-			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
+			return text(cli.WaitForPick(ctx, s.via.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
 	s.toolsMissing = s.addPluginTools(ctx, m) != nil
-	return m, s
+	return m
 }
 
 // pluginTool is one tool in the server's plugin-tools answer.
@@ -494,7 +504,8 @@ type pluginToolArgs struct {
 
 // pluginInstructions asks the server for what the plugins tell Claude, to go
 // after InOut's own instructions. Outside an InOut tab, or with no server,
-// there is none. late is that this server started without an answer.
+// there is none. late is that this server started without an answer. A Claude that was
+// told them before has them in none of its messages again (see toolrelay.AgainEnv).
 func (s *server) pluginInstructions(ctx context.Context, late bool) (string, error) {
 	if s.tab == "" {
 		return "", nil
@@ -502,9 +513,10 @@ func (s *server) pluginInstructions(ctx context.Context, late bool) (string, err
 	var a struct {
 		Text string `json:"text"`
 	}
-	err := client.Call(ctx, "plugin-instructions", s.tab, struct {
-		Late bool `json:"late,omitempty"`
-	}{late}, &a)
+	err := s.via.Call(ctx, "plugin-instructions", s.tab, struct {
+		Late  bool `json:"late,omitempty"`
+		Again bool `json:"again,omitempty"`
+	}{late, s.env(toolrelay.AgainEnv) != ""}, &a)
 	return a.Text, err
 }
 
@@ -518,7 +530,7 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 		return nil
 	}
 	var tools []pluginTool
-	if err := client.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
+	if err := s.via.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
 		return err
 	}
 	for _, t := range tools {
@@ -537,12 +549,53 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 					res.IsError = true
 					return res, nil
 				})
+			s.gave(t.Name) // so that lateTools lets this answer a call to it
 			continue
 		}
 		about, more := unseen.Text(t.Description)
-		m.AddTool(&sdk.Tool{Name: t.Name, Description: unseen.With(about, hidden+more), InputSchema: in}, s.pluginToolHandler(t.Name))
+		t.Description, t.InputSchema = unseen.With(about, hidden+more), in
+		if s.addPluginTool(m, t) {
+			s.gave(t.Name)
+		}
 	}
+	s.hasMu.Lock()
+	s.known = true
+	s.hasMu.Unlock()
 	return nil
+}
+
+// leftOut is the plugins' tools the library wouldn't take, each logged once.
+var leftOut sync.Map
+
+// addPluginTool adds t, unless the library panics at its schema.
+func (s *server) addPluginTool(m *sdk.Server, t pluginTool) (added bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			if _, said := leftOut.LoadOrStore(t.Name, true); !said {
+				log.Printf("mcp: the plugin's tool %s is left out, as its schema can't be used", t.Name)
+			}
+		}
+	}()
+	m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
+	return true
+}
+
+// gave notes that it has been given a plugin's tool called name.
+func (s *server) gave(name string) {
+	s.hasMu.Lock()
+	defer s.hasMu.Unlock()
+	if s.has == nil {
+		s.has = map[string]bool{}
+	}
+	s.has[name] = true
+}
+
+// plugins is whether it has been given a plugin's tool called name, and whether it
+// knows yet which there are.
+func (s *server) plugins(name string) (given, known bool) {
+	s.hasMu.Lock()
+	defer s.hasMu.Unlock()
+	return s.has[name], s.known
 }
 
 // firstRetry is how long until the server is asked again for the plugins'
@@ -680,7 +733,7 @@ func (s *server) callWithin(ctx context.Context, wait time.Duration, op string, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	err := client.Call(ctx, op, s.tab, args, out)
+	err := s.via.Call(ctx, op, s.tab, args, out)
 	if errors.Is(err, client.ErrNoServer) {
 		return text(noServer), nil
 	}
@@ -691,9 +744,15 @@ func text(s string) *sdk.CallToolResult {
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: s}}}
 }
 
-// absolute is path made absolute against this process's folder (Claude's),
-// since the server runs elsewhere.
-func absolute(path string) string {
+// absolute is path made absolute against the folder `inout mcp` was started in
+// (Claude's), since the server runs elsewhere.
+func (s *server) absolute(path string) string {
+	if s.via.Folder != "" {
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return filepath.Join(s.via.Folder, path)
+	}
 	if abs, err := filepath.Abs(path); err == nil {
 		return abs
 	}

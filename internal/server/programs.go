@@ -143,6 +143,12 @@ func (p *tabPrograms) keep(pid int, started int64) {
 // one. On Linux it's worked out from the clock, which can be put right meanwhile.
 func sameStart(a, b int64) bool { return max(a, b)-min(a, b) < int64(2*time.Second) }
 
+// stillRuns is whether process pid is the program that started at started.
+func stillRuns(pid int, started int64) bool {
+	at := startedAt(pid)
+	return at != 0 && sameStart(at, started)
+}
+
 // session is whether process pid is in the terminal session of one of them.
 func (p *tabPrograms) session(pid int) bool {
 	leader := proc.Session(pid)

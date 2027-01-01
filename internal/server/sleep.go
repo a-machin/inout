@@ -685,7 +685,7 @@ func startedBySession(list []process, pid int) bool {
 			watcher[p.pid] = true
 			continue
 		}
-		if filepath.Base(command) != "inout" && began-p.elapsed > ownWorkAfter {
+		if !ours(filepath.Base(command)) && began-p.elapsed > ownWorkAfter {
 			return true
 		}
 	}
