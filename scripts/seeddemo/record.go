@@ -180,7 +180,11 @@ func record(name string, cols, rows int, file string) error {
 		}
 	}()
 	send := func(keys string) { io.WriteString(tty, keys) }
-	if _, err := fill(kitchen); err != nil {
+	in := kitchen
+	if sc.In != nil {
+		in = *sc.In
+	}
+	if _, err := fill(in); err != nil {
 		return err
 	}
 	send(ctrlAltP)

@@ -31,22 +31,23 @@
 
 <main id="main" tabindex="-1">
   <section class="hero" aria-labelledby="h1">
-    <h1 id="h1"><span>Say what to build.</span> <span><em>Decide</em> what matters.</span></h1>
-    <div class="pitch">
-      <p class="lead">Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. InOut runs them all in your terminal.</p>
+    <div class="top">
+      <h1 id="h1"><span>Say what to build.</span> <span class="dim">Decide what matters.</span></h1>
       <div>
+        <p class="lead">Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. All in your terminal.</p>
         <div class="line"><pre tabindex="0" aria-label="Install command"><code class="command"><span>curl -fsSL</span> <span>https://raw.githubusercontent.com</span><wbr><span>/a-machin/inout/main/install.sh</span> <span>| sh</span></code></pre><button type="button" class="copy" hidden>Copy</button></div>
         <p class="small">For a Mac, or Linux (not tested there yet), with <a href="https://claude.com/claude-code">Claude Code</a>. <a href="#install">What it needs</a></p>
       </div>
     </div>
     <div id="play">
+      <div class="try"><span id="try-label">Try one</span><div id="tries" role="group" aria-labelledby="try-label"></div></div>
       <div id="strip" style="--pc:35;--pr:5;--wc:35;--wr:5" class="screen" aria-hidden="true"></div>
-      <div id="stage" style="--pc:46;--pr:36;--wc:148;--wr:38" class="screen" role="img" aria-label="InOut's window, playing one job. You ask a main agent for two things. It starts a session for each, and a third when you ask for more. It brings back one question, and once that's answered it tests the work, merges it, and pushes when you say so."></div>
+      <div id="stage" style="--pc:46;--pr:36;--wc:148;--wr:38" class="screen" role="img" aria-label="InOut's window"></div>
       <div class="under">
         <p id="caption" aria-live="polite"></p>
         <div id="controls"></div>
       </div>
-      <p class="small">This is what InOut's own window showed, with a made-up project and stand-in agents.</p>
+      <p class="small">This is what InOut's own window showed, with made-up projects and stand-in agents.</p>
     </div>
   </section>
 
@@ -100,6 +101,22 @@
         <p class="tells">When it's stuck on you, it can <span id="tells"></span></p>
         <p>What agents settle themselves is written down, and you can overrule it. At every step they're told to ask before a push, a pull request, a deploy or a message to somebody.</p>
       </div>
+    </div>
+  </section>
+
+  <section class="ruled" aria-labelledby="h-projects">
+    <div class="top">
+      <h2 id="h-projects"><span>Every job has a home.</span> <span class="dim">Come back to it any day.</span></h2>
+      <p class="lead">Each piece of work is a project, with its own main agent, sessions, forum, board and notes. Run several at once. When you come back to one, ask its main agent where it got to.</p>
+    </div>
+    <div class="screen" id="pic-projects" style="--pc:46;--pr:36;--wc:148;--wr:38" role="img" aria-label="InOut's window. The list on the left has three projects. In Garden notes, the main agent has been asked where it got to and says what's done, what's halfway, and that nothing is waiting."></div>
+    <div class="beside">
+      <div class="screen" id="pic-forum" style="--pc:46;--pr:13;--wc:82;--wr:13" role="img" aria-label="The project's forum. One session has posted when a frost warning goes out, and another has asked it a question and been answered."></div>
+      <dl class="does">
+        <div><dt>A forum, where sessions tell each other</dt><dd>When one settles something, it posts it, and the sessions it affects are told. Each post says in a line what it means for you.</dd></div>
+        <div><dt>A board, for what comes later</dt><dd>You and the agents add cards for ideas that aren't being done now.</dd></div>
+        <div><dt>One list, for all of it</dt><dd>It shows which projects are working and which need you. Press two keys and pick one to go there.</dd></div>
+      </dl>
     </div>
   </section>
 
