@@ -54,7 +54,17 @@ const (
 )
 
 // Opening is the session a run asks for.
-type Opening struct{ Key, Title, Cwd, Prompt string }
+type Opening struct {
+	Key, Title, Cwd, Prompt string
+	Asker                   Asker
+}
+
+// Asker is an agent that asked for a run, or somebody not known to be the user. The
+// zero one is the user, or their settings.
+type Asker struct {
+	Agent bool
+	Tab   string // the agent's tab, "" when it isn't known
+}
 
 // Tab is what a run's session is doing.
 type Tab struct {
@@ -162,7 +172,7 @@ func (r *Runner) Tick(ctx context.Context) {
 	if r.CanStart != nil && !r.CanStart() {
 		return
 	}
-	if _, err := r.start(ctx, &l, now, set, setErr, false); err != nil {
+	if _, err := r.start(ctx, &l, now, set, setErr, false, Asker{}); err != nil {
 		log.Printf("improve: %v", err)
 	}
 }
@@ -172,6 +182,15 @@ func (r *Runner) Tick(ctx context.Context) {
 // is still going. byHand is that the user asked, and not an agent: on low token
 // use only they can.
 func (r *Runner) Start(ctx context.Context, force, byHand bool) (string, error) {
+	return r.startAs(ctx, force, byHand, Asker{Agent: !byHand})
+}
+
+// StartFor is Start for the agent in tab, "" when that isn't known.
+func (r *Runner) StartFor(ctx context.Context, force bool, tab string) (string, error) {
+	return r.startAs(ctx, force, false, Asker{Agent: true, Tab: tab})
+}
+
+func (r *Runner) startAs(ctx context.Context, force, byHand bool, asker Asker) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.Now()
@@ -196,7 +215,7 @@ func (r *Runner) Start(ctx context.Context, force, byHand bool) (string, error) 
 	case !asked.owed(now, set.Improvements):
 		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", dueAt(l.next(now, set.Improvements), "Monday 2 January"))
 	}
-	return r.start(ctx, &l, now, set, setErr, byHand)
+	return r.start(ctx, &l, now, set, setErr, byHand, asker)
 }
 
 func (r *Runner) low() bool { return r.Spend != nil && r.Spend.Level() == spend.Low }
@@ -491,7 +510,7 @@ func fail(ctx context.Context, id, state, why string, now time.Time) (improve.Ru
 
 // start does a run's steps up to its session starting. Whatever goes wrong
 // is told to the user as well as returned.
-func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error, byHand bool) (string, error) {
+func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error, byHand bool, asker Asker) (string, error) {
 	permit, err := r.leave(ctx, byHand)
 	if err != nil {
 		return "", err
@@ -531,7 +550,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 	if err != nil {
 		return "", err
 	}
-	if err := r.begin(work, l, s.ID, now, set, setErr); err != nil {
+	if err := r.begin(work, l, s.ID, now, set, setErr, asker); err != nil {
 		if ctx.Err() != nil {
 			return "", err // the server is stopping: the next one fails it
 		}
@@ -552,7 +571,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 }
 
 // begin writes run id's digest and starts its session.
-func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, set settings.Settings, setErr error) error {
+func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, set settings.Settings, setErr error, asker Asker) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -580,7 +599,7 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir)})
+	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir), Asker: asker})
 	if err != nil {
 		return fmt.Errorf("couldn't start its session: %w", err)
 	}

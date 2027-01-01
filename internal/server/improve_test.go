@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -45,7 +46,7 @@ func improveServer(t *testing.T) (*Server, *Tabs, string, *[]string) {
 func improveRun(t *testing.T, srv *Server, force bool) (string, error) {
 	t.Helper()
 	raw, _ := json.Marshal(map[string]bool{"force": force})
-	got, err := srv.calls["improve-run"]("", raw)
+	got, err := srv.callsBy[improveRunOp]("", 0, raw)
 	id, _ := got.(string)
 	return id, err
 }
@@ -413,5 +414,56 @@ func TestATypoInTheTrackListIsSaid(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if n := said(); n != 1 {
 		t.Fatalf("said %d times", n)
+	}
+}
+
+// A run's session is whoever's asked for it, and the user's when it's the week's.
+func TestWhoseAWeeklyRunIs(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	srv.registerImprove()
+	one, _ := sessionTab(t, ts, t.TempDir(), "1B1", claude.Working)
+	raw := json.RawMessage(`{"force": true}`)
+	for _, c := range []struct {
+		what    string
+		start   func() (any, error)
+		how, by string
+	}{
+		{"an agent", func() (any, error) { return srv.callsBy[improveRunOp](one, 0, raw) }, store.PlacedStarted, one},
+		{"somebody InOut can't place", func() (any, error) { return srv.callsBy[improveRunOp]("", 0, raw) }, store.PlacedUnknown, ""},
+		{"the user", func() (any, error) { return srv.calls[improveRunOwn](one, raw) }, store.PlacedUser, ""},
+	} {
+		id, err := c.start()
+		must(t, err)
+		run, err := improve.ReadRun(id.(string))
+		must(t, err)
+		tab := ts.Get(run.Session.Tab)
+		if tab == nil || tab.Record.Placed == nil || tab.Record.Placed.How != c.how || tab.Record.Placed.By != c.by {
+			t.Fatalf("one %s asked for: %+v", c.what, tab)
+		}
+		ts.Close(run.Session.Tab)
+		must(t, improve.UpdateRun(context.Background(), run.ID, func(r *improve.Run) error { r.State = improve.Failed; return nil }))
+	}
+	s, err := srv.openImprover(weekly.Opening{Key: "W52", Title: "x", Cwd: t.TempDir(), Prompt: "hello"})
+	must(t, err)
+	if p := ts.Get(s.Tab).Record.Placed; !p.ByUser() {
+		t.Errorf("the week's own is placed %+v", p)
+	}
+}
+
+// One that says it's from a tab that isn't open is refused, as it would go by the step
+// of whichever it named.
+func TestAWeeklyRunFromATabThatIsNotOpen(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	srv.registerImprove()
+	one, _ := sessionTab(t, ts, t.TempDir(), "1B1", claude.Working)
+	ts.Close(one)
+	eventually(t, busy, "it to close", func() bool { return ts.Get(one) == nil })
+	before := len(ts.List())
+	id, err := srv.callsBy[improveRunOp](one, 0, json.RawMessage(`{"force": true}`))
+	if err == nil || !strings.Contains(err.Error(), "no tab has the id "+one) {
+		t.Errorf("it was answered %v, %v", id, err)
+	}
+	if n := len(ts.List()); n != before {
+		t.Errorf("%d tabs are open, and %d were", n, before)
 	}
 }

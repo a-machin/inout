@@ -592,3 +592,161 @@ func TestNothingIsSentBeforeTheTabsAreTakenIn(t *testing.T) {
 		t.Errorf("InOut was sent %v, want once, with none held", sent)
 	}
 }
+
+// With an InOut that always says who, one it says nothing of is held.
+func TestAnInOutThatSaysWhoHasTheUnknownHeld(t *testing.T) {
+	was := initParams
+	t.Cleanup(func() { initParams = was })
+	for init, want := range map[string]map[string]any{
+		`{}`:              {"tabs": map[string]any{}, "kept": map[string]any{}},
+		`{"placed":true}`: {"tabs": map[string]any{"t9": 2.0}, "kept": map[string]any{"t9": "unknown"}},
+	} {
+		initParams = init
+		r := startServe(t, shopTabs)
+		calledWith(t, r, "decides/steps", 1)
+		r.notify("decides/set", map[string]any{"project": "p9", "step": 4})
+		calledWith(t, r, "decides/steps", 2)
+		tab := map[string]any{"id": "t9", "number": 9, "name": "new", "kind": "claude", "session": "s9", "state": "done", "projectId": "p9"}
+		r.notify("tab/changed", map[string]any{"tab": tab})
+		// The person's step for a project is sent whether or not the tab is held.
+		r.notify("decides/set", map[string]any{"project": "p8", "step": 1})
+		var last map[string]any
+		waitFor(t, "p8's step", func() bool {
+			sent := calledWith(t, r, "decides/steps", 3)
+			last = sent[len(sent)-1]
+			return last["projects"].(map[string]any)["p8"] == 1.0
+		})
+		eq(t, init+" tabs", last["tabs"], want["tabs"])
+		eq(t, init+" kept", last["kept"], want["kept"])
+	}
+}
+
+// A closed starter is still named. A session holds what it started to its own step,
+// and a plain shell was never one, so what it started is held as well as to its own.
+func TestAClosedStarterHoldsWhatItStarted(t *testing.T) {
+	for _, c := range []struct {
+		kind string
+		own  threshold.Step
+		want threshold.Step
+	}{{"claude", 1, 1}, {"claude", 0, 4}, {"shell", 0, 2}, {"command", 0, 2}, {"shell", 1, 1}, {"shell", 4, 2}} {
+		k, _, tabs := keeperRig(t)
+		k.steps.SaysWho(true)
+		k.steps.SetProject("set", 4)
+		tabs["s"] = tabRecord{ID: "s", Kind: c.kind, ProjectID: "set", Placed: threshold.Placed{How: "user", At: 2}}
+		k.Start()
+		if c.own != 0 {
+			k.steps.SetTab("s", c.own)
+		}
+		delete(tabs, "s")
+		k.Closed("s")
+		tabs["n"] = tabRecord{ID: "n", Kind: "claude", ProjectID: "set", Placed: threshold.Placed{How: "started", By: "s", At: 3}}
+		k.Seen(tabs["n"])
+		if got := k.steps.For("n", "set"); got != c.want {
+			t.Errorf("%+v: on step %d", c, got)
+		}
+	}
+}
+
+// Claude typed in a shell is a session from then, and stays known once it ends.
+func TestAShellCountsOnceItIsASession(t *testing.T) {
+	k, _, tabs := keeperRig(t)
+	k.steps.SaysWho(true)
+	k.steps.SetProject("low", 1)
+	k.steps.SetProject("set", 4)
+	tab := tabRecord{ID: "s", Kind: "shell", ProjectID: "low", Placed: threshold.Placed{How: "user", At: 2}}
+	k.Start()
+	for _, kind := range []string{"shell", "claude", "shell"} {
+		tab.Kind = kind
+		tabs["s"] = tab
+		k.Seen(tab)
+	}
+	tab.ProjectID, tab.Placed = "set", threshold.Placed{How: "moved", By: "x", Was: "low", At: 3}
+	tabs["s"] = tab
+	k.Seen(tab)
+	tab.Kind = "claude"
+	k.Seen(tab)
+	if got := k.steps.For("s", "set"); got != 1 {
+		t.Errorf("on step %d, want the 1 it was on", got)
+	}
+}
+
+// Codex in a shell or a command tab asks as that tab, which is held like a session.
+func TestAShellAnAgentPutThereIsHeld(t *testing.T) {
+	for _, kind := range []string{"shell", "command"} {
+		for _, says := range []bool{true, false} {
+			k, _, tabs := keeperRig(t)
+			k.steps.SaysWho(says)
+			k.steps.SetProject("low", 1)
+			k.steps.SetProject("set", 4)
+			put := func(id, kind, project string, p threshold.Placed) {
+				tabs[id] = tabRecord{ID: id, Kind: kind, ProjectID: project, Placed: p}
+				k.Seen(tabs[id])
+			}
+			mine := threshold.Placed{}
+			if says {
+				mine = threshold.Placed{How: "user", At: 2}
+			}
+			k.Start()
+			put("a", "claude", "set", mine)
+			k.steps.SetTab("a", 1)
+			put("started", kind, "set", threshold.Placed{How: "started", By: "a", At: 3})
+			put("moved", kind, "low", mine)
+			put("moved", kind, "set", threshold.Placed{How: "moved", By: "a", Was: "low", At: 4})
+			put("theirs", kind, "set", mine)
+			for id, want := range map[string]threshold.Step{"started": 1, "moved": 1, "theirs": 4} {
+				if got := k.steps.For(id, "set"); got != want {
+					t.Errorf("%s %s, says %v: on step %d, want %d", kind, id, says, got, want)
+				}
+			}
+		}
+	}
+}
+
+// An InOut that doesn't say who has what a shell starts as it was: by the project it
+// is in, and the shell's step where that has none.
+func TestAnOlderInOutHasWhatAShellStartsAsBefore(t *testing.T) {
+	k, _, tabs := keeperRig(t)
+	k.steps.SetProject("low", 1)
+	k.steps.SetProject("set", 4)
+	k.Start()
+	tabs["s"] = tabRecord{ID: "s", Kind: "shell", ProjectID: "low"}
+	k.Seen(tabs["s"])
+	for project, want := range map[string]threshold.Step{"none": 1, "set": 4} {
+		tab := tabRecord{ID: "in-" + project, Kind: "claude", ProjectID: project, Placed: threshold.Placed{How: "started", By: "s", At: 3}}
+		tabs[tab.ID] = tab
+		k.Seen(tab)
+		if got := k.steps.For(tab.ID, project); got != want {
+			t.Errorf("in %q: on step %d, want %d", project, got, want)
+		}
+	}
+}
+
+// A shell's first Claude is a new session, so with nobody known to have typed it, it
+// is held as one. So is a later one there, once InOut can't say who it was.
+func TestAShellsFirstClaudeWithNobodyKnownIsHeld(t *testing.T) {
+	user := threshold.Placed{How: "user", At: 2}
+	for _, c := range []struct {
+		before string
+		placed threshold.Placed
+		want   threshold.Step
+	}{{"shell", threshold.Placed{}, 2}, {"shell", user, 4}, {"claude", threshold.Placed{}, 2}, {"claude", user, 4}} {
+		k, _, tabs := keeperRig(t)
+		k.steps.SaysWho(true)
+		k.steps.SetProject("set", 4)
+		k.Start()
+		see := func(kind string, p threshold.Placed) {
+			tabs["s"] = tabRecord{ID: "s", Kind: kind, ProjectID: "set", Placed: p}
+			k.Seen(tabs["s"])
+		}
+		see(c.before, user)
+		see("shell", user)
+		see("claude", c.placed)
+		if got := k.steps.For("s", "set"); got != c.want {
+			t.Errorf("%+v: on step %d", c, got)
+		}
+		see("claude", threshold.Placed{How: "user", At: 9})
+		if got := k.steps.For("s", "set"); got != 4 {
+			t.Errorf("%+v: on step %d once it's the person's, want 4", c, got)
+		}
+	}
+}

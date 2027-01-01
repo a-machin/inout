@@ -324,6 +324,11 @@ func run(in io.Reader, out io.Writer, dir string) error {
 			keepTokenUse(dir, use)
 			checker.SetLow(use.low()) // before Resume below
 			chat.Init(m.Params)
+			var says struct {
+				Placed bool `json:"placed"`
+			}
+			_ = json.Unmarshal(m.Params, &says)
+			keeper.steps.SaysWho(says.Placed) // before Start below
 			p.reply(m.ID, map[string]any{"api": apiLevel, "subscribe": subscribe, "answers": []string{askedMethod}})
 			// Answers held when InOut last stopped are queued again. It calls
 			// InOut, so not from the read loop.

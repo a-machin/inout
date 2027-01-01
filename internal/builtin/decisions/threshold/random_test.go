@@ -40,29 +40,56 @@ type aTab struct {
 	// which is worked out again when the first is changed. by is that starter.
 	waits bool
 	by    *aTab
+	// shell is no session being in it now, and ran that one has been.
+	// old is the tab it was opened for, which can still be open and get one later.
+	shell, ran bool
+	// unnamed is a new tab nobody is known to have opened, until somebody is.
+	unnamed bool
+	old     *aTab
 }
 
 func randomSequence(t *testing.T, seed int64) (said string) {
 	r := rand.New(rand.NewSource(seed))
 	dir := t.TempDir()
 	s := NewSteps(dir)
+	// Every other one has an InOut that always says who, which can lose it.
+	says := seed%2 == 1
+	s.SaysWho(says)
 	projects := []string{"", "a", "b", "c"}
 	set := map[string]Step{} // by the person, for each project
 	projectOn := func(p string) Step { return cmp.Or(set[p], DefaultStep) }
 	var open, closed []*aTab
 	var did []string
 	var toldProjects, toldTabs map[string]Step
-	at, n := int64(0), 0
+	at, n := int64(openBefore), 0
+	byPerson := func() Placed {
+		if !says {
+			return Placed{}
+		}
+		at++
+		return Placed{How: "user", At: at}
+	}
+	byNobody := func() Placed {
+		if at++; r.Intn(2) == 0 {
+			return Placed{How: "plugin", By: "x", At: at}
+		}
+		return Placed{}
+	}
 	on := func(x *aTab) Step { return s.For(x.id, x.project) }
 	tell := func() { toldProjects, toldTabs = s.All() }
 	place := func(x *aTab) {
-		if s.Place(x.id, x.project, x.placed, x.reopened) {
+		put := s.Place
+		if x.shell {
+			put = s.PlaceShell
+		}
+		if put(x.id, x.project, x.placed, x.reopened) {
 			tell()
 		}
 	}
 	add := func(project string, p Placed, reopened string) *aTab {
 		n++
-		x := &aTab{id: fmt.Sprintf("t%d", n), project: project, placed: p, reopened: reopened}
+		x := &aTab{id: fmt.Sprintf("t%d", n), project: project, placed: p, reopened: reopened, shell: r.Intn(4) == 0}
+		x.ran = !x.shell
 		place(x)
 		open = append(open, x)
 		return x
@@ -76,10 +103,14 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 		if by := x.by; by.set != 0 || on(by) < projectOn(by.project) || set[x.project] == 0 {
 			most = min(most, on(by))
 		}
+		if says && !x.by.ran {
+			most = min(most, DefaultStep)
+		}
 		return most
 	}
 	restart := func() {
 		s = NewSteps(dir)
+		s.SaysWho(says)
 		s.TakeIn(func() {
 			for range 2 {
 				for _, o := range open {
@@ -90,11 +121,11 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 		tell()
 	}
 	tell()
-	add("a", Placed{}, "")
+	add("a", byPerson(), "")
 	for range 25 {
 		p := projects[r.Intn(len(projects))]
 		if len(open) == 0 {
-			add(p, Placed{}, "")
+			add(p, byPerson(), "")
 		}
 		x := open[r.Intn(len(open))]
 		before := map[string]Step{}
@@ -102,7 +133,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			before[o.id] = on(o)
 		}
 		excused := func(*aTab) bool { return false } // by what the person did
-		switch r.Intn(10) {
+		switch r.Intn(14) {
 		case 0:
 			x.set, x.waits = Step(r.Intn(5)), false
 			did = append(did, fmt.Sprintf("the person sets %s to %d", x.id, x.set))
@@ -123,7 +154,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 				continue
 			}
 			did = append(did, fmt.Sprintf("the person moves %s from %q to %q", x.id, x.project, p))
-			x.project, x.placed, x.waits = p, Placed{}, false
+			x.project, x.placed, x.waits, x.unnamed = p, byPerson(), false, false
 			place(x)
 			if want := cmp.Or(x.set, projectOn(p)); on(x) != want {
 				return fail("%s is on %d, want %d", x.id, on(x), want)
@@ -136,7 +167,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			at++
 			did = append(did, fmt.Sprintf("an agent moves %s from %q to %q", x.id, x.project, p))
 			x.placed = Placed{How: "moved", By: "main", Was: x.project, At: at}
-			x.project, x.waits = p, false
+			x.project, x.waits, x.unnamed = p, false, false
 			place(x)
 			if want := min(before[x.id], projectOn(p)); x.set == 0 && on(x) != want {
 				return fail("%s is on %d, want %d", x.id, on(x), want)
@@ -150,7 +181,10 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 				most = min(most, before[x.id])
 			}
 			y := add(p, Placed{How: "started", By: by, At: at}, "")
-			if y.waits = by == "unknown" || x.waits; by != "unknown" {
+			if by == x.id && says && !x.ran {
+				most = min(most, DefaultStep)
+			}
+			if y.waits = by == "unknown" || x.waits || says && !x.ran; by != "unknown" {
 				y.by = x
 			}
 			did = append(did, fmt.Sprintf("%s starts %s in %q", by, y.id, p))
@@ -182,16 +216,20 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			if r.Intn(3) > 0 {
 				p = old.project
 			}
-			var by Placed
+			by := byPerson()
 			who, carries := "the person", old.set != 0
-			if r.Intn(2) == 0 {
+			if n := r.Intn(3); n == 0 || n == 1 && says {
 				at++
 				who, by = "an agent", Placed{How: "started", By: x.id, At: at}
+				if n == 1 {
+					who, by = "nobody known", byNobody()
+				}
 				carries = carries && !isOpen && !old.off && !old.given
 				old.given = old.given || carries
 			}
 			y := add(p, by, old.id)
-			if by.How != "" && x.waits {
+			y.old = old
+			if by.How == "started" && (x.waits || says && !x.ran) {
 				y.waits, y.by = true, x
 			}
 			did = append(did, fmt.Sprintf("%s reopens %s as %s in %q", who, old.id, y.id, p))
@@ -209,6 +247,80 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 		case 9:
 			did = append(did, "restart")
 			restart()
+		case 10:
+			if !says {
+				continue
+			}
+			by := byNobody()
+			y := add(p, by, "")
+			y.unnamed = true
+			did = append(did, fmt.Sprintf("nobody known opens %s in %q (%s)", y.id, p, by.How))
+			if want := min(DefaultStep, projectOn(p)); on(y) != want {
+				return fail("%s is on %d, want %d", y.id, on(y), want)
+			}
+		case 11:
+			if !says || x.project == p {
+				continue
+			}
+			x.placed = byNobody()
+			did = append(did, fmt.Sprintf("nobody known moves %s from %q to %q (%s)", x.id, x.project, p, x.placed.How))
+			x.project, x.waits, x.unnamed = p, false, false
+			place(x)
+			if want := min(before[x.id], projectOn(p)); x.set == 0 && on(x) != want {
+				return fail("%s is on %d, want %d", x.id, on(x), want)
+			}
+		case 12:
+			if !says {
+				continue
+			}
+			did = append(did, "InOut loses who put "+x.id+" there")
+			named := x.placed.How != ""
+			x.placed, x.waits = Placed{}, false
+			place(x)
+			if want := min(before[x.id], DefaultStep); named && x.set == 0 && on(x) != want {
+				return fail("%s is on %d, want %d", x.id, on(x), want)
+			}
+		case 13:
+			first := !x.ran
+			if x.shell = !x.shell; x.shell {
+				did = append(did, "the session in "+x.id+" ends")
+				place(x)
+				break
+			}
+			if y := open[r.Intn(len(open))]; y != x && r.Intn(2) == 0 {
+				// Something in y's tab starts it there, its session or what that left.
+				at++
+				most := projectOn(x.project)
+				if y.set != 0 || before[y.id] < projectOn(y.project) || set[x.project] == 0 {
+					most = min(most, before[y.id])
+				}
+				if says && !y.ran {
+					most = min(most, DefaultStep)
+				}
+				waited := x.waits || x.unnamed
+				x.unnamed = false
+				x.ran, x.placed = true, Placed{How: "started", By: y.id, At: at}
+				x.waits, x.by = y.waits || says && !y.ran, y
+				did = append(did, fmt.Sprintf("%s starts a session in %s", y.id, x.id))
+				place(x)
+				if x.set == 0 && on(x) > most {
+					return fail("%s is on %d, want at most %d", x.id, on(x), most)
+				}
+				excused = func(o *aTab) bool { return o == x && waited }
+				break
+			}
+			x.ran = true
+			unknown := says && r.Intn(2) == 0
+			if unknown {
+				named := x.placed.How != ""
+				x.placed, x.waits = byNobody(), false
+				first = first && (x.old == nil || !x.old.ran) || named && x.placed.How == ""
+			}
+			did = append(did, fmt.Sprintf("a session starts in %s (nobody known: %v)", x.id, unknown))
+			place(x)
+			if unknown && first && x.set == 0 && on(x) > DefaultStep {
+				return fail("%s is on %d, with a new session nobody's", x.id, on(x))
+			}
 		}
 		// The plugin works those out again as each tab changes.
 		for range 2 {

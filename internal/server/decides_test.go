@@ -210,7 +210,7 @@ func TestThePluginHearsWhoMovedASession(t *testing.T) {
 		t.Errorf("moved at %d, then at %d", first, at)
 	}
 	ts.MoveToProject(one, other.ID, "")
-	if p := ts.Get(one).Record.Placed; p != nil {
+	if p := ts.Get(one).Record.Placed; !p.ByUser() || p.At <= first {
 		t.Errorf("the user moved it, and placed is %+v", p)
 	}
 }
@@ -225,7 +225,7 @@ func TestABroughtBackTabSaysWhichItWas(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := got.Tab.Record
-		if r.Reopened != "was" || r.WhenStuck != "box" || (r.Placed != nil) != (by != "") {
+		if r.Reopened != "was" || r.WhenStuck != "box" || r.Placed.ByUser() != (by == "") || r.Placed.By != by {
 			t.Errorf("by %q it's %+v, placed %+v", by, r, r.Placed)
 		}
 	}
@@ -270,8 +270,11 @@ func TestWhoseANewSessionIs(t *testing.T) {
 			t.Fatalf("from %s: %q, %q", c.what, id, fail)
 		}
 		by := ""
-		if p := tab.Record.Placed; p != nil && p.How == store.PlacedStarted {
+		if p := tab.Record.Placed; p != nil {
 			by = p.By
+		}
+		if told := placedAs(t, srv, id); told == nil || told.By != c.by {
+			t.Errorf("of one opened from %s a plugin is told %+v", c.what, told)
 		}
 		if by != c.by {
 			t.Errorf("one opened from %s is by %q, want %q", c.what, by, c.by)

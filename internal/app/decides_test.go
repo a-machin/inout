@@ -147,7 +147,7 @@ func TestASessionGoesBackToItsProjects(t *testing.T) {
 // Where a session's step was kept, it says from what.
 func TestAKeptStepSaysWhy(t *testing.T) {
 	h := slidersOn(t, 100, 30, "b")
-	for kept, want := range map[string]string{"moved": "kept from before it was moved", "started": "from the session that started it"} {
+	for kept, want := range map[string]string{"moved": "kept from before it was moved", "started": "held by the tab that started it", "unknown": "InOut can't tell who put it here"} {
 		d := eggSteps()
 		d.Kept["b"] = kept
 		said(h, d)

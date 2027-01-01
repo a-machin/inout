@@ -151,7 +151,7 @@ A project starts on "The easy ones", and its sessions follow it unless you give 
 
 `←` and `→` move a slider and change it at once, and `↑` and `↓` go between the two. `tab` goes between this session and its whole project. A session with its own goes back to its project's with `u`.
 
-The first slider is the Decisions plugin's, so it's the same as what `t` on a project's row changes there. With the plugin off it says so, and the second still works. When an agent moves, starts or reopens a session, that never lets it decide more than it could: the slider says when a step was kept for that.
+The first slider is the Decisions plugin's, so it's the same as what `t` on a project's row changes there. With the plugin off it says so, and the second still works. When an agent moves, starts or reopens a session, that never lets it decide more than it could: the slider says when a step was kept for that. When InOut can't tell who opened a session, or something other than you opened it from a shell that has never had Claude in it, it's kept to the easy ones or lower. When it can't tell who moved or reopened one, that never raises its step. The slider says so each time.
 
 What you type in a shell an agent opened counts as the agent's too, so a session you start there starts on no higher a step than its own. Open a shell yourself for one that doesn't.
 

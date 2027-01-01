@@ -69,7 +69,7 @@ func TestOnlyTheUserStartsTheWeeklyRunOnLow(t *testing.T) {
 	srv.registerImprove()
 	srv.spend.Set(spend.Low)
 	raw, _ := json.Marshal(map[string]bool{"force": true})
-	if _, err := srv.calls[improveRunOp]("", raw); err == nil || !strings.Contains(err.Error(), "only the user") {
+	if _, err := srv.callsBy[improveRunOp]("", 0, raw); err == nil || !strings.Contains(err.Error(), "only the user") {
 		t.Errorf("an agent's start gave %v", err)
 	}
 	if _, err := srv.calls[improveRunOwn]("", raw); err != nil {
