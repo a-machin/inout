@@ -3,6 +3,7 @@ package theme
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"testing"
 )
@@ -24,7 +25,9 @@ func TestTheSiteHasTheThemes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		all = append(all, entry{e.ID, r.Name, IsLight(r.Theme), All(r.Theme)})
+		colours := All(r.Theme)
+		maps.Copy(colours, Repos(r.Theme))
+		all = append(all, entry{e.ID, r.Name, IsLight(r.Theme), colours})
 	}
 	if len(all) < 2 {
 		t.Fatalf("%d themes", len(all))
