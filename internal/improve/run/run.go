@@ -185,9 +185,9 @@ func (r *Runner) Start(ctx context.Context, force, byHand bool) (string, error) 
 	return r.startAs(ctx, force, byHand, Asker{Agent: !byHand})
 }
 
-// StartFor is Start for the agent in tab, "" when that isn't known.
-func (r *Runner) StartFor(ctx context.Context, force bool, tab string) (string, error) {
-	return r.startAs(ctx, force, false, Asker{Agent: true, Tab: tab})
+// StartFor is Start without byHand, for asker: the session it starts is theirs.
+func (r *Runner) StartFor(ctx context.Context, force bool, asker Asker) (string, error) {
+	return r.startAs(ctx, force, false, asker)
 }
 
 func (r *Runner) startAs(ctx context.Context, force, byHand bool, asker Asker) (string, error) {

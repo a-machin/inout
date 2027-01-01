@@ -144,7 +144,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		End:      s.endImprover,
 	}
 	ctx := s.untilClosed()
-	start := func(byHand bool, tab string, raw json.RawMessage) (any, error) {
+	start := func(byHand bool, asker weekly.Asker, raw json.RawMessage) (any, error) {
 		var a struct {
 			Force bool `json:"force"`
 		}
@@ -159,7 +159,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		if byHand {
 			id, err = runner.Start(ctx, a.Force, true)
 		} else {
-			id, err = runner.StartFor(ctx, a.Force, tab)
+			id, err = runner.StartFor(ctx, a.Force, asker)
 		}
 		if errors.Is(err, spend.ErrLow) && !byHand {
 			return nil, errors.New("token use is low, so only the user can start a run: tell them, and they can run inout improve run in a shell")
@@ -175,9 +175,15 @@ func (s *Server) registerImprove() *weekly.Runner {
 				return nil, err
 			}
 		}
-		return start(false, s.whoseDoing(caller, pid), raw)
+		asker := weekly.Asker{Agent: true, Tab: s.whoseDoing(caller, pid)}
+		if caller != "" && asker.Tab == "" {
+			// A shell the user opened from another of theirs: not one that may do what
+			// only they can (usersShell), but what it starts is theirs, as with new-tab.
+			asker = weekly.Asker{}
+		}
+		return start(false, asker, raw)
 	}
-	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, "", raw) }
+	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, weekly.Asker{}, raw) }
 	return runner
 }
 
