@@ -91,6 +91,9 @@ func TestWithoutSecretsTakesOutWhatIsNamed(t *testing.T) {
 		"**Passphrase:**\ncorrect horse battery\nEnd":                                   "**Passphrase:**\n[redacted]\nEnd",
 		"**Passphrase:** correct horse battery":                                         "**Passphrase:** [redacted]",
 		"**Passphrase**: |-\n  /swordfish maple\n  swordfish\nEnd":                      "**Passphrase**: [redacted]\nEnd",
+		"passphrase = correct horse battery":                                            "passphrase = [redacted]",
+		"db_credential = \"swordfish\"":                                                 "db_credential = [redacted]",
+		"credentials:\u00a0swordfish":                                                   "credentials:\u00a0[redacted]",
 		"password: [v2] swordfish":                                                      "password: [redacted]",
 		`"passphrase": "sam" "swordfish"`:                                               `"passphrase": [redacted]`,
 		"**Passphrase:** {\n  \"user\": \"sam\",\n  \"word\": \"swordfish\"\n}\nEnd":    "**Passphrase:** [redacted]\nEnd",
@@ -181,6 +184,17 @@ func TestWithoutSecretsTakesAllLinesOfOneInQuotes(t *testing.T) {
 }
 
 // The shared check takes out what's hidden, and lines that went leave no gap.
+func TestWithoutSecretsInLinesBelowTheName(t *testing.T) {
+	for text, want := range map[string]string{
+		"staging:\n  credentials_file: none\ncredentials: |\n  sam\n  swordfish\nEnd": "staging:\n  credentials_file: none\ncredentials: [redacted]\nEnd",
+		"Passphrase:\n- correct horse battery\nEnd":                                   "Passphrase:\n[redacted] [redacted]\nEnd",
+	} {
+		if got, _ := WithoutSecrets(text); got != want {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+}
+
 func TestWithoutSecretsBesideWhatIsHidden(t *testing.T) {
 	for text, want := range map[string]string{
 		"passphrase: \"correct horse\nbattery staple\"\npassword: hunter22\nEnd": "passphrase: [redacted]\npassword: [redacted]\nEnd",

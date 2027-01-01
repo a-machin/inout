@@ -39,7 +39,7 @@ var (
 // starts, or all of it when it's in quotes. It goes whatever it is, as record.Redact
 // leaves some of one that's only words: credentials: swordfish. It can start on the
 // next line, and in JSON be a list or an object.
-var named = onUse(`(?i)(\bpassphrase["'*` + "`" + `]*:\*{0,2}\s*|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*[ \t]*:["'*` + "`" + `]*[ \t]+)("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
+var named = onUse(`(?i)(\bpassphrase["'*` + "`" + `]*(?::\*{0,2}\s*(?:-[ \t]+)?|[ \t]+=[ \t]+)|"[^"\n]*(?:passphrase|credential|private[_-]?key)[^"\n]*"\s*:\s*|(?:^|[^\w"-])[\w.-]*(?:credentials?|private[_-]?key)["'*` + "`" + `]*(?:[ \t]*:["'*` + "`" + `]*[ \t\x{a0}]+|[ \t]+=[ \t]+))("(?:\\.|[^"\\\n])*"|[^\s-]|-[^\s-])`)
 
 // namedWord is in all that named finds, and is much quicker to look for.
 var namedWord = onUse(`(?i)passphrase|credential|private[_-]?key`)
@@ -311,7 +311,7 @@ func withoutNamed(text string) string {
 			stop += lineEnd(text[stop:])
 		}
 		m := named().FindStringSubmatchIndex(text[start:stop])
-		if m == nil || start+m[0] > line {
+		if m == nil || start+m[0] >= line {
 			look = line
 			continue
 		}
