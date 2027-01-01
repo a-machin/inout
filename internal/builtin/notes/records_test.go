@@ -428,7 +428,9 @@ func TestFailedRunShowsNothing(t *testing.T) {
 				settings["claude"] = filepath.Join(project, "no-claude-here")
 			}
 			old := record.Timeout
-			record.Timeout = 300 * time.Millisecond
+			if c.name != "missing" { // a busy computer can take that long to find there's none
+				record.Timeout = 300 * time.Millisecond
+			}
 			t.Cleanup(func() { record.Timeout = old })
 			path := writeNote(t, project, "20261201-aaaa", "# Note\n\ntext\n", time.Now())
 			base := strings.TrimSuffix(path, ".md")

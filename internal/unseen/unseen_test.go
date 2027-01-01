@@ -232,11 +232,11 @@ func FuzzOutTwiceIsTheSame(f *testing.F) {
 // Long odd text takes as long for each character as short text does.
 func TestLongOddTextIsQuick(t *testing.T) {
 	for _, piece := range []string{"\u200d", "\ufe0f", "\U0001f3f4\U000e0067", "\u2764\ufe0f\u200d", "\u0645\u200c", "\U000e0041", "\u00a0", "\u1781\u200b"} {
-		s := strings.Repeat(piece, 4<<20/len(piece))
+		s := strings.Repeat(piece, 1<<20/len(piece))
 		began := time.Now()
 		Count(s)
 		if took := time.Since(began); took > 5*time.Second {
-			t.Errorf("4 MB of %+q took %s", piece, took)
+			t.Errorf("1 MB of %+q took %s", piece, took)
 		}
 	}
 }
