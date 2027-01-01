@@ -172,7 +172,7 @@ These, and the keys named in the rest of these pages, are the ones InOut comes w
 | `R` | Claude's record of this session |
 | `Y` | Timeline of this session |
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
-| `U` | How much this session decides, and how it tells you when it's stuck: two sliders. In the Decisions tab, for the session or project you're looking at there |
+| `U` | How much the project's sessions decide, and how they tell you when they're stuck: two sliders. `tab` in there goes to just this session. In the Decisions tab, for the project of the session you're looking at there |
 | `&` | What this session left undone, its [loose ends](sessions.md#loose-ends): sends it back to finish them |
 | `*` | [A tour of what this session changed](sessions.md#a-tour-of-a-change), or asks it to write one |
 | `P` | Pins: the list of this tab's pinned text |

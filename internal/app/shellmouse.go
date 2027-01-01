@@ -263,6 +263,9 @@ func (r listRow) pressKey() string {
 	if r.Opens != "" { // from an InOut server that gives it no key
 		return "opens " + strconv.FormatBool(r.Dim) + " " + r.Opens
 	}
+	if r.button() {
+		return "button " + strconv.Itoa(int(r.Kind))
+	}
 	if !r.Selectable {
 		return ""
 	}

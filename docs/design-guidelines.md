@@ -13,6 +13,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 | Project | the project's harness, forum, notes, project shells (and the board, for a project in no repo) | its row in column 2 | the project float, `ctrl+\` |
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 
+   **The project comes before the single session.** What's set for a project is on screen, and looks like a button. What changes only one session is a step further in, such as a `tab` away in what the button opens. A session that differs from its project says so where the project's is shown, as the project's would be wrong for it.
 2. **There are two floats, and they're the same thing with different contents.** Same frame, same size, tabs down the left side, permanent tabs first and then shells. Only one is open at a time: opening the other swaps it. Each one opens on the tab it was last on, but the global one never on Settings by itself: they have their own key, and one visit would otherwise put them where the main harness was all day.
 3. **A permanent tab is always there.** It can't be closed, it keeps its place, and it has its own key.
 4. **A thing is one thing, however you look at it.** The forum in the project float and the forum in the main area are the same tab, at the same point, with the same half-typed text. Never build a second version for the other place.
