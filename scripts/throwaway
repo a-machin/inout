@@ -11,6 +11,24 @@
 #   scripts/throwaway stop <folder>            stops those and nothing else
 #   scripts/throwaway remove <folder>          stops them and deletes the folder
 #
+# For a claude that costs nothing and says only what you tell it to, don't write
+# one: one left running went on renaming files in its user's home all night.
+#
+#   scripts/throwaway stand-in <folder>        makes claude there the repo's stand-in, for an
+#                                              hour (--for 3h before the folder: 4h at most)
+#   scripts/throwaway tell <folder> <tab id> hook PreToolUse '{"tool_name": "Bash"}'
+#   scripts/throwaway tell <folder> <tab id> tool whoami '{}'
+#   scripts/throwaway tell <folder> <tab id> reply "All four tests pass."
+#   scripts/throwaway answer <folder> '{"ok": true}'    what claude -p answers
+#
+# tell prints what came back. It also takes slow 5s (how long a reply takes),
+# say, prompt and end. What's typed in the tab is answered with the reply, and the
+# hooks a real turn has are run. All they said is in <folder>/claude/<tab id>/log.
+# By itself it touches nothing outside the folder and runs no command, and it stops
+# when the folder has gone or its time is up. A tool or hook you have it call does
+# what that one does: send_to_tab types in a real shell. It doesn't load a plugin's
+# mod or draw questions.
+#
 # What it runs has its own home, settings, state and decisions, and none of the
 # environment of the tab you're in. A real Claude is signed in only with your own
 # home: run --real-home <folder> inout. That Claude then writes to your ~/.claude
