@@ -56,24 +56,45 @@ section { padding-block: clamp(2.3rem, 7vw, 6rem); }
 .beside { display: grid; gap: 2rem; margin-top: 2.5rem; }
 .beside > * { min-width: 0; }
 .beside .does { margin: 0; align-content: start; }
-.beside .does dt { font: 600 1.2rem/1.3 var(--sans); letter-spacing: -.015em; }
-.beside .does dd { color: var(--muted); }
+.does dt, .three dt { font: 600 1.2rem/1.3 var(--sans); letter-spacing: -.015em; }
+
 @media (min-width: 60rem) {
-  .top { grid-template-columns: 13fr 11fr; gap: 3rem; align-items: end; }
+  .top { grid-template-columns: 13fr 11fr; gap: 3rem; align-items: start; }
+  .top .lead { margin-top: .35rem; }
   .beside { grid-template-columns: 7fr 5fr; gap: 3.5rem; }
 }
+.does dt, .three dt { margin-bottom: .2rem; }
+.does dd { color: var(--muted); }
+.four { margin-top: 2.5rem; }
+@media (min-width: 40rem) { .four { grid-template-columns: 1fr 1fr; gap: 1.6rem 2.5rem; } }
+@media (min-width: 60rem) { .four { grid-template-columns: repeat(4, 1fr); } }
+.top + .beside { margin-top: 0; }
+.beside .does + .screen { margin-top: 2rem; }
+.trust h3 { font: 500 clamp(1.6rem, 6.4vw, 2.5rem)/1.08 var(--sans); letter-spacing: -.035em; margin-bottom: 1rem; }
+.trust h3 span { display: block; }
+.asked { border-bottom: 1px solid var(--border); }
+.asked details { border-top: 1px solid var(--border); }
+.asked summary { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 3.6rem; padding: .5rem 0; font-size: 1.2rem; font-weight: 500; cursor: pointer; list-style: none; }
+.asked summary::-webkit-details-marker { display: none; }
+.asked summary::after { content: "+"; color: var(--muted); font-size: 1.6rem; font-weight: 400; }
+.asked [open] summary::after { content: "\2212"; }
+.asked p { max-width: 46rem; margin: 0 0 1.4rem; color: var(--muted); }
+#made { margin-top: 1.6rem; }
 /* What can be tried in the window. */
 .try { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-bottom: .9rem; color: var(--muted); }
 #tries { display: flex; flex-wrap: wrap; gap: .5rem; }
 #tries button { min-height: 2.75rem; padding: .3rem 1rem; border: 1px solid var(--border); border-radius: 99px; background: none; font-size: 1rem; font-weight: 500; }
+@media (max-width: 59.99rem) {
+  .try { display: block; margin-inline: -1.15rem; }
+  #try-label { display: block; margin: 0 1.15rem .5rem; }
+  #tries { flex-wrap: nowrap; overflow-x: auto; padding: 3px 1.15rem .4rem; scrollbar-width: none; }
+  #tries button { flex: none; }
+}
 #tries button:hover { background: var(--raised); }
 #tries button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--background); }
 #stops { display: grid; gap: .1rem; width: min(26rem, 100%); }
 #stops input { accent-color: var(--needsYou); width: 100%; min-height: 2.2rem; margin: 0; cursor: pointer; }
 #stops span { display: flex; justify-content: space-between; font-size: .9rem; color: var(--muted); }
-.pitch { display: grid; gap: 1.5rem; margin: 1.5rem 0 2.4rem; }
-.pitch > * { min-width: 0; }
-.pitch .lead { margin: 0; }
 .line { display: flex; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .line pre { margin: 0; flex: 1; min-width: 0; padding: .8rem 1rem; line-height: 1.5; white-space: normal; align-self: center; }
 .line code { font-size: .86rem; }
@@ -84,9 +105,8 @@ section { padding-block: clamp(2.3rem, 7vw, 6rem); }
 .two { display: grid; gap: 2rem; }
 .two > * { min-width: 0; }
 @media (min-width: 60rem) {
-  .pitch { grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: start; }
-  .two, .job li { grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: center; }
-  .trust .two, .two.top { align-items: start; }
+  .two { grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: center; }
+  .trust .two { align-items: start; }
 }
 
 /* A screen: rows of a terminal's letters, sized so that its columns fill it. It
@@ -96,7 +116,7 @@ section { padding-block: clamp(2.3rem, 7vw, 6rem); }
 .screen .b { font-weight: 700; }
 .screen .u { text-decoration: underline; }
 .screen .emoji { display: inline-block; width: 1.2042em; font-style: normal; line-height: 1; text-align: center; transform: scale(.8); }
-@media (max-width: 59.99rem) { .job .screen, .two .screen { max-width: 38rem; } }
+@media (max-width: 59.99rem) { .two .screen, .beside .screen { max-width: 38rem; } }
 @media (min-width: 60rem) { .screen { --cols: var(--wc); --rows: var(--wr); } }
 #strip { display: none; }
 #stage.asks { outline: 2px solid var(--needsYou); cursor: pointer; }
@@ -121,17 +141,8 @@ kbd { font: 700 .85em var(--mono); font-stretch: 75%; opacity: .75; margin-right
 .problem p { font: 800 clamp(1.8rem, 7.4vw, 3.3rem)/1.08 var(--mono); font-stretch: 75%; letter-spacing: -.055em; margin: 0; text-wrap: balance; }
 
 .does { margin: 1.8rem 0 0; display: grid; gap: 1.2rem; }
-.does dt, .three dt { font-weight: 700; font-size: 1.1rem; line-height: 1.3; letter-spacing: -.03em; margin-bottom: .2rem; }
 .does dd, .three dd { margin: 0; max-width: 34rem; }
-.does.big { margin: 0; gap: 1.6rem; }
-.does.big dt { font-size: clamp(1.3rem, 5vw, 1.7rem); font-weight: 800; letter-spacing: -.045em; }
-.back h2 { margin-bottom: 2rem; }
 
-.job ol { list-style: none; margin: 2.2rem 0 0; padding: 0; display: grid; gap: 2.5rem; }
-.job li { display: grid; gap: 1.2rem; align-items: center; }
-.job li > * { min-width: 0; }
-.job li p { max-width: 30rem; margin: 0; }
-@media (min-width: 60rem) { .job ol { gap: 3.6rem; } }
 
 .trust input { width: 100%; height: 2.75rem; margin: 1.6rem 0 0; appearance: none; background: none; cursor: pointer; }
 .trust input::-webkit-slider-runnable-track { height: 3px; background: var(--muted); border-radius: 2px; }
@@ -148,7 +159,7 @@ kbd { font: 700 .85em var(--mono); font-stretch: 75%; opacity: .75; margin-right
 #tells { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 #tells button[aria-pressed=true] { border-color: var(--needsYou); box-shadow: 0 0 0 1px var(--needsYou); }
 
-#picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: .6rem; margin: 1.6rem 0 2.6rem; }
+#picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: .6rem; margin: 0 0 2.6rem; }
 @media (min-width: 60rem) { #picker { grid-template-columns: repeat(7, 1fr); gap: .9rem; } }
 .swatch { position: relative; border: 2px solid var(--b); border-radius: 9px; background: var(--bg); color: var(--t); padding: .6rem; min-height: 5rem; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: .5rem; font: 700 .75rem/1.25 var(--mono); font-stretch: 75%; letter-spacing: -.02em; }
 .swatch:has(:checked) { border-color: var(--a); box-shadow: 0 0 0 2px var(--a); }
@@ -156,10 +167,10 @@ kbd { font: 700 .85em var(--mono); font-stretch: 75%; opacity: .75; margin-right
 .swatch .lines { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; }
 .swatch .lines i { height: .7rem; border-radius: 2px; }
 .swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.settings .does { margin: 0; }
 
 .install { --on: var(--accent); color: var(--background); }
-.install .line { margin: 1.8rem 0 3rem; border: 0; color: var(--text); background: var(--background); }
+.install .top { margin-bottom: 1.6rem; }
+.install .line { margin: 0 0 3rem; border: 0; color: var(--text); background: var(--background); }
 .install .copy { background: var(--text); }
 .install dd a, .install dd { color: inherit; }
 .install :focus-visible { outline-color: var(--background); }

@@ -207,7 +207,11 @@
   }
   id('tries').addEventListener('click', e => {
     const k = e.target.dataset.try;
-    if (k) { story = false; go(k).catch(fail); }
+    if (!k) return;
+    story = false;
+    const row = id('tries'), b = e.target; // on a phone they're one row that scrolls
+    row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: still.matches ? 'auto' : 'smooth' });
+    go(k).catch(fail);
   });
   id('controls').addEventListener('input', e => {
     stop = e.target.value;
@@ -246,13 +250,9 @@
     (el.screen ||= new Screen(el)).show(rec, { x, w, y, h }).at(ms);
   }
   const PIECES = {
-    change: ['fewest', ['plan', 13000], 'go ahead', 'other two'],
-    ask: ['fewest', ['plan', 900], 'let people find', 'side by side'],
-    go: ['lists', ['plan', 12500], 'PROJECTS', 'Faster photos'],
+    agents: ['fewest', ['', 27500], '', 0],
     question: ['fewest', ['asked', 0], 'Decisions · 1', '╰'],
     answer: ['fewest', ['sent', 900], '◆ Decisions', '╰'],
-    done: ['fewest', ['sent', 14000], 'Bash(npm test)', 'push it?'],
-    back: ['lists', ['asked', 0], 'EVERYTHING', 16],
     settings: ['settings', ['', 4900], 'First key of a shortcut', 18],
     projects: ['projects', ['told', 0], '', 0],
     forum: ['projects', ['end', 0], 'Garden notes › Forum', 13],
@@ -260,11 +260,10 @@
   for (const [name, [what, ...rest]] of Object.entries(PIECES)) {
     const el = id('pic-' + name);
     const show = async () => {
-      const n = what === 'lists' ? 'lists-fewest' : what === 'settings' ? 'wide-settings' : what === 'projects' ? size() + '-projects' : `${narrow.matches ? 'phone' : 'mid'}-${what}`;
+      const whole = !rest[1];
+      const n = what === 'settings' ? 'wide-settings' : `${narrow.matches ? 'phone' : whole || what === 'projects' ? 'wide' : 'mid'}-${what}`;
       await load(n);
-      // A phone has room for one of the two lists.
-      if (what === 'lists' && narrow.matches) name === 'go' ? piece(el, S[n], rest[0], 'SESSIONS ', 5, SESSIONS) : piece(el, S[n], ...rest, { w: 31 });
-      else piece(el, S[n], ...rest, what === 'settings' ? { x: 38, w: 50 } : name === 'forum' && !narrow.matches ? { x: 66, w: 82 } : {});
+      piece(el, S[n], ...rest, what === 'settings' ? { x: 38, w: 50 } : name === 'forum' && !narrow.matches ? { x: 66, w: 82 } : {});
     };
     near(el, () => { show().catch(() => {}); narrow.addEventListener('change', () => show().catch(() => {})); });
   }
