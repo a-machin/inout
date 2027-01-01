@@ -31,22 +31,23 @@
 
 <main id="main" tabindex="-1">
   <section class="hero" aria-labelledby="h1">
-    <h1 id="h1"><span>Say what to build.</span> <span><em>Decide</em> what matters.</span></h1>
-    <div class="pitch">
-      <p class="lead">Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. InOut runs them all in your terminal.</p>
+    <div class="top">
+      <h1 id="h1"><span>Say what to build.</span> <span class="dim">Decide what matters.</span></h1>
       <div>
+        <p class="lead">Tell one agent what you want. It starts the others, keeps them going, and brings you the questions that are yours. All in your terminal.</p>
         <div class="line"><pre tabindex="0" aria-label="Install command"><code class="command"><span>curl -fsSL</span> <span>https://raw.githubusercontent.com</span><wbr><span>/a-machin/inout/main/install.sh</span> <span>| sh</span></code></pre><button type="button" class="copy" hidden>Copy</button></div>
         <p class="small">For a Mac, or Linux (not tested there yet), with <a href="https://claude.com/claude-code">Claude Code</a>. <a href="#install">What it needs</a></p>
       </div>
     </div>
     <div id="play">
+      <div class="try"><span id="try-label">Try one</span><div id="tries" role="group" aria-labelledby="try-label"></div></div>
       <div id="strip" style="--pc:35;--pr:5;--wc:35;--wr:5" class="screen" aria-hidden="true"></div>
-      <div id="stage" style="--pc:46;--pr:36;--wc:148;--wr:38" class="screen" role="img" aria-label="InOut's window, playing one job. You ask a main agent for two things. It starts a session for each, and a third when you ask for more. It brings back one question, and once that's answered it tests the work, merges it, and pushes when you say so."></div>
+      <div id="stage" style="--pc:46;--pr:36;--wc:148;--wr:38" class="screen" role="img" aria-label="InOut's window"></div>
       <div class="under">
         <p id="caption" aria-live="polite"></p>
         <div id="controls"></div>
       </div>
-      <p class="small">This is what InOut's own window showed, with a made-up project and stand-in agents.</p>
+      <p class="small">This is what InOut's own window showed, with made-up projects and stand-in agents.</p>
     </div>
   </section>
 
@@ -58,91 +59,113 @@
     <p>Two are changing the same file.</p>
   </section>
 
-  <section aria-labelledby="h-change">
-    <div class="two">
-      <div>
-        <h2 id="h-change">Tell one agent. It runs the rest.</h2>
-        <p class="lead">You talk to a main agent. It does the running about.</p>
-        <dl class="does">
-          <div><dt>It splits the job</dt><dd>You see how it would divide the work, and nothing starts until you say go.</dd></div>
-          <div><dt>It starts the sessions</dt><dd>Each part gets its own agent, side by side, with its own copy of the repo when it needs one.</dd></div>
-          <div><dt>It passes things on</dt><dd>When one settles something the others need, they're told. When two change the same part of a file, each in its own copy, both get a mark in the list.</dd></div>
-          <div><dt>It keeps them going</dt><dd>When a part is done, it starts what was waiting for it. Ask how it's going whenever you like.</dd></div>
-        </dl>
-      </div>
-      <div class="screen" id="pic-change" style="--pc:46;--pr:13;--wc:62;--wr:11" role="img" aria-label="The main agent's conversation: it has started a session for each job you asked for."></div>
+  <section aria-labelledby="h-agents">
+    <div class="top">
+      <h2 id="h-agents"><span>Talk to one agent.</span> <span class="dim">It runs the others.</span></h2>
+      <p class="lead">You talk to a main agent. It works out how to split the job, starts a session for each part, and keeps them all going while you do something else.</p>
     </div>
+    <div class="screen" id="pic-agents" style="--pc:46;--pr:36;--wc:148;--wr:38" role="img" aria-label="InOut's window. You've asked a main agent for two things and said go ahead. It has started a session for each, and they're working in the list beside it."></div>
+    <dl class="does four">
+      <div><dt>It splits the job</dt><dd>You see how it would divide the work, and nothing starts until you say go.</dd></div>
+      <div><dt>It starts the sessions</dt><dd>Each part gets its own agent, side by side, with its own copy of the repo when it needs one.</dd></div>
+      <div><dt>It passes things on</dt><dd>When one settles something the others need, they're told. When two change the same part of a file, both get a mark in the list.</dd></div>
+      <div><dt>It keeps them going</dt><dd>When a part is done, it starts what was waiting for it. Ask how it's going whenever you like.</dd></div>
+    </dl>
   </section>
 
-  <section class="job" aria-labelledby="h-job">
-    <h2 id="h-job">One job, from ask to done.</h2>
-    <ol>
-      <li><div><h3>You ask.</h3><p>A sentence, as you'd say it. It comes back with how it would split the work.</p></div><div class="screen" id="pic-ask" style="--pc:46;--pr:8;--wc:62;--wr:7" role="img" aria-label="You ask for recipe search and faster photos. The main agent offers to run them side by side."></div></li>
-      <li><div><h3>You say go.</h3><p>The sessions get to work. Add another job while they do, or close the window and get on with your day.</p></div><div class="screen" id="pic-go" style="--pc:35;--pr:5;--wc:66;--wr:18" role="img" aria-label="A list of sessions. Three are working and one is finished."></div></li>
-      <li><div><h3>One question comes back.</h3><p>It says what was checked, gives an example and picks one, so you can answer without reading back. If an agent leaves out the example, InOut makes it try again.</p></div><div class="screen" id="pic-question" style="--pc:46;--pr:24;--wc:62;--wr:24" role="img" aria-label="A question: which recipes should come first in a search. It has what was checked, an example, and two options with the first one suggested."></div></li>
-      <li><div><h3>You answer with a key.</h3><p>Enter sends the one it suggests. You have five seconds to take it back.</p></div><div class="screen" id="pic-answer" style="--pc:46;--pr:12;--wc:62;--wr:12" role="img" aria-label="The answer, Fewest things to buy first, with an undo key."></div></li>
-      <li><div><h3>It's done.</h3><p>Here the main agent has merged the parts and run the tests. Now it asks before it pushes.</p></div><div class="screen" id="pic-done" style="--pc:46;--pr:4;--wc:62;--wr:4" role="img" aria-label="The main agent says all three are done and merged, and asks whether to push."></div></li>
-    </ol>
+  <section class="ruled" aria-labelledby="h-decisions">
+    <div class="top">
+      <h2 id="h-decisions"><span>Only what's yours</span> <span class="dim">comes back to you.</span></h2>
+      <p class="lead">A question waits in one place until you get to it. It makes sense on its own, so you don't have to read back through what an agent was doing.</p>
+    </div>
+    <div class="beside">
+      <div class="screen" id="pic-question" style="--pc:46;--pr:24;--wc:62;--wr:24" role="img" aria-label="A question: which recipes should come first in a search. It has what was checked, an example, and two options with the first one suggested."></div>
+      <div>
+        <dl class="does">
+          <div><dt>What was checked</dt><dd>So you aren't asked what the agent could have looked up.</dd></div>
+          <div><dt>An example</dt><dd>What would happen, with real things in it. If an agent leaves it out, InOut makes it try again.</dd></div>
+          <div><dt>A pick, and why</dt><dd>Enter sends the one it suggests. You have five seconds to take it back.</dd></div>
+        </dl>
+        <div class="screen" id="pic-answer" style="--pc:46;--pr:12;--wc:62;--wr:12" role="img" aria-label="The answer, Fewest things to buy first, with an undo key."></div>
+      </div>
+    </div>
   </section>
 
   <section class="band trust" aria-labelledby="h-trust">
     <div class="two">
       <div>
-        <h2 id="h-trust">How far you trust it is up to you.</h2>
-        <p class="lead">Have every choice brought to you, or only the ones that can't be undone. Set it for a project or a single session, and change it with one key.</p>
-        <label for="range" class="hidden">What it decides without you</label>
+        <h3 id="h-trust"><span>You set how much comes back.</span> <span class="dim">Project by project.</span></h3>
+        <p>Have every choice in a project brought to you, or only the ones that can't be undone. One session can have its own setting too.</p>
+        <label for="range" class="hidden">What the project's sessions decide without you</label>
         <input id="range" type="range" min="1" max="4" step="1" value="2">
         <div class="ends" aria-hidden="true"><span>Nothing</span><span>Everything it can</span></div>
         <ul id="sift"></ul>
       </div>
       <div>
         <div class="screen" id="pic-trust" style="--pc:42;--pr:15;--wc:60;--wr:14" role="img" aria-label="InOut's box with two sliders: what it decides without you, and how it tells you when it's stuck."></div>
-        <p class="tells">When it's stuck on you, it can <span id="tells"></span></p>
+        <p class="tells">When one is stuck on you, it can <span id="tells"></span></p>
         <p>What agents settle themselves is written down, and you can overrule it. At every step they're told to ask before a push, a pull request, a deploy or a message to somebody.</p>
       </div>
     </div>
   </section>
 
-  <section class="back" aria-labelledby="h-back">
-    <h2 id="h-back">What you get back.</h2>
-    <div class="two">
-      <dl class="does big">
-        <div><dt>More than one thing at a time</dt><dd>Search, photos and sign-in, built side by side. Hand over the next job before the last one's finished.</dd></div>
-        <div><dt>One place to look</dt><dd>No hunting through terminals. Whatever needs you is purple, and one key takes you to it.</dd></div>
-        <div><dt>The freedom to walk away</dt><dd>Close the window and the work carries on. Restart the computer, and when you open InOut your Claude sessions pick up where they were.</dd></div>
-        <div><dt>The last word</dt><dd>You spend your time on what the thing should do, and agents spend theirs building it.</dd></div>
+  <section class="ruled" aria-labelledby="h-projects">
+    <div class="top">
+      <h2 id="h-projects"><span>Put a project down.</span> <span class="dim">Pick it up any day.</span></h2>
+      <p class="lead">Each piece of work is a project, with its own main agent, sessions, forum, board and notes. Run several at once. When you come back to one, ask its main agent where it got to.</p>
+    </div>
+    <div class="screen" id="pic-projects" style="--pc:46;--pr:36;--wc:148;--wr:38" role="img" aria-label="InOut's window. The list on the left has three projects. In Garden notes, the main agent has been asked where it got to and says what's done, what's halfway, and that nothing is waiting."></div>
+    <div class="beside">
+      <div class="screen" id="pic-forum" style="--pc:46;--pr:13;--wc:82;--wr:13" role="img" aria-label="The project's forum. One session has posted when a frost warning goes out, and another has asked it a question and been answered."></div>
+      <dl class="does">
+        <div><dt>A forum, where sessions tell each other</dt><dd>When one settles something, it posts it, and the sessions it affects are told. Each post says in a line what it means for you.</dd></div>
+        <div><dt>A board, for what comes later</dt><dd>You and the agents add cards for ideas that aren't being done now.</dd></div>
+        <div><dt>One list, for all of it</dt><dd>It shows which projects are working and which need you. Press two keys and pick one to go there.</dd></div>
       </dl>
-      <div>
-        <div class="screen" id="pic-back" style="--pc:31;--pr:16;--wc:66;--wr:16" role="img" aria-label="InOut's list of projects. One session has a question, marked in purple, and the others are working."></div>
-        <p class="small" id="made">InOut is made this way too: a main agent runs the sessions that build it.</p>
-      </div>
     </div>
   </section>
 
-  <section id="yours" aria-labelledby="h-yours">
-    <h2 id="h-yours">Make it yours.</h2>
-    <p class="lead">Pick a theme. The windows on this page are in it too.</p>
+  <section id="yours" class="ruled" aria-labelledby="h-yours">
+    <div class="top">
+      <h2 id="h-yours"><span>Make it yours.</span> <span class="dim">Start with the colours.</span></h2>
+      <p class="lead">Pick a theme, and this page and every window on it change too.</p>
+    </div>
     <div id="picker"></div>
-    <div class="two settings">
-      <dl class="does">
-        <div><dt>Keys</dt><dd>Any action can have a key, and you pick which.</dd></div>
-        <div><dt>Roles</dt><dd>Planner, builder, reviewer, writer and more. Each is a text file you can edit, with its own model if you like.</dd></div>
-        <div><dt>Plugins</dt><dd><a href="https://github.com/a-machin/inout/blob/main/docs/plugins.md">Write one</a> in any language to add actions, panels and tools for Claude.</dd></div>
-        <div><dt>Token use</dt><dd>One setting turns down what InOut itself uses of your plan. On low, every question waits for you.</dd></div>
-      </dl>
+    <div class="beside">
       <div>
         <div class="screen" id="pic-settings" style="--pc:50;--pr:18;--wc:50;--wr:18" role="img" aria-label="InOut's settings, showing the keys for each action."></div>
         <p class="small">Or ask any session: "make my theme Nord". Changes are listed, and you can undo them.</p>
       </div>
+      <dl class="does">
+        <div><dt>Close the window</dt><dd>The work carries on. After a restart, your Claude sessions pick up where they were when you open InOut.</dd></div>
+        <div><dt>Side by side</dt><dd>Put two or more tabs next to each other, such as a main agent and a shell.</dd></div>
+        <div><dt>Keys</dt><dd>Any action can have a key, and you pick which.</dd></div>
+        <div><dt>Roles</dt><dd>Planner, builder, reviewer, writer and more. Each is a text file you can edit, with its own model if you like.</dd></div>
+        <div><dt>Plugins</dt><dd><a href="https://github.com/a-machin/inout/blob/main/docs/plugins.md">Write one</a> in any language to add actions, panels and tools for Claude.</dd></div>
+      </dl>
     </div>
   </section>
 
+  <section class="ruled" aria-labelledby="h-questions">
+    <div class="top">
+      <h2 id="h-questions"><span>Questions.</span> <span class="dim">Before you install it.</span></h2>
+    </div>
+    <div class="asked">
+      <details><summary>Does it only work with Claude Code?</summary><p>Main agents and decisions, which is most of this page, need <a href="https://claude.com/claude-code">Claude Code</a>. Plain shells and <a href="https://github.com/a-machin/inout/blob/main/docs/agents.md">other agents</a> run in tabs too. Codex is set up, but hasn't been tried in a real session yet.</p></details>
+      <details><summary>What happens when I close the window?</summary><p>Your agents keep working, and everything is where you left it when you open InOut again. If the computer sleeps, they stop until it wakes. After a restart, Claude sessions carry on their conversations when you next open InOut, and other tabs open as a fresh shell in the same folder.</p></details>
+      <details><summary>Does it push without asking?</summary><p>Agents are told to ask before a push, a pull request, a deploy or a message to somebody, however much you let them decide. That's an instruction and not a lock. If you need a lock, use Claude Code's own permissions, or protect the branch where you host it.</p></details>
+      <details><summary>What does it cost of my plan?</summary><p>Your sessions use what they'd use anywhere, and several at once use it faster. InOut adds some of its own, such as a short summary after each turn and a check of each question. <a href="https://github.com/a-machin/inout/blob/main/docs/what-it-touches.md#what-it-uses-of-your-claude-plan">The full list</a> says what, and one setting, "InOut's token use", turns most of it off.</p></details>
+      <details><summary>How do I take it out?</summary><p>In <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">five short steps</a>. They cover the hooks it added to Claude Code's settings and the folders it keeps its own things in.</p></details>
+    </div>
+    <p class="small" id="made">InOut is built with InOut: a main agent runs the sessions that make it.</p>
+  </section>
+
   <section class="install band" id="install" aria-labelledby="h-install">
-    <h2 id="h-install">Put it to work.</h2>
+    <div class="top"><h2 id="h-install">Put it to work.</h2></div>
     <div class="line"><pre tabindex="0" aria-label="Install command"><code class="command"><span>curl -fsSL</span> <span>https://raw.githubusercontent.com</span><wbr><span>/a-machin/inout/main/install.sh</span> <span>| sh</span></code></pre><button type="button" class="copy" hidden>Copy</button></div>
     <dl class="three">
       <div><dt>What it needs</dt><dd>A Mac or Linux (arm64 or amd64) and <code>curl</code>. Main agents and decisions need <a href="https://claude.com/claude-code">Claude Code</a> and use your plan, and several sessions at once use it faster. Plain shells and other agents run in tabs too.</dd></div>
-      <div><dt>It's new</dt><dd>This is the first release. It's been used mostly on a Mac, and hasn't been tested on Linux yet. Windows isn't supported.</dd></div>
+      <div><dt>How far along it is</dt><dd>It's new, and changes often. It's been used mostly on a Mac, and hasn't been tested on Linux yet. Windows isn't supported.</dd></div>
       <div><dt>What it touches</dt><dd>Setup adds hooks to Claude Code's settings. The README has <a href="https://github.com/a-machin/inout#what-it-changes-on-your-computer">everything it changes</a>, and <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">how to take it out</a>.</dd></div>
     </dl>
   </section>

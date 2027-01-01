@@ -105,10 +105,9 @@
 
   // ---- The window at the top ----
 
-  const SPEED = 1.5, WAIT = 12000;
-  const stage = new Screen(id('stage')), strip = new Screen(id('strip'));
-  const SESSIONS = { x: 31, w: 35 };
-  const SAYS = [
+  // What can be tried. Each plays part of a recording: from one moment to
+  // another, each a mark in it or milliseconds.
+  const DAY = [
     [0, 'You ask for two things in one sentence.'],
     ['plan', 'It shows how it would split them, and waits for your go.'],
     [11500, 'Each job gets its own session, working side by side.'],
@@ -116,67 +115,114 @@
     [22000, 'Ask how it\'s going whenever you like.'],
     ['asked', 'One question is yours. Pick an answer:'],
     ['sent', 'Sent, with five seconds to take it back.'],
-    [37500, 'The answer goes to the session, and the work carries on.'],
-    [46000, 'Tested and merged. It asks before it pushes.'],
-    [51000, 'Done. What\'s next?'],
+    ['told', 'The answer goes to the session, and the work carries on.'],
+    ['merged', 'Tested and merged. It asks before it pushes.'],
+    ['pushed', 'Done. What\'s next?'],
   ];
-  let clock = 0, playing = false, waited = 0, answer = '', seen = true, last = 0, kind = '', caption = '', buttons = '';
-  const name = () => `${narrow.matches ? 'phone' : 'wide'}-${answer || 'fewest'}`;
-  const rec = () => S[name()];
-  // What the window at the top needs for an answer: on a phone, the sessions too.
-  const needs = which => Promise.all(narrow.matches ? [load('phone-' + which), load('lists-' + which)] : [load('wide-' + which)]);
-  const asking = () => !answer && clock >= rec().marks.asked;
+  const TRIES = {
+    hand: { name: 'Hand over a job', what: 'day', from: 0, to: 28300, says: DAY },
+    answer: { name: 'Answer a question', what: 'day', from: 28300, to: 'end', says: DAY },
+    slider: { name: 'Turn the slider', what: 'slider', from: '2', to: '2', says: [[0, 'How much your project settles without you is yours to set.']] },
+    projects: { name: 'Switch project, ask where it is', what: 'projects', from: 0, to: 'end', says: [
+      [0, 'Three projects, each with its own main agent.'], ['picker', 'Two keys, and the start of a name.'],
+      ['there', 'You\'ve been away from this one. Ask where it got to.'], ['forum', 'Its forum has what the sessions told each other.']] },
+  };
+  const SPEED = 1.5;
+  const stage = new Screen(id('stage')), strip = new Screen(id('strip'));
+  const SESSIONS = { x: 31, w: 35 };
+  let tab = 'hand', clock = 0, playing = false, answer = '', stop = '2', seen = true, last = 0, caption = '', buttons = '';
+  // Until something is pressed, it goes on from handing over a job to the question.
+  let story = true;
+  const size = () => narrow.matches ? 'phone' : 'wide';
+  const names = (which = answer || 'fewest') => TRIES[tab].what === 'day' ? [`${size()}-${which}`, ...narrow.matches ? ['lists-' + which] : []] : [`${size()}-${TRIES[tab].what}`];
+  const needs = which => Promise.all(names(which).map(load));
+  const rec = () => names().every(n => S[n]) && S[names()[0]];
+  const when = (r, t) => typeof t === 'number' ? t : t === 'told' ? r.marks.sent + 6000 : t === 'merged' ? r.marks.end - 8000 : t === 'pushed' ? r.marks.end - 1500 : r.marks[t] ?? 0;
+  const asking = () => tab === 'answer' && !answer && rec() && clock >= rec().marks.asked;
+  const over = () => clock >= when(rec(), TRIES[tab].to);
 
+  id('tries').innerHTML = Object.entries(TRIES).map(([k, t]) => `<button type="button" data-try="${k}">${t.name}</button>`).join('');
   function draw() {
-    if (!rec() || narrow.matches && !S['lists-' + (answer || 'fewest')]) return;
-    const r = rec(), ms = Math.min(clock, r.marks.end);
+    for (const b of id('tries').children) b.setAttribute('aria-pressed', b.dataset.try === tab);
+    const r = rec();
+    if (!r) return;
+    const t = TRIES[tab], ms = tab === 'slider' ? r.marks[stop] : Math.min(clock, when(r, t.to));
     stage.show(r).at(ms);
-    if (narrow.matches) {
-      const w = S['lists-' + (answer || 'fewest')], y = rowWith(w, ms, 'SESSIONS ');
-      strip.show(w, { ...SESSIONS, y, h: 5 }).at(ms);
+    id('strip').hidden = t.what !== 'day';
+    if (narrow.matches && t.what === 'day') {
+      const w = S[names()[1]];
+      strip.show(w, { ...SESSIONS, y: rowWith(w, ms, 'SESSIONS '), h: 5 }).at(ms);
     }
-    const now = SAYS.findLast(([t]) => ms >= (typeof t === 'string' ? r.marks[t] : t))[1];
+    const now = t.says.findLast(([at]) => ms >= when(r, at))[1];
     if (now !== caption) id('caption').textContent = caption = now;
-    const over = clock >= r.marks.end;
-    const want = asking() ? '<button type="button" data-do="fewest" class="go"><kbd>1</kbd> Fewest to buy</button><button type="button" data-do="highest"><kbd>2</kbd> Highest rated</button>'
-      : `<button type="button" data-do="play">${over ? 'Play again' : playing ? 'Pause' : 'Play'}</button>`;
+    const want = tab === 'slider' ? '<label id="stops"><span class="hidden">How much is settled without you</span><input type="range" min="1" max="4" step="1"><span aria-hidden="true"><i>Nothing</i><i>Everything it can</i></span></label>'
+      : asking() ? '<button type="button" data-do="fewest" class="go"><kbd>1</kbd> Fewest to buy</button><button type="button" data-do="highest"><kbd>2</kbd> Highest rated</button>'
+      : `<button type="button" data-do="play">${over() ? 'Play again' : playing ? 'Pause' : 'Play'}</button>`;
     if (want !== buttons) {
       const had = id('controls').contains(document.activeElement);
       id('controls').innerHTML = buttons = want;
-      if (had) id('controls').firstElementChild.focus({ preventScroll: true });
+      if (tab === 'slider') id('controls').querySelector('input').value = stop;
+      else if (had) id('controls').firstElementChild.focus({ preventScroll: true });
     }
-    id('stage').classList.toggle('asks', asking());
+    id('stage').classList.toggle('asks', !!asking());
+  }
+  const fail = () => { id('caption').textContent = caption = "That didn't load. Press it to try again."; };
+  async function go(k, play = !still.matches) {
+    tab = k;
+    answer = '';
+    playing = false;
+    draw();
+    await needs();
+    if (tab !== k) return;
+    const t = TRIES[k], r = rec();
+    // Without motion it shows where each one gets to.
+    clock = when(r, play ? t.from : k === 'answer' ? 'asked' : k === 'projects' ? 'told' : t.to);
+    if (k === 'projects' && !play) clock = r.marks.told;
+    playing = play && k !== 'slider';
+    draw();
+    if (k === 'answer') needs('highest').catch(() => {});
   }
   async function reply(which) {
     if (!asking()) return;
     await needs(which).catch(() => { which = 'fewest'; });
     if (!asking()) return;
+    story = false;
     answer = which;
-    clock = rec().marks.asked;
-    playing = true;
+    clock = still.matches ? rec().marks.end : rec().marks.asked;
+    playing = !still.matches;
     draw();
   }
   function tick(now) {
     const by = Math.min(now - last, 250);
     last = now;
-    if (playing && seen && !document.hidden && rec()) {
-      if (asking()) {
-        waited += by;
-        if (waited > WAIT) reply('fewest');
-      } else {
-        clock += by * SPEED;
-        if (!answer && clock >= rec().marks.asked) { clock = rec().marks.asked; waited = 0; needs('highest').catch(() => {}); }
-        if (clock >= rec().marks.end) playing = false;
+    if (playing && seen && !document.hidden && rec() && !asking()) {
+      clock += by * SPEED;
+      if (tab === 'answer' && !answer) clock = Math.min(clock, rec().marks.asked);
+      if (over()) {
+        if (story && tab === 'hand') { go('answer'); } else playing = false;
       }
       draw();
     }
     requestAnimationFrame(tick);
   }
+  id('tries').addEventListener('click', e => {
+    const k = e.target.dataset.try;
+    if (!k) return;
+    story = false;
+    const row = id('tries'), b = e.target; // on a phone they're one row that scrolls
+    row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: still.matches ? 'auto' : 'smooth' });
+    go(k).catch(fail);
+  });
+  id('controls').addEventListener('input', e => {
+    stop = e.target.value;
+    draw();
+  });
   id('controls').addEventListener('click', e => {
     const b = e.target.closest('[data-do]');
     if (!b) return;
     if (b.dataset.do !== 'play') return reply(b.dataset.do);
-    if (clock >= rec().marks.end) { clock = 0; answer = ''; playing = true; } else playing = !playing;
+    if (over()) return go(tab, true).catch(fail);
+    playing = !playing;
     draw();
   });
   // The options in the window can be pressed too.
@@ -189,12 +235,9 @@
     else if (i >= one && one > 0 && i < two) reply('fewest');
   });
   new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; }, { threshold: .1 }).observe(id('stage'));
-  const begin = () => needs(answer || 'fewest').then(draw, () => { id('caption').textContent = "The window didn't load. Reload the page to try again."; });
-  narrow.addEventListener('change', begin);
-  begin().then(() => {
-    if (still.matches && rec()) { clock = rec().marks.asked; draw(); }
-    requestAnimationFrame(now => { last = now; if (!still.matches) setTimeout(() => { playing = true; draw(); }, 900); tick(now); });
-  });
+  narrow.addEventListener('change', () => needs().then(draw, fail));
+  go('hand').catch(fail);
+  requestAnimationFrame(now => { last = now; tick(now); });
 
   // ---- Pieces of it, beside the words ----
 
@@ -202,28 +245,25 @@
   // moment that's so long after a mark.
   function piece(el, rec, [mark, more], from, to, { x = 0, w = rec.cols, up = 0 } = {}) {
     const ms = (rec.marks[mark] || 0) + more, rows = rowsAt(rec, ms).map(words);
-    const y = Math.max(0, rows.findIndex(r => r.includes(from)) - up);
-    const h = typeof to === 'number' ? to : rows.findLastIndex(r => r.includes(to)) - y + 1;
+    const y = from ? Math.max(0, rows.findIndex(r => r.includes(from)) - up) : 0;
+    const h = !from ? rec.rows : typeof to === 'number' ? to : rows.findLastIndex(r => r.includes(to)) - y + 1;
     (el.screen ||= new Screen(el)).show(rec, { x, w, y, h }).at(ms);
   }
   const PIECES = {
-    change: ['fewest', ['plan', 13000], 'go ahead', 'other two'],
-    ask: ['fewest', ['plan', 900], 'let people find', 'side by side'],
-    go: ['lists', ['plan', 12500], 'PROJECTS', 'Faster photos'],
+    agents: ['fewest', ['', 27500], '', 0],
     question: ['fewest', ['asked', 0], 'Decisions · 1', '╰'],
     answer: ['fewest', ['sent', 900], '◆ Decisions', '╰'],
-    done: ['fewest', ['sent', 14000], 'Bash(npm test)', 'push it?'],
-    back: ['lists', ['asked', 0], 'EVERYTHING', 16],
     settings: ['settings', ['', 4900], 'First key of a shortcut', 18],
+    projects: ['projects', ['told', 0], '', 0],
+    forum: ['projects', ['end', 0], 'Garden notes › Forum', 13],
   };
   for (const [name, [what, ...rest]] of Object.entries(PIECES)) {
     const el = id('pic-' + name);
     const show = async () => {
-      const n = what === 'lists' ? 'lists-fewest' : what === 'settings' ? 'wide-settings' : `${narrow.matches ? 'phone' : 'mid'}-${what}`;
+      const whole = !rest[1];
+      const n = what === 'settings' ? 'wide-settings' : `${narrow.matches ? 'phone' : whole || what === 'projects' ? 'wide' : 'mid'}-${what}`;
       await load(n);
-      // A phone has room for one of the two lists.
-      if (what === 'lists' && narrow.matches) name === 'go' ? piece(el, S[n], rest[0], 'SESSIONS ', 5, SESSIONS) : piece(el, S[n], ...rest, { w: 31 });
-      else piece(el, S[n], ...rest, what === 'settings' ? { x: 38, w: 50 } : {});
+      piece(el, S[n], ...rest, what === 'settings' ? { x: 38, w: 50 } : name === 'forum' && !narrow.matches ? { x: 66, w: 82 } : {});
     };
     near(el, () => { show().catch(() => {}); narrow.addEventListener('change', () => show().catch(() => {})); });
   }
@@ -244,7 +284,7 @@
     const n = narrow.matches ? 'phone-slider' : 'mid-slider';
     await load(n);
     const r = S[n], ms = r.marks[moment];
-    const rows = rowsAt(r, ms).map(words), y = rows.findIndex(t => t.includes('Just Project harness')), x = rows[y].indexOf('╭', 1);
+    const rows = rowsAt(r, ms).map(words), y = rows.findIndex(t => t.includes('Every session in')), x = rows[y].indexOf('╭', 1);
     const bottom = rows.findIndex((t, i) => i > y && t[x] === '╰');
     trust.show(r, { x, y, w: rows[bottom].indexOf('╯', x) - x + 1, h: bottom - y + 1 }).at(ms);
   }
