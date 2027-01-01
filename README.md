@@ -6,6 +6,8 @@ InOut is a terminal app for working with several coding agents at once. It keeps
 
 *InOut with a made-up project and stand-in agents. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. The other pictures are of a narrower window, where the lists on the left shrink to a strip of symbols.*
 
+You can [try a mock-up of it in your browser](https://a-machin.github.io/inout/), with nothing to install.
+
 It's for you if you run more than one agent at a time and lose track of which one asked you something. If you use one agent in one terminal, you probably don't need it. It keeps programs running as tmux does, and also knows what each agent is doing.
 
 - **You see what needs you.** A session that asks a question or wants permission turns purple, and one key takes you to it.

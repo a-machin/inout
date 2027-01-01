@@ -320,7 +320,7 @@
     if (put('.strip', strip()) || moved) $('.out').scrollTop = 1e6;
     $('.strip').classList.toggle('on', s.pane);
     put('.bottom', s.pane ? paneKeys() : `${button('menu', '', '', cap('^b') + ' more keys')}${s.before ? button('back', '', 'extra', cap('^b tab') + ' previous session') : ''}<span class="right n">` +
-      (all.length ? button('needs', '', 'n', `● ${all.length} need${all.length > 1 ? '' : 's'} you <span class="keyonly">${cap('^⇧g')}</span> go to it`) : '') + '</span>');
+      (all.length ? button('needs', '', 'n', `● ${all.length} need${all.length > 1 ? '' : 's'} you <span class="keyonly">${cap('^⇧g')}</span><span class="touch">·</span> go to it`) : '') + '</span>');
     const on = s.toast && s.sessions[s.toast];
     put('.layer', (on && !s.palette ? button('go', s.toast, 'toast', `<span class="n">${on.state === 'decides' ? '◆' : '●'} <b>${on.name}</b> · needs you</span><br><span class="m">${on.state === 'decides' ? QUESTION.title : 'Claude needs your permission to run ' + on.command}</span>`) : '') +
       (s.menu ? `<div class="over menu">${MENU_WORDS.map(([k, w]) => button('key', k, '', `<span class="cap">${k}</span>${w}`)).join('')}</div>` : ''));

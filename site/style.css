@@ -127,6 +127,11 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 2rem; border-top: 
   .typing { display: none; }
   #mock button { min-height: 2.2rem; }
   #mock .cap, .keyonly { display: none; }
+  /* Without their keys these would look like plain words. */
+  .bottom { min-height: 3rem; }
+  #mock .bottom button, #mock .strip .ask:not(.m) { background: var(--button); border: 1px solid var(--border); border-radius: 4px; padding: .2rem .7rem; }
+  #mock .bottom button:not(.n) { color: var(--text); }
+  #mock .strip { padding-bottom: .6rem; }
   #mock input { font-size: 16px; }
   nav a, footer a { padding: .6rem 0; }
 }
