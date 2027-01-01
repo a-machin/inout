@@ -50,7 +50,7 @@ const (
 type listRow struct {
 	Kind                          listRowKind
 	Tab                           string // session / harness / forum / board / notes tab id; "" for text and headings
-	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished", or a stage's (bayGroup)
+	Group                         string // heading id for folding: "repo", "servers", "sessions", "waiting", "working", "finished", or a stage's (bayGroup)
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
@@ -202,8 +202,10 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 // two sentences of the length its main agent is asked for.
 const maxAboutRows = 5
 
-// projectRows is the project view: its name, its summary (projectsummary.go), REPO when it's in one (repocolumn.go), PROJECT with the Project
-// harness, Notes, Forum and Board, then SESSIONS. Text is wrapped to w cells.
+// projectRows is the project view: its name, its summary (projectsummary.go) and
+// buttons, the Project harness, Notes and Forum (and Board when it's in no repo),
+// REPO when it's in one (repocolumn.go), then SESSIONS. Text is wrapped to w
+// cells. The block's title is the PROJECT heading over them.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
@@ -224,10 +226,12 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		level = narrowSummary
 	}
 	rows = append(rows, m.summaryRows(proj, w, level)...)
-	rows = append(rows, m.decidesRows(proj.ID, w)...)
+	if buttons := m.decidesRows(proj.ID, w); len(buttons) > 0 {
+		rows = append(rows, listRow{Kind: lrText})
+		rows = append(rows, buttons...)
+	}
 
-	rows = append(rows, repoRows(m, proj, now)...)
-	rows = append(rows, listRow{Kind: lrText}, listRow{Kind: lrHeading, Group: "project", Left: "PROJECT", Selectable: true})
+	rows = append(rows, listRow{Kind: lrText})
 
 	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: projectHarnessName, Selectable: true,
 		Right: m.rowKey(keys.Harness)}
@@ -238,13 +242,14 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		hr.Right = strings.Join(strings.Fields(hr.Right+" "+strings.Join(badges, " ")+" "+state), " ")
 	}
 	if !isHome(proj) {
-		rows = append(rows, hr) // in a repo's home it's the repo's, over PROJECT
+		rows = append(rows, hr) // in a repo's home it's the repo's, under REPO
 	}
 	rows = append(rows, notesRowOf(m, proj.ID), forumRowOf(m, proj))
 	if repoOf(proj) == "" {
 		rows = append(rows, boardRowOf(m, proj))
 	}
 
+	rows = append(rows, repoRows(m, proj, now)...)
 	rows = append(rows, serverRows(m, proj)...)
 	rows = append(rows, listRow{Kind: lrText})
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}

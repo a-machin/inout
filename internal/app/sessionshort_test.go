@@ -25,6 +25,9 @@ func TestShortSessionBlock(t *testing.T) {
 	if got, want := shortText(f, 60), "wiring the keys\n◌ working · step 5 of 8 · context 40%"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
+	if got := shortText(f, 33); strings.Contains(got, "40%") || !strings.Contains(got, "working · step 5 of 8") {
+		t.Errorf("with no room for \"context 40%%\" it's %q", got)
+	}
 	f.Tab.Record.Now = ""
 	if got := shortText(f, 60); !strings.HasPrefix(got, "step 5\n") {
 		t.Errorf("with nothing said it's its step: %q", got)

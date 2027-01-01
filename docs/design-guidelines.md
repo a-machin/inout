@@ -9,7 +9,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 | Level | Examples | In the main area | In a float |
 |---|---|---|---|
 | Global | main harness, decisions, notifications, global shells | the main harness, from its row in column 1 | the global float, `ctrl+\|` |
-| Repo | the repo's main agent and its board | the repo's heading in column 1, and its row under REPO in column 2, in every project of the repo | the first tabs of the project float |
+| Repo | the repo's main agent and its board | the repo's heading in column 1, and its row under REPO in column 2, in every project of the repo | the last permanent tabs of the project float |
 | Project | the project's harness, forum, notes, project shells (and the board, for a project in no repo) | its row in column 2 | the project float, `ctrl+\` |
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 

@@ -83,12 +83,9 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[0]; r.Left != "Decisions revamp" || !r.Bold {
 		t.Errorf("first row %+v, want the project's name in bold", r)
 	}
-	i := slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrHeading })
-	if i < 2 || slices.ContainsFunc(rows[1:i], func(r listRow) bool { return !r.Summary }) {
+	i := slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrHarness }) - 1
+	if i < 1 || slices.ContainsFunc(rows[1:i+1], func(r listRow) bool { return !r.Summary }) {
 		t.Fatalf("the project's summary isn't under its name: %q", colLefts(rows))
-	}
-	if r := rows[i]; r.Kind != lrHeading || r.Left != "PROJECT" || !r.Selectable {
-		t.Errorf("project heading %+v", r)
 	}
 	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Project harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
 		t.Errorf("harness row %+v", r)

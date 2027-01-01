@@ -16,7 +16,7 @@ import (
 func summaryOf(h *harness) []string {
 	var out []string
 	for _, r := range colRows(h) {
-		if r.Summary && r.Kind == lrSummary {
+		if r.Kind == lrSummary {
 			out = append(out, strings.TrimLeft(r.Symbol+" "+r.Left, " "))
 		}
 	}
@@ -64,10 +64,8 @@ func TestSummaryOfSeveralSessions(t *testing.T) {
 		"◆ 2 decisions wait. Holding up 1A1",
 		"Keep old plans?",
 		"● 1B1 needs you: sign in",
-		"◌ 1C1 List",
-		"◌ 1D1 Photos",
+		"◌ 2 building",
 		"✓ Save a recipe · 11:00",
-		"✓ Sign in · 10:00",
 		"Next: Swap a meal")
 }
 
@@ -88,7 +86,7 @@ func TestSummaryOfOneAgent(t *testing.T) {
 		// A second session, and it's the project's own.
 		two := protocol.TabInfo{ID: "c", Name: "Checker", Title: "Checker", ProjectID: "p", Kind: "claude", State: "working", Running: true, Since: agoAt(time.Minute)}
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{one, two}, Projects: []protocol.ProjectInfo{p}, Project: "p"})
-		if got := strings.Join(summaryOf(h), "\n"); strings.Contains(got, "steps done") || !strings.Contains(got, "0 of 3 done, 1 going") || !strings.Contains(got, "◌ Checker") {
+		if got := strings.Join(summaryOf(h), "\n"); strings.Contains(got, "steps done") || !strings.Contains(got, "0 of 3 done, 1 going") || !strings.Contains(got, "◌ 2 building") {
 			t.Errorf("main %v, with a second session:\n%s", main, got)
 		}
 	}
@@ -119,6 +117,36 @@ func TestSummaryOfOneAgentAsking(t *testing.T) {
 	h.update(tea.WindowSizeMsg{Width: 130, Height: 40})
 	if got := strings.Join(summaryOf(h), "\n"); !strings.Contains(got, "● Builder needs you: Which shop?") {
 		t.Errorf("with no block:\n%s", got)
+	}
+}
+
+// One from another day has its day alone, so that its name has the room, and a
+// session that has finished is counted with those at work.
+func TestSummaryFinished(t *testing.T) {
+	tabs, projects := bigProject()
+	projects[0].Finished = projects[0].Finished[:1]
+	projects[0].Finished[0].At = agoAt(30 * time.Hour)
+	tabs[4].State = "done"
+	got := strings.Join(summaryOf(colWindow(t, tabs, projects, "p")), "\n")
+	if !strings.Contains(got, "✓ Save a recipe · 14 Dec\n") || !strings.Contains(got, "◌ 1 building, 1 finished") {
+		t.Errorf("%s", got)
+	}
+}
+
+// With rows to spare there's a blank one between the parts, and never two.
+func TestSummaryHasSpaceBetweenItsParts(t *testing.T) {
+	tabs, projects := bigProject()
+	h := colWindow(t, tabs, projects, "p")
+	rows := colRows(h)
+	for i, r := range rows {
+		if r.spacer() && (i+1 == len(rows) || rows[i+1].spacer()) {
+			t.Errorf("two blank rows together at %d", i)
+		}
+	}
+	for _, first := range []string{"2 decisions wait", "2 building", projectHarnessName} {
+		if i := slices.IndexFunc(rows, func(r listRow) bool { return strings.HasPrefix(r.Left, first) }); i < 1 || !rows[i-1].spacer() {
+			t.Errorf("no blank row over %q in %q", first, colLefts(rows))
+		}
 	}
 }
 
@@ -154,8 +182,8 @@ func TestSummaryInAShortWindow(t *testing.T) {
 				t.Errorf("%v: %q is wider than %d", size, r, h.m.listWidth())
 			}
 		}
-		bar, asked := strings.Index(text, "▰"), strings.Index(text, "◆")
-		if short := size[1] == 24; short != (asked < bar) || short == strings.Contains(text, "✓") {
+		bar, needs := strings.Index(text, "▰"), strings.Index(text, "1B1 needs")
+		if short := size[1] == 24; short != (needs < bar) || short == strings.Contains(text, "✓") {
 			t.Errorf("%v:\n%s", size, text)
 		}
 	}
@@ -167,7 +195,7 @@ func TestSummaryIsNoButtonYet(t *testing.T) {
 	tabs, projects := bigProject()
 	h := colWindow(t, tabs, projects, "p")
 	was := h.m.Selection()
-	x, y := cellOf(t, h, "1C1 List")
+	x, y := cellOf(t, h, "2 building")
 	h.clicked(x, y)
 	if h.m.Selection() != was {
 		t.Errorf("a click on it went to %+v", h.m.Selection())

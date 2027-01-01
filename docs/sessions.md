@@ -53,7 +53,7 @@ A row never moves to another heading while you're using the list: not while it o
 
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window ("How much a model can hold" in Settings).
 
-The Session block, under the sessions list, is a line or two on the open session, or on a harness while its row is highlighted: what it's doing, its step of how many, and how full its context is (`◌ working 9m · step 3 of 5 · 24%`). A question or a flag shows whole. When it's the only one in its project, [the project's summary](projects.md#the-projects-summary) says what it's doing and the block doesn't say it again.
+The Session block, under the sessions list, is a line or two on the open session, or on a harness while its row is highlighted: what it's doing, its step of how many, and how full its context is (`◌ working 9m · context 24%`), which is left out when it doesn't fit, as the session's row has it. A question or a flag shows whole. When it's the only one in its project, [the project's summary](projects.md#the-projects-summary) says what it's doing and the block doesn't say it again.
 
 Click the block, or go down to it from the end of the list, and it opens to say the rest. The prefix then `O` keeps it open for every session, and again closes it. Open, it has:
 

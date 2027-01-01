@@ -2,7 +2,7 @@ package app
 
 // This file is the project's summary, at the top of the sessions list: what
 // it's for, how far it has got, the decisions and sessions that wait for the
-// user, what's being built, what finished last and what's next. It's counted from
+// user, how many are at work, what finished last and what's next. It's counted from
 // the board, the forum, the decisions and the sessions' states. With one agent
 // open its plan says how far it has got, as the project's work is then its work.
 // A fact nobody has given leaves its row out.
@@ -19,23 +19,25 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // summaryRoom is the most rows, or things, each part of the summary has.
 type summaryRoom struct {
-	about, asked, needs, building, doing, finished, next int
-	askedFirst                                           bool // the decisions go over how far it has got
+	about, asked, needs, doing, finished, next int
+	waitsFirst                                 bool // what waits for the user goes over how far it has got
 }
 
 // summaryRooms is the summary with all its rows, then in less and less room:
-// what has finished goes first, and what waits for the user stays.
+// what has finished goes first, then what's next, and what waits for the user
+// stays.
 var summaryRooms = []summaryRoom{
-	{about: maxAboutRows, asked: 2, needs: 3, building: 3, doing: 2, finished: 3, next: 1},
-	{about: maxAboutRows, asked: 2, needs: 3, building: 3, doing: 2, finished: 1, next: 1},
-	{about: 3, asked: 2, needs: 3, building: 1, doing: 1, finished: 1, next: 1},
-	{about: 2, asked: 2, needs: 2, building: 1, doing: 1, finished: 1, next: 1},
-	{about: 2, asked: 1, needs: 1, building: 1, doing: 1, next: 1, askedFirst: true},
-	{about: 1, asked: 1, needs: 1, building: 1, doing: 1, askedFirst: true},
+	{about: maxAboutRows, asked: 2, needs: 3, doing: 2, finished: 1, next: 1},
+	{about: 3, asked: 2, needs: 3, doing: 2, finished: 1, next: 1},
+	{about: 3, asked: 2, needs: 3, doing: 1, next: 1},
+	{about: 2, asked: 2, needs: 2, doing: 1},
+	{about: 2, asked: 1, needs: 1, doing: 1, waitsFirst: true},
+	{about: 1, asked: 1, needs: 1, doing: 1, waitsFirst: true},
 }
 
 // narrowSummary is the room it starts with beside the narrow projects list.
@@ -61,7 +63,7 @@ func (m *Model) onlyAgent(project string) (protocol.TabInfo, bool) {
 }
 
 // summaryRows is the summary of project p, its text wrapped to w cells, in
-// summaryRooms[level].
+// summaryRooms[level], a blank row between its parts.
 func (m *Model) summaryRows(p protocol.ProjectInfo, w, level int) []listRow {
 	room, now := summaryRooms[level], m.now()
 	agents := m.agentsIn(p.ID)
@@ -69,25 +71,32 @@ func (m *Model) summaryRows(p protocol.ProjectInfo, w, level int) []listRow {
 	if len(agents) == 1 {
 		one = &agents[0]
 	}
-	rows := aboutRows(m, p, w, room.about)
-	got, asked := gotTo(p, one, w), m.askedRows(p.ID, agents, w, room.asked)
-	if room.askedFirst {
-		got, asked = asked, got
-	}
-	rest := slices.Concat(got, asked, m.needsRows(agents, one, w, room.needs))
+	about, got := aboutRows(m, p, w, room.about), gotTo(p, one, w)
+	waits := append(m.askedRows(p.ID, agents, w, room.asked), m.needsRows(agents, one, w, room.needs)...)
+	var going []listRow
 	if one != nil {
-		rest = append(rest, doingRows(p, *one, w, room.doing, now)...)
+		going = doingRows(p, *one, w, room.doing, now)
 	} else {
-		rest = append(rest, buildingRows(p, agents, w, room.building)...)
+		going = countedRows(p, agents)
 	}
-	rest = append(rest, finishedRows(p, one, w, room.finished, now)...)
+	going = append(going, finishedRows(p, one, w, room.finished, now)...)
 	if next := nextUp(p, one); next != "" && room.next > 0 {
-		rest = append(rest, summaryRow("", "Next: "+next, w))
+		going = append(going, summaryRow("", "Next: "+next, w))
 	}
-	if len(rest) == 0 && one != nil {
-		rest = append(rest, listRow{Kind: lrSummary, Left: "No plan yet", Dim: true})
+	if one != nil && len(got)+len(waits)+len(going) == 0 {
+		got = []listRow{{Kind: lrSummary, Left: "No plan yet", Dim: true}}
 	}
-	rows = append(rows, rest...)
+	parts := [][]listRow{append(about, got...), waits, going}
+	if room.waitsFirst {
+		parts = [][]listRow{about, waits, got, going}
+	}
+	var rows []listRow
+	for _, part := range parts {
+		if len(rows) > 0 && len(part) > 0 {
+			rows = append(rows, listRow{Kind: lrText})
+		}
+		rows = append(rows, part...)
+	}
 	for i := range rows {
 		rows[i].Summary = true
 	}
@@ -214,32 +223,32 @@ func (m *Model) needsRows(agents []protocol.TabInfo, one *protocol.TabInfo, w, m
 	return rows
 }
 
-// buildingRows is the sessions at work, most at most, the last saying how many
-// more. The main agent is only among them when no other is.
-func buildingRows(p protocol.ProjectInfo, agents []protocol.TabInfo, w, most int) []listRow {
-	var names []string
-	main := false
+// countedRows is how many sessions are at work and how many have finished, those
+// that wait for the user left out, as they have rows of their own. The main agent
+// counts as neither.
+func countedRows(p protocol.ProjectInfo, agents []protocol.TabInfo) []listRow {
+	building, finished := 0, 0
 	for _, t := range agents {
-		if t.State != "working" || needsNow(t) {
-			continue
+		switch {
+		case t.ID == p.Main || needsNow(t) || t.Stuck != nil || decisionBlocked(t):
+		case t.State == "working":
+			building++
+		case t.State == "done" && !waitsNow(t):
+			finished++
 		}
-		if t.ID == p.Main {
-			main = true
-			continue
-		}
-		names = append(names, tabLabel(t))
 	}
-	if len(names) == 0 && main {
-		names = []string{"The main agent is working"}
+	symbol, words := "◌", ""
+	switch {
+	case building > 0 && finished > 0:
+		words = strconv.Itoa(building) + " building, " + strconv.Itoa(finished) + " finished"
+	case building > 0:
+		words = strconv.Itoa(building) + " building"
+	case finished > 0:
+		symbol, words = "✓", plural(finished, "session")+" finished"
+	default:
+		return nil
 	}
-	var rows []listRow
-	for i, name := range names {
-		if left := len(names) - i - 1; i == most-1 && left > 0 {
-			return append(rows, summaryRow("◌", keeping(name, ", and "+strconv.Itoa(left)+" more", w-2), w))
-		}
-		rows = append(rows, summaryRow("◌", name, w))
-	}
-	return rows
+	return []listRow{{Kind: lrSummary, Symbol: symbol, Left: words}}
 }
 
 // activeStep is the plan step of t that is under way, and its number from 1, 0
@@ -301,12 +310,17 @@ func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int, now tim
 	return wrapped("", label+": "+a.Now)
 }
 
-// finishedRows is what finished last, newest first, most at most: cards and
-// status posts, else the last step done of the one agent's plan.
+// finishedRows is what finished last, most at most: a card or a status post, with
+// its time today or else its day, or the last step done of the one agent's plan.
 func finishedRows(p protocol.ProjectInfo, one *protocol.TabInfo, w, most int, now time.Time) []listRow {
 	var rows []listRow
 	for _, f := range p.Finished[:min(most, len(p.Finished))] {
-		rows = append(rows, summaryRow("✓", keeping(cleanWhole(f.Text), " · "+clockTime(f.At, now), w-2), w))
+		at := time.Unix(f.At, 0).In(now.Location())
+		when := timetext.Day(at)
+		if when == timetext.Day(now) && at.Year() == now.Year() {
+			when = timetext.Time(at)
+		}
+		rows = append(rows, summaryRow("✓", keeping(cleanWhole(f.Text), " · "+when, w-2), w))
 	}
 	if len(rows) > 0 || most == 0 || one == nil || one.Record == nil {
 		return rows
@@ -347,7 +361,7 @@ func (m *Model) squeezed(rows []listRow, w, h int) []listRow {
 	p := m.projectInfo(m.viewed())
 	var capped []listRow
 	for level := range summaryRooms {
-		s := m.summaryRows(p, w, level)
+		s := slices.DeleteFunc(m.summaryRows(p, w, level), listRow.spacer)
 		if len(rows)-n+len(s) <= h {
 			return slices.Concat(rows[:at], s, rows[at+n:])
 		}

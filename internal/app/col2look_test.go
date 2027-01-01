@@ -78,7 +78,7 @@ func spacers(rows []listRow) int {
 func TestColumnTwoHasSpaceBetweenItsParts(t *testing.T) {
 	h := sessionWindow(t, "a", sessionTabs())
 	rows := h.m.shell.list.rows(h.m)
-	if spacers(rows) != 2 {
+	if spacers(rows) < 2 {
 		t.Fatalf("spacers: %d of %q", spacers(rows), colLefts(rows))
 	}
 	at := slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrHeading })

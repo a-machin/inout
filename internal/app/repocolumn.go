@@ -268,7 +268,7 @@ func repoRows(m *Model, p protocol.ProjectInfo, now time.Time) []listRow {
 }
 
 // repoFloatTabs is the project float's own tabs in column 2's order: the
-// repo's main agent and board first for a project in a repo, and in the home
+// project's own, then its repo's main agent and board, and in the home
 // the one main agent once. Any other float's are as they are.
 func (m *Model) repoFloatTabs(f *scopeFloat, tabs []FloatTab) []FloatTab {
 	p := m.projectInfo(f.project)
@@ -276,22 +276,22 @@ func (m *Model) repoFloatTabs(f *scopeFloat, tabs []FloatTab) []FloatTab {
 	if f.scope != ProjectFloat || repo == "" {
 		return tabs
 	}
-	var first, rest []FloatTab
+	var ofRepo, rest []FloatTab
 	if home, ok := m.homeOf(repo); ok && !home.Archived && !isHome(p) {
-		first = append(first, FloatTab{Name: repoAgentTab, Mark: "✳", Title: repoAgentName(m.projects, repo), Find: (*Model).repoAgentOf})
+		ofRepo = append(ofRepo, FloatTab{Name: repoAgentTab, Mark: "✳", Title: repoAgentName(m.projects, repo), Find: (*Model).repoAgentOf})
 	}
 	for _, t := range tabs {
 		switch {
 		case t.Name == "harness" && isHome(p):
 			t.Title = repoAgentName(m.projects, repo)
-			first = append([]FloatTab{t}, first...)
+			ofRepo = append([]FloatTab{t}, ofRepo...)
 		case t.Name == protocol.TypeBoard:
-			first = append(first, t)
+			ofRepo = append(ofRepo, t)
 		default:
 			rest = append(rest, t)
 		}
 	}
-	return append(first, rest...)
+	return append(rest, ofRepo...)
 }
 
 // firstOwnTab is the tab a project's float opens on the first time: the

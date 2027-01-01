@@ -75,23 +75,20 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 		at = styledLine{{text: words, style: text}}
 	}
 	var asked styledLine
-	if d := decisionText(f.Badge); d != "" {
+	if d := decisionText(f.Badge); d != "" && !(only && openDecisions(f.Badge) > 0) {
 		style := muted
 		if openDecisions(f.Badge) > 0 {
 			style = lipgloss.NewStyle().Foreground(th.NeedsYou)
 		}
 		asked = styledLine{{text: d, style: style, act: actDecisions}}
 	}
-	context := func(lead string) styledLine {
-		n := contextPercent(t)
-		if n == 0 {
-			return nil
-		}
+	var context styledLine
+	if n := contextPercent(t); n > 0 {
 		full := text
 		if n >= 80 {
 			full = lipgloss.NewStyle().Foreground(th.Running)
 		}
-		return styledLine{{text: lead, style: muted}, {text: strconv.Itoa(n) + "%", style: full}}
+		context = styledLine{{text: "context ", style: muted}, {text: strconv.Itoa(n) + "%", style: full}}
 	}
 	join := func(parts ...styledLine) (l styledLine) {
 		for _, p := range parts {
@@ -107,9 +104,9 @@ func shortLines(th theme.Theme, f sessionFacts, w int, only bool) []styledLine {
 	}
 	var facts styledLine
 	for _, facts = range []styledLine{
-		join(state, at, context("context "), asked),
-		join(state, at, context(""), asked),
-		join(at, context(""), asked), // its row in the list has the state
+		join(state, at, context, asked),
+		join(state, at, asked), // its row in the list has the context
+		join(at, asked),        // and the state
 	} {
 		if ansi.StringWidth(facts.text()) <= w {
 			break

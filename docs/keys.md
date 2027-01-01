@@ -57,7 +57,7 @@ In the projects list itself, the moves and `1`-`9` keep the keys there, and `ent
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous session in the list, and what's over them: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous session in the list, and what's over them: the project's harness, notes and forum, the repo's main agent and board, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in the projects list: All projects, the main harness, Top level, then each project, a repo's own first |
 | `ctrl+shift+g` | Go to what needs you |
 | `ctrl+shift+d` | This session's decisions, in the decisions strip under it, and from there back to the session |

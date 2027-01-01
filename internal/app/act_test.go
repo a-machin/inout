@@ -128,14 +128,14 @@ func TestAnAgentFoldsARepoByItsHeading(t *testing.T) {
 
 func TestAnAgentFoldsAHeadingInColumnTwo(t *testing.T) {
 	h := stepWindow(t, "a1")
-	key := foldKey(h.m, "project")
-	h.done(protocol.Act{Name: "fold", Heading: "project"})
+	key := foldKey(h.m, "sessions")
+	h.done(protocol.Act{Name: "fold", Heading: "sessions"})
 	if !h.m.shell.list.folded[key] {
-		t.Error("PROJECT isn't folded")
+		t.Error("SESSIONS isn't folded")
 	}
-	h.done(protocol.Act{Name: "unfold", Heading: "PROJECT"})
+	h.done(protocol.Act{Name: "unfold", Heading: "SESSIONS"})
 	if h.m.shell.list.folded[key] {
-		t.Error("PROJECT is still folded")
+		t.Error("SESSIONS is still folded")
 	}
 }
 

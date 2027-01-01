@@ -8,7 +8,7 @@ A project is a piece of work you launch ("AB-642", "Dev Env"), holding the Claud
 
 The projects list has every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one that needs you. A repo's heading is its own project, the one with [the repo's main agent](#a-repos-main-agent), so going to the heading opens that. Click its arrow or press `space` to fold the repo: its marks then add up everything inside, and unfolded they're only its own project's. `■` in place of the arrow means it has no other projects. A repo with no main agent yet offers one on `enter` or a click, and asks first. Moving up and down the projects list switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With All projects picked, the sessions list has the sessions from every project, under Needs you, Working and Finished since you looked.
 
-In the sessions list the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt+down` and `ctrl+alt+up`), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number the sessions list shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row the sessions list shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` go through the projects list instead. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
+In the sessions list the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt+down` and `ctrl+alt+up`), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number the sessions list shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row the sessions list shows, top to bottom and round again: the project's harness, notes and forum, the repo's main agent and board, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` go through the projects list instead. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus and there's room, or what has the keys instead, such as "copy mode".
 
@@ -20,8 +20,8 @@ The sessions list starts with where the project has got to, so you don't have to
 - how far it has got: `12 of 22 done, 5 going` counts the project's own cards on the board, once one has been started
 - how many decisions wait for you, whichever session asked, with the one that has held a session up longest (`◆ 2 decisions wait. Holding up 1C1`)
 - the sessions that need you for something else, and what for
-- the sessions at work
-- what finished last, from cards moved to done and `status` posts in the forum
+- how many sessions are at work and how many have finished
+- what finished last, a card moved to done or a `status` post in the forum
 - what's next, the first card to do
 
 With one session open, or only the main agent, the project's work is that session's. So how far it has got, what's being done and what's next come from its plan. When a second one starts, the summary goes over to the project's own.
@@ -109,14 +109,13 @@ Its memory is `memory.md` in the project's folder, in InOut's state and not in t
 The sessions list has it in every project of the repo:
 
 ```
- REPO
- ✳ inout main agent        ◌
- ☐ Board               3 · 1
-
- PROJECT
  ✳ Project harness
  ✎ Notes
  # Forum
+
+ REPO
+ ✳ inout main agent        ◌
+ ☐ Board               3 · 1
 
  SESSIONS 2             +new
  1 1A1 Sending             ◌
@@ -125,7 +124,7 @@ The sessions list has it in every project of the repo:
 
 `3 · 1` on the Board row is three cards to do and one in progress. `◌` is a session that's working.
 
-Going to it from another project leaves the sessions list on that project, so its sessions, numbers and keys stay the ones you had. In the window the home is called what the repo's folder is, whatever its own name, and it can't be renamed in the projects list. Two repos in folders of the same name show the folder above too (`work/app`). Picking the home itself, on the repo's heading in the projects list, in the project picker or in search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
+Going to it from another project leaves the sessions list on that project, so its sessions, numbers and keys stay the ones you had. In the window the home is called what the repo's folder is, whatever its own name, and it can't be renamed in the projects list. Two repos in folders of the same name show the folder above too (`work/app`). Picking the home itself, on the repo's heading in the projects list, in the project picker or in search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under its forum.
 
 ### Roles
 

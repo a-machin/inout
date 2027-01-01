@@ -69,13 +69,13 @@ func (h *harness) repoFollow() []protocol.Message {
 	return sent
 }
 
-// columnRows is column 2's rows from its first heading down, the blank ones
+// columnRows is column 2's rows under the project's summary and buttons, the blank ones
 // left out, a heading as its text and any other row by its symbol and text.
 func columnRows(m *Model) []string {
 	var out []string
 	from := false
 	for _, r := range m.shell.list.rows(m) {
-		from = from || r.Kind == lrHeading
+		from = from || r.Kind == lrHeading || fixedRow(r.Kind) != ""
 		if from && !r.spacer() {
 			out = append(out, strings.TrimSpace(r.Symbol+" "+r.Left))
 		}
@@ -85,14 +85,14 @@ func columnRows(m *Model) []string {
 
 func TestRepoSectionRows(t *testing.T) {
 	for on, want := range map[string][]string{
-		"b1": {"REPO", "✳ inout main agent", "☐ Board", "PROJECT", "✳ Project harness", "✎ Notes", "# Forum",
+		"b1": {"✳ Project harness", "✎ Notes", "# Forum", "REPO", "✳ inout main agent", "☐ Board",
 			"SESSIONS 2", "beta one", "beta two"},
-		"in1": {"REPO", "✳ inout main agent", "☐ Board", "PROJECT", "✎ Notes", "# Forum", "SESSIONS 1", "in one"},
-		"s1": {"REPO", "+ No main agent · add one", "☐ Board", "PROJECT", "✳ Project harness", "✎ Notes", "# Forum",
+		"in1": {"✎ Notes", "# Forum", "REPO", "✳ inout main agent", "☐ Board", "SESSIONS 1", "in one"},
+		"s1": {"✳ Project harness", "✎ Notes", "# Forum", "REPO", "+ No main agent · add one", "☐ Board",
 			"SESSIONS 1", "solo one"},
-		"k1": {"REPO", "Its home, Old, is archived", "☐ Board", "PROJECT", "✳ Project harness", "✎ Notes", "# Forum",
+		"k1": {"✳ Project harness", "✎ Notes", "# Forum", "REPO", "Its home, Old, is archived", "☐ Board",
 			"SESSIONS 1", "kept one"},
-		"o1": {"PROJECT", "✳ Project harness", "✎ Notes", "# Forum", "☐ Board", "SESSIONS 1", "loose one"},
+		"o1": {"✳ Project harness", "✎ Notes", "# Forum", "☐ Board", "SESSIONS 1", "loose one"},
 	} {
 		h := repoWindow(t, on, 200, 60)
 		if got := columnRows(h.m); !slices.Equal(got, want) {
