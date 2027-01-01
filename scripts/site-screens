@@ -12,9 +12,10 @@
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 out=${OUT:-$repo/site/screens}
+unset OUT # the build of InOut has one too
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
-[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest mid-fewest wide-settings mid-slider phone-slider
+[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest mid-fewest wide-settings mid-slider phone-slider wide-slider wide-projects phone-projects
 work=$(mktemp -d /tmp/inout-screens.XXXXXX)
 dir=
 clean() {
