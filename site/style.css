@@ -54,7 +54,6 @@ section { padding-block: clamp(3.2rem, 8vw, 5.5rem); }
 h2 + .wide-p { margin-top: 1.2rem; }
 .note { color: var(--muted); font-size: .95rem; margin: 0 0 1.3rem; }
 .try { margin-top: 1.8rem; min-width: 0; }
-.also { font: 700 1.25rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.04em; margin: 2.8rem 0 1.7rem; }
 .only-phone { padding: 0 1.15rem; max-width: 76rem; margin: 0 auto 3.5rem; }
 @media (min-width: 60rem) { .only-phone { display: none; } }
 /* A section on a colour of its own, out to the edges of the screen. */
@@ -82,6 +81,9 @@ h2 + .wide-p { margin-top: 1.2rem; }
 }
 
 @media (max-width: 56rem) { .split .say { margin-bottom: 2.4rem; } }
+.slide .say { margin-bottom: 2.6rem; }
+.slide .say p { max-width: 44rem; }
+@media (min-width: 56rem) { .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; } .pair .panel + .panel { margin: 0; } .pair .screen { height: 17rem; } }
 
 /* A pane, with its title set in the line round it as InOut draws one. */
 .panel { --pad: 1rem; position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 1.7rem var(--pad) var(--pad); font: 400 .8125rem/1.6 var(--mono); font-stretch: 75%; transition: background-color .35s, border-color .35s; min-width: 0; }
@@ -209,6 +211,26 @@ h2 + .wide-p { margin-top: 1.2rem; }
   .swatch .lines { grid-template-columns: repeat(4, 1fr); gap: .25rem; }
   .swatch .lines i { width: auto !important; height: .7rem; }
 }
+
+/* 5. Making it yours */
+.setting + .setting { border-top: 1px solid var(--border); }
+.setting > button { display: flex; justify-content: space-between; gap: 1rem; width: 100%; background: none; border: 0; padding: .7rem 0; border-radius: 0; }
+.setting > button[aria-expanded=true] { font-weight: 700; color: var(--accent); }
+.inside { display: grid; gap: .8rem; padding: .2rem 0 1.2rem; animation: rise .35s var(--ease); }
+.choice { display: flex; flex-wrap: wrap; gap: .5rem; }
+.choice button[aria-pressed=true] { border-color: var(--accent); background: var(--open); font-weight: 700; }
+.choice.dots { display: grid; grid-template-columns: repeat(4, 2.75rem); gap: .5rem; }
+.dots button { display: grid; place-items: center; padding: 0; }
+.dots i { width: 1.2rem; height: 1.2rem; border-radius: 4px; }
+.dots button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--accent); }
+.spot { display: inline-block; width: .7em; height: .7em; border-radius: 2px; }
+.mini { display: grid; grid-template-columns: 8.6rem 1fr 1.3fr; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; min-height: 6rem; transition: grid-template-columns .4s var(--ease); font-size: .88em; }
+.mini > span { padding: .5rem; overflow: hidden; white-space: nowrap; }
+.mini > span + span { border-left: 1px solid var(--border); color: var(--muted); }
+.mini.strip { grid-template-columns: 1.7rem 1fr 1.3fr; }
+.mini.strip b { display: none; }
+@media (min-width: 40rem) { .choice.dots { grid-template-columns: repeat(8, 2.75rem); } }
+.rest .three { margin-top: 2.5rem; }
 
 /* The window, for screens that have the room */
 .window { display: none; }
