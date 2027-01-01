@@ -446,6 +446,48 @@ func (m *Model) placeColumns(r settingRow) int {
 // anotherColour is a colour's last choice.
 const anotherColour = "another colour"
 
+// placeSays is something said over an editor: in full first, and then shorter.
+type placeSays struct {
+	ways  []string
+	style lipgloss.Style
+}
+
+// placeOver is lines, the first head of them over what's in says, in most
+// lines. What's said gives way before the editor does, but each keeps a line:
+// with too few for that the setting's name goes, and then what was said first.
+// It's lines as they were when nothing would do.
+func placeOver(lines []detailLine, head int, says []placeSays, w, most int) []detailLine {
+	if len(says) == 0 {
+		return lines
+	}
+	if most <= head {
+		head-- // the name, which is the last of them
+	}
+	left := most - head
+	if left < 1 {
+		return lines
+	}
+	out := slices.Clone(lines[:head])
+	says = says[max(len(says)-left, 0):]
+	for i, s := range says {
+		room := left - (len(says) - 1 - i)
+		var in []string
+		for _, way := range s.ways {
+			if in = strings.Split(ansi.Wrap(way, w, ""), "\n"); len(in) <= room {
+				break
+			}
+		}
+		if len(in) > room {
+			in = append(in[:room-1], ansi.Truncate(strings.Join(in[room-1:], " "), w, "…"))
+		}
+		for _, one := range in {
+			out = append(out, detailLine{text: " " + s.style.Render(one)})
+		}
+		left -= len(in)
+	}
+	return out
+}
+
 // placeDetail works out the lines about the selected setting.
 func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	p, t := m.settingsPage, m.theme
@@ -506,8 +548,10 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	name := base.Foreground(t.Focus).Render(mark) + base.Foreground(t.Text).Bold(true).Render(ansi.Truncate(r.label, max(w-len(tag)-1, 1), "…"))
 	d.lines = append(d.lines, detailLine{text: fitStyled(name, l.detail.W-len(tag), base) + base.Foreground(t.Focus).Render(tag)})
 
+	head := len(d.lines)
+	const openIt = " Choose \"Open settings.json\" at the top of any group to fix it."
 	if p.broken != nil {
-		wrapped(settingsUnreadable(p.broken)+" Choose \"Open settings.json\" at the top of any group to fix it.", red)
+		wrapped(settingsUnreadable(p.broken)+openIt, red)
 	}
 	say := func() {
 		if p.said == "" {
@@ -546,6 +590,22 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		}
 		say()
 		gap()
+		if n, ok := e.(placeNeeds); ok && p.inside && l.detail.H-len(d.lines) < n.Needs() {
+			var says []placeSays
+			if p.broken != nil {
+				why := settingsUnreadable(p.broken)
+				says = append(says, placeSays{[]string{why + openIt, why, "settings.json: " + strings.TrimPrefix(why, unreadableSettings)}, red})
+			}
+			if r.wrong != "" {
+				says = append(says, placeSays{[]string{r.wrong}, red})
+			}
+			if p.said != "" && p.kept {
+				says = append(says, placeSays{[]string{p.said}, text})
+			} else if p.said != "" {
+				says = append(says, placeSays{[]string{p.said}, red})
+			}
+			d.lines = placeOver(d.lines, head, says, w, l.detail.H-n.Needs())
+		}
 		d.room = len(d.lines)
 		return d
 	}

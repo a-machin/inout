@@ -83,7 +83,7 @@ func (s *Server) runStages() {
 		case <-s.done:
 			return
 		case <-tick.C:
-			now, window := time.Now(), len(s.clientsNow()) > 0
+			now, window := time.Now(), len(s.windows()) > 0
 			if s.lookAtStages(now, window) {
 				s.resendTabs()
 			}

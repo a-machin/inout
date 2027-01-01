@@ -135,7 +135,7 @@ func TestNoChangeOfToolsIsToldOfWithNoneMissing(t *testing.T) {
 func TestPluginToolsArentAskedForAgainOnceRefused(t *testing.T) {
 	startFake(t)
 	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
-	s := &server{tab: "tab1", rulesMissing: true, toolsMissing: true}
+	s := &server{env: os.Getenv, via: usual("/"), tab: "tab1", rulesMissing: true, toolsMissing: true}
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
