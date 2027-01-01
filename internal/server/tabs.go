@@ -2454,12 +2454,13 @@ func (ts *Tabs) endUnanswered(e *entry, program int, over <-chan struct{}) {
 		}
 		return false
 	}
+	var id string
 	for closing := false; !closing; {
 		if !wait(50 * time.Millisecond) {
 			return
 		}
 		ts.mu.Lock()
-		closing = e.closing()
+		id, closing = e.tab.Record.ID, e.closing()
 		ts.mu.Unlock()
 	}
 	if killableProgram(program, holder) {
@@ -2473,7 +2474,7 @@ func (ts *Tabs) endUnanswered(e *entry, program int, over <-chan struct{}) {
 		syscall.Kill(-program, syscall.SIGKILL)
 	}
 	if proc.Started(holder).Equal(started) { // still the same one
-		log.Printf("server: tab %s was closed and its holder (pid %d) hasn't answered, so it's ended", e.tab.Record.ID, holder)
+		log.Printf("server: tab %s was closed and its holder (pid %d) hasn't answered, so it's ended", id, holder)
 		syscall.Kill(holder, syscall.SIGKILL)
 	}
 }
