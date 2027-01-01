@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -632,28 +633,80 @@ func TestKeyClashAfterThePrefix(t *testing.T) {
 	pluginEnv(t)
 	// "prefix t" is InOut's new tab.
 	dir := keyFiles("tally", "Tally", "prefix t").folder(t)
-	code, out, _ := runPlugin(t, "y\n\n", "install", dir)
+	code, out, _ := runPlugin(t, "y\nnonsense\n\n", "install", dir)
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
-	if !strings.Contains(out, "such as prefix U or ctrl+shift+y") {
-		t.Errorf("the question doesn't say what can be given:\n%s", out)
+	// Both lines that name keys to give name ones that are free, with InOut's
+	// own plugins on too.
+	question := regexp.MustCompile(`such as (prefix \S+) or (\S+),`).FindStringSubmatch(out)
+	refusal := regexp.MustCompile(`accepts \((\S+), (\S+), (prefix \S+)\)`).FindStringSubmatch(out)
+	if question == nil || refusal == nil {
+		t.Fatalf("it doesn't say what can be given:\n%s", out)
+	}
+	km := builtinKeymap(t)
+	for _, key := range slices.Concat(question[1:], refusal[1:]) {
+		after, prefixed := strings.CutPrefix(key, "prefix ")
+		a, taken := km.Direct(key)
+		if prefixed {
+			a, taken = km.AfterPrefix(after)
+		}
+		if taken {
+			t.Errorf("it suggests %s, which is taken by %s: put a free key in its place", key, a)
+		}
 	}
 	if exists(paths.Settings()) {
 		t.Error("Enter wrote settings")
 	}
 }
 
+// builtinKeymap is InOut's own keys with its built-in plugins', as they come.
+func builtinKeymap(t *testing.T) keys.Keymap {
+	t.Helper()
+	var pk []keys.PluginKey
+	var commands []keys.PluginCommand
+	// Read from their folders, as they're only registered in the whole program.
+	manifests, err := filepath.Glob("../builtin/*/inout-plugin.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range manifests {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := plugin.BuiltinManifest(plugin.Builtin{ID: filepath.Base(filepath.Dir(path)), Manifest: b, Files: os.DirFS(filepath.Dir(path))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range m.Keys {
+			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command})
+		}
+		for _, c := range m.Commands {
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Plugin: m.ID})
+		}
+	}
+	s, err := settings.Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	km := keys.Resolve(s).WithPlugins(pk, commands...)
+	if _, ok := km.AfterPrefix("D"); !ok {
+		t.Fatal("the keymap has none of the built-in plugins' keys")
+	}
+	return km
+}
+
 // A key after the prefix can be given instead, unless something has it.
 func TestKeyClashAnsweredWithAPrefixKey(t *testing.T) {
 	pluginEnv(t)
 	dir := keyFiles("tally", "Tally", "prefix t").folder(t)
-	code, out, _ := runPlugin(t, "y\nprefix f\nprefix esc\nprefix none\nnone\nctrl+n prefix none\nprefix U\n", "install", dir)
+	code, out, _ := runPlugin(t, "y\nprefix f\nprefix esc\nprefix none\nnone\nctrl+n prefix none\nprefix T\n", "install", dir)
 	if code != 0 || strings.Count(out, "is already") != 2 || strings.Count(out, "isn't a key name") != 3 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
-	if a, _ := appKeymap(t).AfterPrefix("U"); a != "tally.show" {
-		t.Errorf("prefix U is %q", a)
+	if a, _ := appKeymap(t).AfterPrefix("T"); a != "tally.show" {
+		t.Errorf("prefix T is %q", a)
 	}
 }
 
@@ -667,11 +720,11 @@ id = "tally.hide"
 title = "Tally: hide"
 
 [[keys]]
-key = "prefix U"
+key = "prefix T"
 command = "tally.hide"
 `
-	code, out, _ := runPlugin(t, "y\nprefix U\n\n", "install", files.folder(t))
-	if code != 0 || !strings.Contains(out, "prefix U is already Tally's hide") {
+	code, out, _ := runPlugin(t, "y\nprefix T\n\n", "install", files.folder(t))
+	if code != 0 || !strings.Contains(out, "prefix T is already Tally's hide") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 }
@@ -1756,18 +1809,18 @@ title = "Tally: hide"
 		answers, says  string
 		bound          map[string]string // key to command
 	}{
-		{"a key the settings give its other command", `{"keys": {"tally.hide": "prefix U"}}`, twoCommands(""),
-			"prefix U\nprefix @\n", "prefix U is already Tally's hide", map[string]string{"prefix U": "tally.hide", "prefix @": "tally.show"}},
-		{"a key the settings took its other command off", `{"keys": {"tally.hide": "prefix @"}}`, twoCommands("prefix U"),
-			"prefix U\n", "", map[string]string{"prefix U": "tally.show", "prefix @": "tally.hide"}},
+		{"a key the settings give its other command", `{"keys": {"tally.hide": "prefix T"}}`, twoCommands(""),
+			"prefix T\nprefix @\n", "prefix T is already Tally's hide", map[string]string{"prefix T": "tally.hide", "prefix @": "tally.show"}},
+		{"a key the settings took its other command off", `{"keys": {"tally.hide": "prefix @"}}`, twoCommands("prefix T"),
+			"prefix T\n", "", map[string]string{"prefix T": "tally.show", "prefix @": "tally.hide"}},
 		{"keys in another case", `{"Keys": {"new-tab": "ctrl+n"}}`, twoCommands(""),
-			"prefix U\n", "", map[string]string{"prefix U": "tally.show", "ctrl+n": "new-tab"}},
+			"prefix T\n", "", map[string]string{"prefix T": "tally.show", "ctrl+n": "new-tab"}},
 		{"a direct key that comes back", `{"keys": {"tally.show": ""}}`, twoKeys("ctrl+shift+y"),
-			"prefix U\n", "ctrl+shift+y works for it again too", map[string]string{"prefix U": "tally.show", "ctrl+shift+y": "tally.show"}},
+			"prefix T\n", "ctrl+shift+y works for it again too", map[string]string{"prefix T": "tally.show", "ctrl+shift+y": "tally.show"}},
 		{"a spare key of InOut's the settings give it", `{"keys": {"tally.show": "ctrl+|"}}`, keyFiles("tally", "Tally", "prefix t"),
 			"", "It keeps ctrl+| for that", map[string]string{"ctrl+|": "tally.show"}},
-		{"a second key after the prefix", `{}`, twoKeys("prefix U"),
-			"", "It keeps prefix U for that", map[string]string{"prefix U": "tally.show"}},
+		{"a second key after the prefix", `{}`, twoKeys("prefix T"),
+			"", "It keeps prefix T for that", map[string]string{"prefix T": "tally.show"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pluginEnv(t)
@@ -1790,18 +1843,18 @@ title = "Tally: hide"
 
 func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 	pluginEnv(t)
-	for _, files := range []pluginFiles{keyFiles("tally", "Tally", "ctrl+shift+y"), keyFiles("other", "Other", "prefix U")} {
+	for _, files := range []pluginFiles{keyFiles("tally", "Tally", "ctrl+shift+y"), keyFiles("other", "Other", "prefix T")} {
 		if code, out, errOut := runPlugin(t, "", "install", files.folder(t), "--yes"); code != 0 {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 	}
-	code, out, errOut := runPlugin(t, "y\nprefix U\nprefix @\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
-	if code != 0 || !strings.Contains(out, "prefix U is already Other's Show panel") {
+	code, out, errOut := runPlugin(t, "y\nprefix T\nprefix @\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
+	if code != 0 || !strings.Contains(out, "prefix T is already Other's Show panel") {
 		t.Fatalf("exit %d, %s:\n%s", code, errOut, out)
 	}
 	km := appKeymap(t)
-	if a, _ := km.AfterPrefix("U"); a != "other.show" {
-		t.Errorf("prefix U is %q", a)
+	if a, _ := km.AfterPrefix("T"); a != "other.show" {
+		t.Errorf("prefix T is %q", a)
 	}
 	if a, _ := km.AfterPrefix("@"); a != "tally.show" {
 		t.Errorf("prefix @ is %q", a)

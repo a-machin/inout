@@ -812,7 +812,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, reg plugin.
 		}
 		prompt := "Another key for it, or Enter for none: "
 		if strings.HasPrefix(cl.key, "prefix ") {
-			prompt = "Another key for it, such as prefix U or ctrl+shift+y, or Enter for none: "
+			prompt = "Another key for it, such as prefix T or ctrl+shift+y, or Enter for none: "
 		}
 		for {
 			fmt.Fprint(c.out, prompt)
@@ -826,7 +826,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, reg plugin.
 			}
 			own, err := keyname.ParseOwn(answer)
 			if err != nil || own.HasDirect && own.HasAfter || own.Direct == "" && own.After == "" {
-				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix U).", answer)
+				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix T).", answer)
 				continue
 			}
 			if answer = own.Direct; own.HasAfter {
