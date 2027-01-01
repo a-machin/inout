@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InOut: several coding agents in one terminal</title>
+<meta name="description" content="InOut is a terminal app for working with several coding agents at once. Try a mock-up of it in the browser.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <p class="logo"><b aria-hidden="true">⇄</b> <span>InOut</span></p>
+  <nav aria-label="Elsewhere">
+    <a href="#install">Install</a>
+    <a href="https://github.com/a-machin/inout/tree/main/docs">Docs</a>
+    <a href="https://github.com/a-machin/inout">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <h1>Several coding agents, one terminal window</h1>
+  <p class="lead">InOut is a terminal app that keeps your Claude Code sessions, other agents and shells running, and shows which are working, which have finished and which are waiting for you.</p>
+
+  <section aria-labelledby="try">
+    <div class="above">
+      <h2 id="try">Try it here</h2>
+      <p><strong>This is a mock-up</strong>, drawn by your browser with a made-up project and no real agents. It does a small part of what InOut does.</p>
+    </div>
+    <div id="mock" tabindex="0" role="group" aria-label="Mock-up of InOut. Its keys work while this has the focus, and Tab leaves it." aria-describedby="keys">
+      <noscript><p class="none">The mock-up needs JavaScript. The <a href="https://github.com/a-machin/inout#readme">README</a> has recordings of the real thing.</p></noscript>
+    </div>
+    <div class="under">
+      <p id="caption"></p>
+      <button type="button" id="play" hidden>Pause</button>
+    </div>
+    <p id="said" class="hidden" aria-live="polite"></p>
+    <p id="keys" class="keys"><span class="typing">Click in it, or use its keys: <kbd>ctrl+shift+g</kbd> goes to what needs you, <kbd>ctrl+shift+d</kbd> opens a question, <kbd>ctrl+alt+p</kbd> finds something, and <kbd>ctrl+b</kbd> lists more. If your browser keeps one of those for itself, the ones after <kbd>ctrl+b</kbd> still work.</span><span class="touch">Tap in it: a pop-up or the words at the bottom go to what needs you, and <b>more keys</b> lists the rest.</span> In its lists <span class="w" aria-hidden="true">◌</span> is working, <span class="n" aria-hidden="true">●</span> wants permission, <span class="n" aria-hidden="true">◆</span> has a question and <span class="d" aria-hidden="true">✓</span> has finished.</p>
+  </section>
+
+  <section aria-labelledby="does">
+    <h2 id="does">What it does for you</h2>
+    <ul class="does">
+      <li>
+        <h3>You see what needs you</h3>
+        <p>A session that asks a question or wants permission turns purple, and one key takes you to it.</p>
+        <button type="button" data-scene="needs">Show me</button>
+      </li>
+      <li>
+        <h3>You can answer without reading back</h3>
+        <p>A question comes with an example, its options and the one the agent would pick. Your answer goes to the session, which carries on.</p>
+        <button type="button" data-scene="answer">Show me</button>
+      </li>
+      <li>
+        <h3>Nothing stops when you close the window</h3>
+        <p>Sessions and shells carry on, and are there when you open it again.</p>
+        <button type="button" data-scene="close">Show me</button>
+      </li>
+      <li>
+        <h3>One box finds the rest</h3>
+        <p>Type a few letters of a session, a project, an action or a setting.</p>
+        <button type="button" data-scene="find">Show me</button>
+      </li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="install">
+    <h2 id="install">Install</h2>
+    <p>You need a Mac or Linux, <code>git</code>, and <a href="https://go.dev/dl/">Go</a> 1.26 or newer. Windows isn't supported. This is a first release, used mostly on a Mac so far: it's built for Linux too, but hasn't been tested there. It works best with <a href="https://claude.com/claude-code">Claude Code</a>, which is optional.</p>
+    <div class="line">
+      <pre tabindex="0" aria-label="Install command"><code id="command">git clone https://github.com/a-machin/inout ~/.local/share/inout/source &amp;&amp; ~/.local/share/inout/source/scripts/setup</code></pre>
+      <button type="button" id="copy" hidden>Copy</button>
+    </div>
+    <p>Setup connects InOut to Claude Code by adding hooks, commands Claude Code runs as it works, to its settings. The README says <a href="https://github.com/a-machin/inout#what-it-changes-on-your-computer">what it changes on your computer</a>, what it uses of your Claude plan, and <a href="https://github.com/a-machin/inout/blob/main/docs/install.md#taking-inout-out">how to take it out</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/a-machin/inout#readme">README</a>
+  <a href="https://github.com/a-machin/inout/blob/main/docs/keys.md">Every key</a>
+  <a href="https://github.com/a-machin/inout/blob/main/docs/troubleshooting.md">Troubleshooting</a>
+  <a href="https://github.com/a-machin/inout/issues">Issues</a>
+</footer>
+<script src="mock.js"></script>
+</body>
+</html>
