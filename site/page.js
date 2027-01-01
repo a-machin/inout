@@ -265,6 +265,29 @@
   dark.addEventListener('change', () => { if (!picked) { wear(first()); mark(); } });
   mark();
 
+  // ---- 5. Making it yours ----
+
+  // Names, choices and words from internal/settings/list.go, and the colours
+  // from internal/app/placekeys.go.
+  const COLOURS = [['blue', '#7dcfff'], ['pink', '#ff7eb6'], ['sand', '#d8c4a0'], ['orange', '#e8955a'], ['teal', '#73daca'], ['red', '#f7768e'], ['mint', '#b4f9f8'], ['lilac', '#c0caf5']];
+  const mine = { colour: 4, list: 0, key: 0, tokens: 1 }, yoursEl = id('yours');
+  const KEYS = ['ctrl+shift+g', 'ctrl+shift+u', 'alt+j'];
+  const choice = (act, names) => `<div class="choice">${names.map((n, i) => button(act, i, n, '', `aria-pressed="${mine[act] === i}"`)).join('')}</div>`;
+  const ROWS = [
+    ['Project colour', () => COLOURS[mine.colour][0], () => `<div class="choice dots">${COLOURS.map(([n, c], i) => button('colour', i, `<i style="background:${c}"></i><span class="hidden">${n}</span>`, '', `aria-pressed="${mine.colour === i}"`)).join('')}</div><p class="say-it"><i class="spot" style="background:${COLOURS[mine.colour][1]}"></i> <b>Recipe app</b></p>`],
+    ['Shortcuts', () => KEYS[mine.key], () => `<p>Go to what needs you</p>${choice('key', KEYS)}<p class="m">In InOut you press the keys you want. Everything it does has a row, and so does everything a plugin adds.</p>`],
+    ['Projects list', () => ['wide', 'narrow strip'][mine.list], () => `${choice('list', ['wide', 'narrow strip'])}<div class="mini ${mine.list ? 'strip' : ''}" aria-hidden="true"><span><i class="spot" style="background:${COLOURS[mine.colour][1]}"></i><b> Recipe app</b><br><i class="spot" style="background:${COLOURS[1][1]}"></i><b> Garden notes</b></span><span>Sessions</span><span>&gt; your session</span></div>`],
+    ['Roles', () => 'nine built in', () => `<p><b>Planner</b> splits the work and briefs the sessions. <b>Builder</b> builds one piece of it. <b>Reviewer</b> reads a change and reports. <b>Writer</b> drafts in your voice.</p><p class="m">Each is a text file you can edit, and can have its own model. Add your own.</p>`],
+    ["InOut's token use", () => ['low', 'high'][mine.tokens], () => `${choice('tokens', ['low', 'high'])}<p>${mine.tokens ? 'InOut writes summaries of your sessions, checks their questions before you see them, and can suggest improvements each week.' : "No summaries or weekly suggestions. Sessions don't settle anything by themselves, so every question waits for you."}</p><p class="m">What your own sessions use doesn't change, and that's usually far more.</p>`],
+  ];
+  let openRow = 0;
+  function drawYours() {
+    put(yoursEl, title('Settings') + ROWS.map(([n, v, body], i) => `<div class="setting">${button('row', i, `<span>${n}</span><span class="m">${v()}</span>`, '', `aria-expanded="${i === openRow}"`)}${i === openRow ? `<div class="inside">${body()}</div>` : ''}</div>`).join(''));
+  }
+  const set = name => i => { mine[name] = +i; drawYours(); };
+  listen(yoursEl, { row: i => { openRow = openRow === +i ? -1 : +i; drawYours(); }, colour: set('colour'), key: set('key'), list: set('list'), tokens: set('tokens') });
+  drawYours();
+
   // ---- The bar along the bottom ----
 
   const bar = id('bar'), barGo = id('bar-go');

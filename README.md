@@ -24,7 +24,7 @@ Say what to build. Decide what matters. InOut runs your coding agents in one ter
 
   ![ctrl+alt+p opens a search box over the window. Typing frost leaves one session, Frost warnings in the Garden notes project, with an offer to ask Claude under it, and enter goes to the session.](docs/images/find.gif)
 
-- **Any program works in a tab.** Claude Code gets the most from it, and main agents need it. [Other agents](docs/agents.md), such as Codex, and plain shells work too.
+- **Any program works in a tab.** Claude Code gets the most from it, and main agents need it. Plain shells and [other agents](docs/agents.md) work too. Codex is set up, but hasn't been tried in a real session yet.
 
 If you use one agent in one terminal, you probably don't need it. It's for when there are several, and you lose track of which one asked you something.
 
