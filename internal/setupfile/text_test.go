@@ -231,14 +231,11 @@ func TestWithoutSecretsIsQuickOnOddText(t *testing.T) {
 		"deep in names":      strings.Repeat("{\"pass\":\n\n", 100000),
 	} {
 		at := time.Now()
-		record.Redact(text)
-		shared := time.Since(at)
-		at = time.Now()
 		WithoutSecrets(text)
 		if took := time.Since(at); took > 10*time.Second {
-			t.Errorf("%s: %v, of which the shared check %v", name, took, shared)
-		} else {
-			t.Logf("%s: %v, of which the shared check %v", name, took, shared)
+			at = time.Now()
+			record.Redact(text)
+			t.Errorf("%s: %v, and the shared check alone %v", name, took, time.Since(at))
 		}
 	}
 }
