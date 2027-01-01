@@ -1,20 +1,21 @@
 # InOut
 
-InOut is a terminal app for working with several coding agents at once. It keeps your Claude Code sessions, other agents and shells running in the background, and shows which are working, which have finished and which are waiting for you.
+Say what to build. Decide what matters. InOut runs your coding agents in one terminal: a main agent plans the job with you and runs the sessions, and you're asked when it's yours to decide.
+
+**[Try it in your browser](https://a-machin.github.io/inout/)**: a mock-up you can play with, and nothing to install.
 
 ![Four agents are working. The one called Login page turns purple because it needs permission to run a command. ctrl+shift+g goes to it, the answer is yes, and it carries on working.](docs/images/needs-you.gif)
 
 *InOut with a made-up project and stand-in agents. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. The other pictures are of a narrower window, where the lists on the left shrink to a strip of symbols.*
 
-You can [try a mock-up of it in your browser](https://a-machin.github.io/inout/), with nothing to install.
-
-It's for you if you run more than one agent at a time and lose track of which one asked you something. If you use one agent in one terminal, you probably don't need it. It keeps programs running as tmux does, and also knows what each agent is doing.
-
-- **You see what needs you.** A session that asks a question or wants permission turns purple, and one key takes you to it.
-- **You can answer without reading back.** A session's question comes with an example, its options and the one it would pick. Your answer goes to the session, which carries on.
+- **Main agents run the job.** Say what you want in a sentence. A small job gets one session. For a bigger one, a main agent shows you how it would split the work, and once you say go it starts a session for each part. They tell each other what they've settled in the project's forum, and the main agent starts the next part when the one before it is done.
+- **Questions that make sense on their own.** A session's question says what it checked, gives an example, and sets out the options with the one it would pick. After you answer there are five seconds to undo it, and then the session carries on.
 
   ![A question waits under a session: which recipes should come first in a search. ctrl+shift+d opens it with its options, enter sends the first one, there are 5 seconds to undo it, and then the agent gets the answer and carries on.](docs/images/answer.gif)
 
+- **You set how much they decide.** From "Nothing", where you're asked everything, to "Everything it can", where a session still asks before a push, a pull request, a deploy or a message to somebody. Set it for a project or a single session. What they settle by themselves is listed, and you can overrule it. ([How it works](docs/sessions.md#how-much-a-session-decides))
+- **Themes.** 13 come with it, light and dark, or make your own from seven colours.
+- **Make it yours.** Change any key, the layout, each project's colour, the roles your agents work in and how you're told about things, in Settings or by asking a session. [Plugins](docs/plugins.md) can add the rest, and one setting, [InOut's token use](docs/settings.md), turns down what it uses of your plan.
 - **Nothing stops when you close the window.** Sessions and shells carry on, and are there when you open it again. After a restart of the computer, Claude sessions pick up their conversations.
 
   ![An agent is part-way through resizing 2400 photos. ctrl+b then d closes the window and leaves an empty shell. Typing inout opens it again: all 2400 are done, and the agent is asking to run its next command.](docs/images/close.gif)
@@ -23,8 +24,9 @@ It's for you if you run more than one agent at a time and lose track of which on
 
   ![ctrl+alt+p opens a search box over the window. Typing frost leaves one session, Frost warnings in the Garden notes project, with an offer to ask Claude under it, and enter goes to the session.](docs/images/find.gif)
 
-- **Sessions are kept by project.** Each project has its sessions, notes, a forum its agents post to, and a board. For a bigger job, a project can have a main agent: a Claude that plans it and starts the other sessions.
-- **Any program works in a tab.** Claude Code gets the most from it. [Other agents](docs/agents.md), such as Codex, and plain shells work too.
+- **Any program works in a tab.** Claude Code gets the most from it, and main agents need it. [Other agents](docs/agents.md), such as Codex, and plain shells work too.
+
+If you use one agent in one terminal, you probably don't need it. It's for when there are several, and you lose track of which one asked you something.
 
 ## Install
 
