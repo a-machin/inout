@@ -1,7 +1,6 @@
 package server
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
@@ -52,11 +51,11 @@ func keyProgramsSaid() string {
 }
 
 // versionEnd is a version at the end of a program's file, as python3.13 has.
-var versionEnd = regexp.MustCompile(`[-.]?[0-9][0-9.]*$`)
+var versionEnd = onceRegexp(`[-.]?[0-9][0-9.]*$`)
 
 // keyProgramOf is which of keyPrograms has file as its real file's name, run with args.
 func keyProgramOf(file string, args []string) (keyProgram, bool) {
-	file = versionEnd.ReplaceAllString(strings.ToLower(file), "")
+	file = versionEnd().ReplaceAllString(strings.ToLower(file), "")
 	i := slices.IndexFunc(keyPrograms, func(k keyProgram) bool { return slices.Contains(k.files, file) })
 	if i < 0 || len(args) == 0 {
 		return keyProgram{}, false

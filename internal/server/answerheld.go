@@ -82,7 +82,7 @@ func (s *Server) draftTaken(id string) {
 // "rm *". Only the cursor's row counts: above it is what ran before.
 func shellQuestion(tm *term.Term) bool {
 	rows, at := rowsOf(tm)
-	return at >= 0 && at < len(rows) && shellAsksYou.MatchString(rows[at])
+	return at >= 0 && at < len(rows) && shellAsksYou().MatchString(rows[at])
 }
 
 // bringsBack is whether text has a shell go on with a program it already had, which is
