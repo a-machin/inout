@@ -7,6 +7,7 @@ What you set for a project is now on screen as buttons, and the decisions pane s
 - **The decisions pane is about the project.** Under any session in a project, its bottom border says "Project decides:" with the slider's stops, and a click on one sets it for the whole project. Beside it are how you're told when a session is stuck ("Tells you: card") and "Project settings". Each part you can click looks like a button, and lights up under the pointer.
 - **The top of the sessions list has the same.** "Decides: easy · Tells you: card" opens the two sliders, and "Project settings" opens the project's settings page. The Session block no longer has a row for it.
 - **A session with its own setting says so.** The pane says "this session: everything it can", and a click on that changes it. Under the project's main agent it says how many sessions have their own.
+- **The decisions pane says what is decided and not a number.** Its headings say "decides the easy ones" where they said "step 2".
 
 ## Good to know
 

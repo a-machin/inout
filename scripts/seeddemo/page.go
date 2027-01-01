@@ -358,7 +358,7 @@ const (
 // sliderScene moves the two sliders of how much a project's sessions decide to
 // every stop. The page shows the box from the first mark on.
 var sliderScene = scene{Start: "Recipe app", Length: at(14), Steps: []step{
-	{At: at(.2), Keys: ctrlAltP}, {At: at(1), Keys: "how much this session decides"}, {At: at(2.5), Keys: enter}, {At: at(3.3), Keys: "\t"},
+	{At: at(.2), Keys: ctrlAltP}, {At: at(1), Keys: "how much sessions decide"}, {At: at(2.5), Keys: enter},
 	{At: at(4), Caption: "start"},
 	{At: at(4.5), Keys: left}, {At: at(5.3), Caption: "1"},
 	{At: at(5.5), Keys: right}, {At: at(6.3), Caption: "2"},
