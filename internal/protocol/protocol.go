@@ -1283,6 +1283,10 @@ type TabInfo struct {
 	// restart. It has no program to take a key, so the window holds what's
 	// typed for it until a list without this, or without the tab.
 	Returning bool `json:"returning,omitempty"`
+	// Moving is set beside Returning for one whose program runs on, and is out
+	// of reach until its holder answers, as when it moves to a new build on a
+	// busy computer.
+	Moving bool `json:"moving,omitempty"`
 	// Hints are the keys the tab's own program says work in it now (the
 	// tab-hints call), for the bottom bar, most useful first. None for a
 	// program that sends none.

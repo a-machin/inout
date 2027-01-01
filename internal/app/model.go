@@ -299,6 +299,7 @@ type Model struct {
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	openHeld     bool                   // what the float holds was typed while InOut started
 	backLeft     int                    // how many listed tabs are still to be brought back
+	backMoving   int                    // how many of those only wait for their holder (TabInfo.Moving)
 	backSince    time.Time              // since when some have been, zero for none
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string

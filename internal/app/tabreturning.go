@@ -20,16 +20,23 @@ import (
 // tabComingBack is in place of the session on screen until it's back.
 const tabComingBack = "Bringing this tab back…"
 
+// tabMoving is there instead for one whose program runs on, when it's slow to
+// answer after a move to a new build.
+const tabMoving = "Still moving this tab to the new InOut. It's running, and is back once it answers…"
+
 // backSlow is how long bringing the tabs back takes before the bottom bar
 // counts them.
 const backSlow = time.Second
 
 // countBack follows a new list of tabs, for backBar.
 func (m *Model) countBack() {
-	m.backLeft = 0
+	m.backLeft, m.backMoving = 0, 0
 	for _, t := range m.allTabs {
 		if t.Returning {
 			m.backLeft++
+			if t.Moving {
+				m.backMoving++
+			}
 		}
 	}
 	switch {
@@ -46,7 +53,21 @@ func (m *Model) backBar() string {
 	if m.backLeft == 0 || m.now().Sub(m.backSince) < backSlow {
 		return ""
 	}
+	switch {
+	case m.backMoving == 1 && m.backLeft == 1:
+		return "1 tab still moving"
+	case m.backMoving == m.backLeft:
+		return strconv.Itoa(m.backMoving) + " tabs still moving"
+	}
 	return strconv.Itoa(len(m.allTabs)-m.backLeft) + " of " + strconv.Itoa(len(m.allTabs)) + " tabs back"
+}
+
+// comingText is what's in place of tab id, which comes back.
+func (m *Model) comingText(id string) string {
+	if t, _ := m.tabInfo(id); t.Moving {
+		return tabMoving
+	}
+	return tabComingBack
 }
 
 // comesBack reports whether the server lists tab id and hasn't brought it back.

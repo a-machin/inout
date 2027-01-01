@@ -2,6 +2,7 @@ package holder
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -63,13 +64,45 @@ type Conn struct {
 	once   sync.Once
 }
 
-// Dial connects to the holder at socket and reads its Hello.
+// ErrOtherVersion is a holder that speaks a version of the protocol this build
+// doesn't know, so it can't be spoken to however long it's given.
+var ErrOtherVersion = errors.New("the holder speaks another version of the protocol")
+
+// Dial connects to the holder at socket and reads its Hello, for which it has 5
+// seconds.
 func Dial(socket string) (*Conn, error) {
 	nc, err := net.Dial("unix", socket)
 	if err != nil {
 		return nil, err
 	}
 	nc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	return greeted(nc)
+}
+
+// Wait is Dial for a holder that's slow: it gives it as long as it takes, until
+// stop is closed. It waits on the one connection, as each that a stuck holder
+// hasn't taken stays in its queue, and macOS refuses more once that's full, as
+// it does when nothing listens. The connection ends when the holder does.
+func Wait(socket string, stop <-chan struct{}) (*Conn, error) {
+	nc, err := net.Dial("unix", socket)
+	if err != nil {
+		return nil, err
+	}
+	over := make(chan struct{})
+	defer close(over)
+	go func() {
+		select {
+		case <-stop:
+			nc.SetReadDeadline(time.Unix(1, 0)) // ends the wait
+		case <-over:
+		}
+	}()
+	return greeted(nc)
+}
+
+// greeted is the connection nc once its holder has said Hello. It closes nc when
+// that goes wrong.
+func greeted(nc net.Conn) (*Conn, error) {
 	t, p, err := ReadFrame(nc)
 	if err == nil && t != Hello {
 		err = fmt.Errorf("holder sent frame type %d before Hello", t)
@@ -79,7 +112,7 @@ func Dial(socket string) (*Conn, error) {
 		err = json.Unmarshal(p, &c.hello)
 	}
 	if err == nil && c.hello.Version != WireVersion {
-		err = fmt.Errorf("holder speaks protocol version %d, this build knows %d", c.hello.Version, WireVersion)
+		err = fmt.Errorf("%w: %d, and this build knows %d", ErrOtherVersion, c.hello.Version, WireVersion)
 	}
 	if err != nil {
 		nc.Close()
