@@ -74,15 +74,15 @@ var (
 	lettered = regexp.MustCompile(`[\[(][A-Za-z][\])][a-z]`)
 )
 
-// secretWord names something secret. "code" needs a word with it, as countries have one.
-const secretWord = `(?i)(^|[^a-z])(password|passphrase|passcode|pin|otp|2fa|token|secret|(api|access|secret|private|encryption|ssh|licen[cs]e)[ _-]?key|(verification|security|auth\w*|one[- ]time|access|login|confirmation|backup|recovery|2fa|\d[- ]digit) code)\b`
+// secretAsked names something secret. "code" needs a word with it, as countries have one.
+const secretAsked = `(?i)(^|[^a-z])(password|passphrase|passcode|pin|otp|2fa|token|secret|(api|access|secret|private|encryption|ssh|licen[cs]e)[ _-]?key|(verification|security|auth\w*|one[- ]time|access|login|confirmation|backup|recovery|2fa|\d[- ]digit) code)\b`
 
 var (
 	// secretHere is a row that asks for something secret, with nothing typed after it but
 	// what hides it.
-	secretHere = regexp.MustCompile(secretWord + `('[^']*'|"[^"]*"|[^:?›'"])*[:?›]\s*(\[(input is )?hidden\])?[\s*•●▪]*$`)
+	secretHere = regexp.MustCompile(secretAsked + `('[^']*'|"[^"]*"|[^:?›'"])*[:?›]\s*(\[(input is )?hidden\])?[\s*•●▪]*$`)
 	// secretBox is a box or a step with something secret as its heading.
-	secretBox = regexp.MustCompile(`^\s*[┌╭◆].*` + secretWord)
+	secretBox = regexp.MustCompile(`^\s*[┌╭◆].*` + secretAsked)
 	// hiddenTyping is a row with nothing on it but what hides what's typed.
 	hiddenTyping = regexp.MustCompile(`^[\s*•●▪_]*$`)
 )
