@@ -54,15 +54,16 @@ section { padding-block: clamp(3.6rem, 8vw, 6rem); }
 .two > * { min-width: 0; }
 @media (min-width: 60rem) {
   .pitch { grid-template-columns: 1fr 1.15fr; gap: 3rem; align-items: start; }
-  .pitch .line code { font-size: .8rem; }
-  .pitch .line pre { padding-inline: .8rem; }
+  .pitch .line code { font-size: .71rem; letter-spacing: -.025em; }
+  .pitch .line pre { padding-inline: .8rem .4rem; }
+  .pitch .copy { padding: 0 1rem; }
   .job .screen, .two .screen { justify-self: end; margin-left: auto; }
   .hero h1 { max-width: 17ch; }
   .two { grid-template-columns: 1fr 1fr; gap: 4.5rem; align-items: center; }
 }
 
 /* A screen: rows of a terminal's letters, sized so that its columns fill it. */
-.screen { --cols: 46; --most: 1.14rem; max-width: calc(var(--cols) * .6021 * var(--most) + 2px); container-type: inline-size; background: var(--background); border: 1px solid var(--border); border-radius: 9px; overflow: hidden; padding: 0; transition: background-color .35s, border-color .35s; }
+.screen { width: 100%; --cols: 46; --most: 1.14rem; max-width: calc(var(--cols) * .6021 * var(--most) + 2px); container-type: inline-size; background: var(--background); border: 1px solid var(--border); border-radius: 9px; overflow: hidden; padding: 0; transition: background-color .35s, border-color .35s; }
 .screen > div { font: 400 min(calc(100cqw / (var(--cols) * .6021)), var(--most))/1.1642 "Screen", Menlo, monospace; height: 1.1642em; white-space: pre; overflow: hidden; font-variant-ligatures: none; letter-spacing: 0; }
 .screen .b { font-weight: 700; }
 .screen .u { text-decoration: underline; }
