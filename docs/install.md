@@ -75,6 +75,7 @@ Updating a tab moves it to the new build. Press the prefix then `L`, take "Updat
 - **What happens:** the small process that keeps the tab's program running (its holder) is swapped for the new build, and the program carries on.
 - **A forum, board or notes tab** is InOut's own program, so that starts again too, unless something is half written in it.
 - **"Update all tabs to the newest InOut"** does every tab, the floats' shells included. It starts a plugin's tab again only if its program has changed and the last key typed there was Enter.
+- **One that's slow:** on a busy computer a tab can take a while to move. It stays in the list and says it's still moving, and its program runs on. What you type for it is kept, and InOut waits for it to answer, however long that is.
 - **Which are old:** a tab on an older build has a grey `↻` before its name in the lists, and "Update all tabs to the newest InOut" in the palette says how many there are.
 - **A Claude tab whose program starts again** uses `claude --resume`, carrying on with the same conversation, only when its session id is known. Otherwise it starts with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way.
 - **A program that ignores being hung up** is stopped after 5 s.

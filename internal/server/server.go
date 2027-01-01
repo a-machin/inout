@@ -1619,7 +1619,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, About: r.About, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Stuck: stuck[r.ID], WhenStuck: r.WhenStuck, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, About: r.About, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning || tab.Moving, Moving: tab.Moving, RanBefore: r.RanBefore, Stuck: stuck[r.ID], WhenStuck: r.WhenStuck, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)
@@ -1972,7 +1972,7 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 }
 
 // holdInput has tab id's input wait in its queue until the func it returns is
-// called. It returns once what came before has been sent, or can't be yet.
+// called, and longer for one still moving then. It returns once what came before has been sent, or can't be yet.
 func (s *Server) holdInput(id string) func() {
 	held, let := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(let) })
@@ -1982,6 +1982,15 @@ func (s *Server) holdInput(id string) func() {
 		case <-let:
 		case <-in.stop:
 		case <-s.done:
+		}
+		for s.tabs.isMoving(id) { // its holder has still to answer, and would get none of it
+			select {
+			case <-time.After(20 * time.Millisecond):
+			case <-in.stop:
+				return
+			case <-s.done:
+				return
+			}
 		}
 	}) {
 		return release

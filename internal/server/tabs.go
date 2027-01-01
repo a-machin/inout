@@ -18,11 +18,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
+	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -99,6 +101,10 @@ type Tab struct {
 	// Returning is true for one Listed gives that's still to be brought back,
 	// which has only its Record.
 	Returning bool
+	// Moving is true for a listed tab whose holder runs and hasn't answered yet
+	// since its connection dropped, as when it moves to a new build on a busy
+	// Mac. InOut waits for it (waitForHolder). Not saved.
+	Moving bool
 	// Entered is when Enter was last pressed in it, by anyone. Not saved.
 	Entered time.Time
 	// Started is when an agent other than Claude last said something that
@@ -1602,6 +1608,15 @@ func (ts *Tabs) isReturning(id string) bool {
 	return ts.comingLocked(id)
 }
 
+// isMoving reports whether tab id is listed and its program is out of reach
+// until its holder answers.
+func (ts *Tabs) isMoving(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.tab.Moving
+}
+
 // someReturning reports whether any tab is still to be brought back.
 func (ts *Tabs) someReturning() bool {
 	ts.mu.Lock()
@@ -2378,8 +2393,94 @@ func (ts *Tabs) holdAside(id string, why error) {
 	}
 }
 
+// holderRetry is how long waitForHolder leaves between connections, when a
+// holder ends one and is still there.
+const holderRetry = time.Second
+
+// waitForHolder waits for the holder of listed tab e, which runs and didn't
+// answer in time (why), for as long as it takes: its program runs on, so the tab
+// stays listed, marked as moving. It gives the connection once it answers, nil
+// with no error once the holder has gone, and errLeftToNext when the server
+// stops first, as the next one tries it then. program is the tab's.
+func (ts *Tabs) waitForHolder(e *entry, program int, why error) (*holder.Conn, error) {
+	ts.mu.Lock()
+	id, first := e.tab.Record.ID, !e.tab.Moving
+	e.tab.Moving = true
+	ts.mu.Unlock()
+	if first {
+		log.Printf("server: tab %s's holder is slow to answer, so InOut waits for it: %v", id, why)
+		ts.events.push(Event{EventChanged, id})
+	}
+	over := make(chan struct{})
+	defer close(over)
+	go ts.endUnanswered(e, program, over)
+	socket := paths.HolderSocket(id)
+	for {
+		c, err := holder.Wait(socket, ts.finished)
+		switch {
+		case err == nil:
+			log.Printf("server: tab %s's holder has answered", id)
+			return c, nil
+		case ts.isClosed():
+			return nil, errLeftToNext
+		case errors.Is(err, holder.ErrOtherVersion):
+			return nil, fmt.Errorf("%w: %w", errUnreachable, err)
+		case !answers(socket):
+			return nil, nil
+		}
+		select {
+		case <-ts.finished:
+			return nil, errLeftToNext
+		case <-time.After(holderRetry):
+		}
+	}
+}
+
+// endUnanswered ends the program of tab e, and then its holder, if the user closes
+// the tab before over is closed: the holder would end it, but may never answer. The
+// program gets a hangup, and both are killed restartKillAfter later.
+func (ts *Tabs) endUnanswered(e *entry, program int, over <-chan struct{}) {
+	holder := proc.Parent(program)
+	started := proc.Started(holder)
+	if !killableProgram(program, holder) {
+		return
+	}
+	wait := func(d time.Duration) bool {
+		select {
+		case <-time.After(d):
+			return true
+		case <-over:
+		case <-ts.finished:
+		}
+		return false
+	}
+	var id string
+	for closing := false; !closing; {
+		if !wait(50 * time.Millisecond) {
+			return
+		}
+		ts.mu.Lock()
+		id, closing = e.tab.Record.ID, e.closing()
+		ts.mu.Unlock()
+	}
+	if killableProgram(program, holder) {
+		syscall.Kill(-program, syscall.SIGHUP)
+		syscall.Kill(-program, syscall.SIGCONT) // one that's stopped gets it then
+	}
+	if !wait(restartKillAfter) {
+		return
+	}
+	if killableProgram(program, holder) {
+		syscall.Kill(-program, syscall.SIGKILL)
+	}
+	if proc.Started(holder).Equal(started) { // still the same one
+		log.Printf("server: tab %s was closed and its holder (pid %d) hasn't answered, so it's ended", id, holder)
+		syscall.Kill(holder, syscall.SIGKILL)
+	}
+}
+
 // reconnect brings a tab back after its holder connection dropped: to the
-// same holder if it still answers, otherwise in a new one. It reports false
+// same holder while that runs, however long it takes to answer, otherwise in a new one. It reports false
 // when the tab is no longer listed.
 func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	ts.mu.Lock()
@@ -2388,10 +2489,14 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		ts.mu.Unlock()
 		return nil, false
 	}
-	rec := cloneRecord(e.tab.Record)
-	if e.restart != nil {
-		rec.Replacing = "" // this server's own: the restart waiting on it starts the next (see below)
+	now := func() store.TabRecord { // ts.mu must be held
+		rec := cloneRecord(e.tab.Record)
+		if e.restart != nil {
+			rec.Replacing = "" // this server's own: the restart waiting on it starts the next (see below)
+		}
+		return rec
 	}
+	rec := now()
 	reconnecting := ts.reconnecting
 	ts.mu.Unlock()
 	if reconnecting != nil {
@@ -2399,6 +2504,21 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	}
 	rec.Modes = old.Modes()
 	tm, rec, launched, _, err := ts.bringBack(rec, true, ts.waitClaudeTurn)
+	for errors.Is(err, errUnreachable) && !errors.Is(err, holder.ErrOtherVersion) {
+		var c *holder.Conn
+		c, err = ts.waitForHolder(e, old.ProgramPID(), err)
+		// It can have been a while, and it may have been renamed or moved.
+		ts.mu.Lock()
+		rec = now()
+		ts.mu.Unlock()
+		rec.Modes = old.Modes()
+		switch {
+		case c != nil:
+			tm, rec = ts.attach(c, rec)
+		case err == nil: // it has gone
+			tm, rec, launched, _, err = ts.bringBack(rec, true, ts.waitClaudeTurn)
+		}
+	}
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
@@ -2421,6 +2541,14 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	}
 	if !ts.swapTerm(id, tm, rec, launched) {
 		return nil, false
+	}
+	if !launched {
+		ts.mu.Lock()
+		closed := e.closing()
+		ts.mu.Unlock()
+		if closed { // while it had no connection to be hung up on
+			tm.Close()
+		}
 	}
 	if launched {
 		ts.mu.Lock()
@@ -2468,7 +2596,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			}
 			e.leftHalf = false
 		}
-		e.tab.Term, e.redrawn = tm, time.Now()
+		e.tab.Term, e.tab.Moving, e.redrawn = tm, false, time.Now()
 		e.signal, e.ranSeq = term.Signal{}, 0 // tm has the saved output to read them from again
 		e.tab.Gen++                           // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)

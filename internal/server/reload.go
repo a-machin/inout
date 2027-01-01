@@ -28,6 +28,7 @@ import (
 const (
 	Swapped   = "swapped"   // the holder swapped itself; the program kept running
 	Restarted = "restarted" // the program was ended and started again
+	Moving    = "moving"    // the holder is swapping itself and hasn't answered yet; the program keeps running, and the tab is back once it does
 	Unsent    = "unsent"    // the holder swapped itself, and the program was left as something is half written in it
 )
 
@@ -96,6 +97,7 @@ type ReloadSplit struct {
 	Swapped   int      `json:"swapped"`
 	Restarted int      `json:"restarted"`
 	Unsent    int      `json:"unsent,omitempty"` // of those that swapped, how many views were left as they were
+	Moving    int      `json:"moving,omitempty"` // how many hadn't answered yet
 	Failed    []string `json:"failed,omitempty"`
 }
 
@@ -120,6 +122,10 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 	if e.reloading {
 		ts.mu.Unlock()
 		return "", errors.New("it is already being reloaded")
+	}
+	if e.tab.Moving {
+		ts.mu.Unlock()
+		return Moving, nil // from the last time
 	}
 	e.reloading = true
 	tm, gen, argv := e.tab.Term, e.tab.Gen, e.tab.Record.Argv
@@ -188,6 +194,9 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 			return how, nil
 		}
 		if time.Now().After(deadline) {
+			if now.Moving {
+				return Moving, nil
+			}
 			return "", fmt.Errorf("it didn't come back within %v", reloadWait)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -316,6 +325,8 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 			case outcome == Unsent:
 				split.Swapped++
 				split.Unsent++
+			case outcome == Moving:
+				split.Moving++
 			case outcome == Swapped:
 				split.Swapped++
 			default:
@@ -561,6 +572,8 @@ func (s *Server) reloadSaid(id string) (string, error) {
 		return "", fmt.Errorf("couldn't update %s: %w", name, err)
 	case outcome == Unsent:
 		return "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first", nil
+	case outcome == Moving:
+		return name + " is still moving to this build. It's still running, and is back once it answers", nil
 	case outcome == Swapped:
 		return "Updated " + name + " - it kept running", nil
 	}
@@ -577,6 +590,9 @@ func (s *Server) reloadAllSaid() (said string, failed bool) {
 	}
 	if n := split.Unsent; n > 0 {
 		text += ". " + strconv.Itoa(n) + " with something half written kept the old program"
+	}
+	if n := split.Moving; n > 0 {
+		text += ". " + plural(n, "tab") + " still moving, and running: back once they answer"
 	}
 	if n := len(split.Failed); n > 0 {
 		return text + " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0], true

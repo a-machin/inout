@@ -555,6 +555,17 @@ func (ts *Tabs) reachedLocked(id string) {
 	delete(ts.returning, id)
 }
 
+// attach is rec's terminal on c, a connection to its holder, and rec as it runs on there.
+func (ts *Tabs) attach(c *holder.Conn, rec store.TabRecord) (*term.Term, store.TabRecord) {
+	forgetPrompts(&rec)
+	if c := rec.Claude; c != nil && !c.Rested.IsZero() && !rec.Asleep {
+		again := *c
+		again.Rested = time.Time{} // it may have been given a prompt no server heard of
+		rec.Claude = &again
+	}
+	return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false), rec
+}
+
 // bringBack reconnects to rec's holder, or, when it has gone without an exit
 // file, restores the tab in a new one. It returns errGone when the program
 // exited (having deleted the exit file), errUnreachable when the holder
@@ -569,16 +580,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	socket := paths.HolderSocket(rec.ID)
 	c, err := holder.Dial(socket)
 	if err == nil {
-		forgetPrompts(&rec)
-		if c := rec.Claude; c != nil && !c.Rested.IsZero() && !rec.Asleep {
-			again := *c
-			again.Rested = time.Time{} // it may have been given a prompt no server heard of
-			rec.Claude = &again
-		}
-		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false), rec, false, false, nil
+		tm, rec = ts.attach(c, rec)
+		return tm, rec, false, false, nil
 	}
 	if answers(socket) {
-		return nil, rec, false, false, fmt.Errorf("%w: %v", errUnreachable, err)
+		return nil, rec, false, false, fmt.Errorf("%w: %w", errUnreachable, err)
 	}
 	rec.Hints, rec.Crumb, rec.Aside, rec.About = nil, "", "", nil // its program has gone
 	ts.forgetHints(rec.ID)
