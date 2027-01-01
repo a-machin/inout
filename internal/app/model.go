@@ -977,6 +977,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
+			if f.tab != "" { // else it lost the server again before it had one
+				f.before = f.tab
+			}
 			f.tab, f.was = "", true
 		}
 		m.loseHeld()

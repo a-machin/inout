@@ -70,7 +70,8 @@ What moves to a new build by itself, after an update, or `inout restart` once an
 |---|---|
 | The server, and each plugin's own service | At once |
 | Forum, board and notes tabs | By themselves, usually within 15 seconds, where you were in them. A board can take a minute longer, while its lanes keep the places they had when you last used it. One you're using waits until you've stopped for 3 seconds, and one with something half written until it's sent or cleared |
-| A plugin's tab in a float, such as Decisions | Often at once, even while it's open, and always when the plugin's command for it has changed. Decisions then opens on its first list again, with a half-written answer kept. Otherwise once its program's file has changed and you've left it for about a minute. If the last key you typed there wasn't Enter, once it has been out of sight for ten |
+| A plugin's tab in a float, such as Decisions | At once when the plugin's command for it has changed. Decisions then opens on its first list again, with a half-written answer kept. Otherwise once its program's file has changed and you've left it for about a minute. If the last key you typed there wasn't Enter, once it has been out of sight for ten |
+| The Decisions pane | At once. It stays on the list or the decision you were reading, and a half-written answer is kept. Pause for a second before you go on typing |
 | Sessions and shells | Never. Their programs aren't InOut's. Each tab's holder (the process that keeps its program running) stays on its old build until you update the tab, and works as before. `inout version --holders` says which each tab has |
 | An open window | When you close it and run `inout` again |
 | A plugin's panel, such as the decisions strip | At once when each window has its own, as the strip does. One that windows share, only the next time its program starts |

@@ -156,7 +156,8 @@ const (
 	// each time it changes: Name (the panel's id), Open (its float is up
 	// here) and Focus (it has the keys). Server to app (so it is also a server
 	// message) it opens, closes or focuses the panel as it says, with Tab
-	// the panel's tab once it has one.
+	// the panel's tab once it has one. From an app that has connected again,
+	// Before is the tab the panel had.
 	TypePanel = "panel"
 	// TypeDock, server to app, is what a plugin's strip under the terminal
 	// asks of this window: Name (the panel's id) and Rows, the height it asks
@@ -804,6 +805,9 @@ type Message struct {
 	// panel, with its tab, rather than a plugin showing it. A server from
 	// before it never says so.
 	Started bool `json:"started,omitempty"`
+	// Before, with TypePanel open, is the tab the window's panel had before the
+	// window connected again.
+	Before string `json:"before,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`

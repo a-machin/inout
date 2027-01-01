@@ -27,6 +27,13 @@ func (m *Model) sendPanel(id string, open, focus bool) {
 	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
 }
 
+// sendPanelAgain is sendPanel to a server the window has just connected to, for
+// the open panel f: with the tab it had, so the program the server starts can go
+// on where that one was.
+func (m *Model) sendPanelAgain(f *spaceFloat) {
+	m.send(protocol.Message{Type: protocol.TypePanel, Name: f.panel, Open: true, Focus: true, Before: f.before})
+}
+
 // openPanelFloat is the open float when it's a plugin's panel, else nil.
 func (m *Model) openPanelFloat() *spaceFloat {
 	if f := m.openSpaceFloat(); f != nil && f.kind == spacePanel {
@@ -166,7 +173,7 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 		if _, ok := m.panelInfo(f.panel); !ok {
 			m.CloseFloat() // Closed sends nothing for a panel no plugin has
 		} else if m.redock {
-			m.sendPanel(f.panel, true, true)
+			m.sendPanelAgain(f)
 		}
 	}
 	m.redock = false

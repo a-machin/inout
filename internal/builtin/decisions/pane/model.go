@@ -33,6 +33,8 @@ type Config struct {
 	Strip bool
 	// Settings is INOUT_SETTINGS, InOut's settings file.
 	Settings string
+	// Place is the file the pane keeps the user's place in, "" for none.
+	Place string
 }
 
 // Disconnected says serve can't be reached.
@@ -135,6 +137,13 @@ type Model struct {
 	// jumped is when the user set off to the decision the strip is on, from another
 	// tab: InOut has yet to give it the keys.
 	jumped time.Time
+
+	// arriving is a pane started in the place of one that went as InOut started
+	// again, until it's where that one was: resuming, nil for nowhere known. placed
+	// is the last place written down (place.go).
+	arriving bool
+	resuming *place
+	placed   string
 }
 
 // New is a pane waiting for its first snapshot.
@@ -298,7 +307,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if !m.cfg.Strip {
 		if nm, ok := next.(Model); ok {
-			nm = nm.changedUnder(m, msg)
+			nm = nm.changedUnder(m, msg).resumed(msg).keepPlace(msg)
 			nm, send := nm.sendStripHints()
 			return nm, batch(batch(cmd, nm.unseen.endsAfter(waited)), send)
 		}
