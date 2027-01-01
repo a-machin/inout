@@ -72,7 +72,8 @@ func TestAnExitedHarnessStartsAgainFromItsRow(t *testing.T) {
 			if r := j.ts.Get(id).Record; r.ClaudeSession != was.ClaudeSession {
 				t.Fatalf("it came back in session %s, want %s", r.ClaudeSession, was.ClaudeSession)
 			}
-			if w, s := j.agree(); w != s || w.tab != id {
+			// It's the main agent before the window is taken to it.
+			if w, s := j.agree(standing{tab: id, project: "pa"}); w != s || w.tab != id {
 				t.Fatalf("the window is at %+v, the server at %+v, want both on it", w, s)
 			}
 			if p, _ := j.srv.work.Get("pa"); p.Main != id {
