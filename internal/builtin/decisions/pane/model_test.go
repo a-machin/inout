@@ -95,7 +95,7 @@ func view(m tea.Model) string { return ansi.Strip(m.View().Content) }
 func snapshot() Snapshot {
 	counter = 0
 	return Snapshot{
-		Tab: Tab{ID: "t2", Number: 2, Name: "Decisions plugin"}, Session: "s2", Project: "InOut", Step: 2,
+		Tab: Tab{ID: "t2", Number: 2, Name: "Decisions plugin"}, Session: "s2", Project: "InOut", Step: 2, Decides: "decides the easy ones",
 		Decisions: []Decision{mk(func(d *Decision) { d.Folder = "/f/inout" }), mk(), mk(state("ready"), answered(1), func(d *Decision) { d.Folder = "/f/inout" })},
 		Every:     everyFixture(),
 	}
@@ -115,7 +115,7 @@ func started(t *testing.T, cfg Config) tea.Model {
 func TestPaneShowsThisTabThenEverySession(t *testing.T) {
 	m := started(t, Config{})
 	v := view(m)
-	if first := strings.Split(v, "\n")[0]; first != "Decisions · this tab · 2 waiting · step 2" {
+	if first := strings.Split(v, "\n")[0]; first != "Decisions · this tab · 2 waiting · decides the easy ones" {
 		t.Errorf("header %q", first)
 	}
 	if !strings.Contains(v, "◆ Config file plan · 2 waiting") {

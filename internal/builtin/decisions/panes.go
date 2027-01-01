@@ -317,10 +317,10 @@ func everyFor(w world) []pane.Project {
 		// with a step of its own, says so on its line.
 		if p.hasStep {
 			pr.Step = w.step("", es[0].tab.ProjectID)
-			pr.StepName = threshold.Name(threshold.Step(pr.Step))
+			pr.Decides = threshold.Decides(threshold.Step(pr.Step))
 			for _, e := range es {
 				if step := w.step(e.tab.ID, e.tab.ProjectID); step != pr.Step {
-					e.tab.Step = step
+					e.tab.Step, e.tab.Decides = step, threshold.Decides(threshold.Step(step))
 				}
 			}
 		}
@@ -383,6 +383,7 @@ func snapshotFor(w world, tab string, every []pane.Project) pane.Snapshot {
 	s.Session, s.Project = t.Session, t.Project
 	if t.Project != "" || t.ProjectID != "" || w.ownStep != nil && w.ownStep(t.ID) {
 		s.Step = w.step(t.ID, t.ProjectID)
+		s.Decides = threshold.Decides(threshold.Step(s.Step))
 	}
 	if t.Session == "" {
 		return s

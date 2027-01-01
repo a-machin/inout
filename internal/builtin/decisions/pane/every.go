@@ -67,8 +67,8 @@ func everyLines(every []Project, ring string, width int, focused bool) listOut {
 	mark := func(key string) Seg { return Seg{Text: ringMark(key, ring, focused) + " "} }
 	for _, p := range every {
 		heading := "■ " + cmp.Or(p.Label, p.Name)
-		if p.Step > 0 {
-			heading += fmt.Sprintf(" · step %d, %s", p.Step, p.StepName)
+		if p.Decides != "" {
+			heading += " · " + p.Decides
 		}
 		add(plain(CutToWidth(heading, width), Style{Bold: true}), target{})
 		for _, t := range p.Tabs {
@@ -87,8 +87,8 @@ func everyLines(every []Project, ring string, width int, focused bool) listOut {
 			if t.Ready > 0 {
 				rest += fmt.Sprintf(" · %d ready, s sends", t.Ready)
 			}
-			if t.Step > 0 {
-				rest += fmt.Sprintf(" · step %d", t.Step)
+			if t.Decides != "" {
+				rest += " · " + t.Decides
 			}
 			look := Style{Selected: focused && ring == key}
 			add(Line{Key: key, Segs: []Seg{mark(key), {Text: CutToWidth(name+" · "+rest, width-2), Style: look}}}, at)
