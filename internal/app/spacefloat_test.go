@@ -339,7 +339,7 @@ func TestSpaceFloatClickOutsideHides(t *testing.T) {
 	}
 	h.update(click(r.X+2, r.Y+2))
 	wantNoFloat(t, h, h.srv.take(), "ov", "a1")
-	wantFocus(t, h, BlockProjects, "a press in column 1")
+	wantFocus(t, h, BlockTerminal, "a press in column 1")
 }
 
 func TestSpaceFloatIsFocusedTab(t *testing.T) {

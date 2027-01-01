@@ -2137,7 +2137,7 @@ func TestSideMouseKeepsTheSessionsPlace(t *testing.T) {
 		"a click":         func(h *harness) { h.clicked(170, 10) },
 		"a right click":   func(h *harness) { h.update(tea.MouseClickMsg{X: 170, Y: 10, Button: tea.MouseRight}) },
 		"a click on top":  func(h *harness) { h.clicked(170, h.m.mainSplit().Side.Y) },
-		"a click, prefix": func(h *harness) { h.press("ctrl+b"); h.clicked(170, 10) },
+		"a click, prefix": func(h *harness) { h.press("ctrl+b"); h.clicked(170, 10); h.clicked(170, 10) }, // the first only closes the menu
 		"a drag": func(h *harness) {
 			h.update(click(170, 10))
 			h.update(drag(175, 14))
