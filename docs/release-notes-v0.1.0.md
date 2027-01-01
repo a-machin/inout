@@ -1,6 +1,10 @@
 # InOut v0.1.0
 
-The first release. InOut keeps your shells and Claude Code sessions in one window, and they keep running when you close it. [The README](https://github.com/a-machin/inout/blob/v0.1.0/README.md) says what it does and how to install it.
+The first release. Tell one agent what you want: it splits the job, starts the other agents, keeps them going and brings you the questions that are yours. InOut runs them all in one terminal window, and they carry on when you close it. [See it at work](https://a-machin.github.io/inout/), or read [the README](https://github.com/a-machin/inout/blob/v0.1.0/README.md).
+
+```
+curl -fsSL https://raw.githubusercontent.com/a-machin/inout/main/install.sh | sh
+```
 
 ## What you need
 
