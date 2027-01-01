@@ -422,6 +422,16 @@ func TestWhoseAWeeklyRunIs(t *testing.T) {
 	srv, ts, _, _ := improveServer(t)
 	srv.registerImprove()
 	one, _ := sessionTab(t, ts, t.TempDir(), "1B1", claude.Working)
+	sleeps := Opening{Kind: "command", Argv: []string{"sleep", "60"}}
+	users, err := ts.New("command", t.TempDir(), "", sleeps.Argv)
+	must(t, err)
+	usersNext, err := ts.Open(users.Record.ID, sleeps)
+	must(t, err)
+	its, err := ts.Open(one, sleeps)
+	must(t, err)
+	if srv.usersShell(usersNext.Record.ID, 0) {
+		t.Error("a shell opened from another may do what only the user can")
+	}
 	raw := json.RawMessage(`{"force": true}`)
 	for _, c := range []struct {
 		what    string
@@ -429,6 +439,8 @@ func TestWhoseAWeeklyRunIs(t *testing.T) {
 		how, by string
 	}{
 		{"an agent", func() (any, error) { return srv.callsBy[improveRunOp](one, 0, raw) }, store.PlacedStarted, one},
+		{"an agent's shell", func() (any, error) { return srv.callsBy[improveRunOp](its.Record.ID, 0, raw) }, store.PlacedStarted, one},
+		{"a shell the user opened from another", func() (any, error) { return srv.callsBy[improveRunOp](usersNext.Record.ID, 0, raw) }, store.PlacedUser, ""},
 		{"somebody InOut can't place", func() (any, error) { return srv.callsBy[improveRunOp]("", 0, raw) }, store.PlacedUnknown, ""},
 		{"the user", func() (any, error) { return srv.calls[improveRunOwn](one, raw) }, store.PlacedUser, ""},
 	} {
