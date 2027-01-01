@@ -43,7 +43,9 @@ type aTab struct {
 	// shell is no session being in it now, and ran that one has been.
 	// old is the tab it was opened for, which can still be open and get one later.
 	shell, ran bool
-	old        *aTab
+	// unnamed is a new tab nobody is known to have opened, until somebody is.
+	unnamed bool
+	old     *aTab
 }
 
 func randomSequence(t *testing.T, seed int64) (said string) {
@@ -152,7 +154,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 				continue
 			}
 			did = append(did, fmt.Sprintf("the person moves %s from %q to %q", x.id, x.project, p))
-			x.project, x.placed, x.waits = p, byPerson(), false
+			x.project, x.placed, x.waits, x.unnamed = p, byPerson(), false, false
 			place(x)
 			if want := cmp.Or(x.set, projectOn(p)); on(x) != want {
 				return fail("%s is on %d, want %d", x.id, on(x), want)
@@ -165,7 +167,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			at++
 			did = append(did, fmt.Sprintf("an agent moves %s from %q to %q", x.id, x.project, p))
 			x.placed = Placed{How: "moved", By: "main", Was: x.project, At: at}
-			x.project, x.waits = p, false
+			x.project, x.waits, x.unnamed = p, false, false
 			place(x)
 			if want := min(before[x.id], projectOn(p)); x.set == 0 && on(x) != want {
 				return fail("%s is on %d, want %d", x.id, on(x), want)
@@ -251,6 +253,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			}
 			by := byNobody()
 			y := add(p, by, "")
+			y.unnamed = true
 			did = append(did, fmt.Sprintf("nobody known opens %s in %q (%s)", y.id, p, by.How))
 			if want := min(DefaultStep, projectOn(p)); on(y) != want {
 				return fail("%s is on %d, want %d", y.id, on(y), want)
@@ -261,7 +264,7 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			}
 			x.placed = byNobody()
 			did = append(did, fmt.Sprintf("nobody known moves %s from %q to %q (%s)", x.id, x.project, p, x.placed.How))
-			x.project, x.waits = p, false
+			x.project, x.waits, x.unnamed = p, false, false
 			place(x)
 			if want := min(before[x.id], projectOn(p)); x.set == 0 && on(x) != want {
 				return fail("%s is on %d, want %d", x.id, on(x), want)
@@ -282,6 +285,28 @@ func randomSequence(t *testing.T, seed int64) (said string) {
 			if x.shell = !x.shell; x.shell {
 				did = append(did, "the session in "+x.id+" ends")
 				place(x)
+				break
+			}
+			if y := open[r.Intn(len(open))]; y != x && r.Intn(2) == 0 {
+				// Something in y's tab starts it there, its session or what that left.
+				at++
+				most := projectOn(x.project)
+				if y.set != 0 || before[y.id] < projectOn(y.project) || set[x.project] == 0 {
+					most = min(most, before[y.id])
+				}
+				if says && !y.ran {
+					most = min(most, DefaultStep)
+				}
+				waited := x.waits || x.unnamed
+				x.unnamed = false
+				x.ran, x.placed = true, Placed{How: "started", By: y.id, At: at}
+				x.waits, x.by = y.waits || says && !y.ran, y
+				did = append(did, fmt.Sprintf("%s starts a session in %s", y.id, x.id))
+				place(x)
+				if x.set == 0 && on(x) > most {
+					return fail("%s is on %d, want at most %d", x.id, on(x), most)
+				}
+				excused = func(o *aTab) bool { return o == x && waited }
 				break
 			}
 			x.ran = true

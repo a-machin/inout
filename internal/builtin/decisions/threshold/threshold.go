@@ -453,8 +453,7 @@ func (s *Steps) place(tab, project string, p Placed, reopened string, shell bool
 	defer s.mu.Unlock()
 	k := s.kept.clone()
 	// A session can be new in a tab that isn't: the first in a shell, and one in a
-	// tab InOut named somebody for and now can't, which it only does for a move or when
-	// it doesn't know who started Claude there.
+	// tab InOut named somebody for and now can't. It shouldn't do that, so that's held.
 	in, seen := k.In[tab]
 	first := !shell && s.says && k.shell(tab)
 	if s.says && seen && in == project && k.Said[tab] && p == (Placed{}) {
@@ -633,7 +632,10 @@ func (k kept) unknown(tab, project, in, reopened string, seen, first bool, keep 
 	case most != own:
 		keep(most, "unknown")
 	}
-	if !seen {
+	if _, back := k.known(reopened); !seen && back {
+		// Whoever starts a session in it later doesn't let go of the step it had.
+		k.Placed[tab] = openBefore
+	} else if !seen {
 		k.Placed[tab] = unsure
 	} else if !moved && k.Placed[tab] == unsure {
 		return // who it was can still come

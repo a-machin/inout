@@ -316,3 +316,23 @@ func TestWhatAWaitingSessionStartsIsOnNoHigherStep(t *testing.T) {
 		keptIs(t, s, "second", "mid", 1, "started")
 	})
 }
+
+// One brought back by nobody known keeps the step it had, and a session started in it
+// by another tab doesn't let that go. The user putting it there does.
+func TestStartingClaudeInOneBroughtBackKeepsItsStep(t *testing.T) {
+	s, _ := saysRig(t, map[string]Step{"high": 4})
+	s.Place("starter", "high", user(2), "")
+	s.Place("old", "high", user(3), "")
+	s.SetTab("old", 1)
+	s.Place("back", "high", Placed{}, "old")
+	keptIs(t, s, "back", "high", 1, "started")
+	s.Place("back", "high", Placed{How: "started", By: "starter", At: 4}, "old")
+	if got := s.For("back", "high"); got != 1 {
+		t.Errorf("back is on step %d once starter starts Claude in it, want 1", got)
+	}
+	s.Place("new", "high", Placed{}, "")
+	s.Place("new", "high", Placed{How: "started", By: "starter", At: 5}, "")
+	keptIs(t, s, "new", "high", 4, "")
+	s.Place("back", "high", user(6), "old")
+	keptIs(t, s, "back", "high", 4, "")
+}
