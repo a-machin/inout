@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -465,6 +466,108 @@ func TestASessionThatGetsItsOwnKeyWrong(t *testing.T) {
 	}
 	if pids := runs(); len(pids) != 1 || !alive(pids[0]) {
 		t.Errorf("the shared program was started %d times", len(pids))
+	}
+}
+
+// A main agent's tools can type into any session's tab, and another's can't. One that
+// sends the main agent's key to the shared program has neither its answers nor what it
+// may do, whether that key is in use, was before, is made up or is missing, and whether
+// it's only in the requests or is what the connection was opened with too.
+func TestAMainAgentsKeyGivesNoneOfItsRights(t *testing.T) {
+	sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	till, _ := startID(t, srv, "new-tab", ids["harness"], map[string]any{"kind": "shell"})
+	main, agent := ts.Get(ids["harness"]).Term.ProgramPID(), ts.Get(ids["agent"]).Term.ProgramPID()
+	keyOf := func(nc net.Conn) string { k, _ := sessionKeys.Load(nc); return k.(string) }
+	typed := func(t *testing.T, cs *sdk.ClientSession, text string) {
+		t.Helper()
+		waitPrompt(t, ts, till)
+		if says, bad := useTool(t, cs, "send_to_tab", map[string]any{"id": till, "text": "echo " + text, "enter": true}); bad {
+			t.Fatalf("the main agent can't type there: %s", says)
+		}
+		for end := time.Now().Add(busy); strings.Count(screenOf(ts, till), text) != 2; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("what the main agent typed isn't there:\n%s", screenOf(ts, till))
+			}
+		}
+		waitPrompt(t, ts, till) // nothing but who asks keeps the next one out
+	}
+
+	callsFrom(t, main)
+	cs, nc := toolsOver(t, dial, ids["harness"], "/")
+	typed(t, cs, "good")
+	old := keyOf(nc)
+	nc.Close()
+	eventually(t, busy, "that session to end", func() bool { _, on := srv.toolKeys.Load(old); return !on })
+
+	callsFrom(t, agent)
+	if says, bad := useTool(t, toolsOf(t, dial, ids["agent"], "/"), "send_to_tab", map[string]any{"id": till, "text": "own"}); !bad {
+		t.Fatalf("the other session can type there by itself: %s", says)
+	}
+
+	n := 0
+	for _, which := range []string{"in use", "old", "made up", "missing"} {
+		for _, opens := range []bool{false, true} {
+			n++
+			text := strconv.Itoa(n) // short, so that it's whole on the shell's screen
+			name := which + " in its requests"
+			if opens {
+				name = which + " from the start"
+			}
+			t.Run(name, func(t *testing.T) {
+				callsAs.Store(int64(main))
+				cs, nc := toolsOver(t, dial, ids["harness"], "/")
+				key := map[string]string{"in use": keyOf(nc), "old": old, "made up": strings.Repeat("Z", toolrelay.KeyLen)}[which]
+				if _, on := srv.toolKeys.Load(key); on != (which == "in use") {
+					t.Fatalf("its key is known: %v", on)
+				}
+
+				callsAs.Store(int64(agent))
+				bad := dial()
+				args, _ := json.Marshal(toolsArgs{Folder: "/", OfferWait: "0"})
+				must(t, protocol.NewEncoder(bad).Send(protocol.Message{Type: protocol.TypeCall, Op: "tools", Caller: ids["agent"], Args: args}))
+				in := bufio.NewReader(bad)
+				bad.SetReadDeadline(time.Now().Add(busy))
+				line, err := in.ReadBytes('\n')
+				must(t, err)
+				var m protocol.Message
+				var has toolsAnswer
+				must(t, json.Unmarshal(line, &m))
+				must(t, json.Unmarshal(m.Data, &has))
+				first := has.Key
+				if opens {
+					first = (key + strings.Repeat("-", toolrelay.KeyLen))[:toolrelay.KeyLen]
+				}
+				io.WriteString(bad, first)
+				for _, ask := range append(strings.SplitAfter(greets, "\n"),
+					`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}`+"\n",
+					`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_to_tab","arguments":{"id":"`+till+`","text":"echo bad`+text+`","enter":true}}}`+"\n") {
+					bad.Write(toolrelay.WithKey([]byte(ask), key)) // it may be hung up by now
+				}
+				bad.SetReadDeadline(time.Now().Add(busy))
+				for err = nil; err == nil; { // until it's hung up
+					var got string
+					got, err = in.ReadString('\n')
+					if strings.Contains(got, ids["harness"]) || strings.Contains(got, ids["agent"]) || strings.Contains(got, `"id":2`) && !strings.Contains(got, `"isError":true`) && strings.Contains(got, `"result"`) {
+						t.Errorf("it's told %s", got)
+					}
+				}
+				if errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Error("it's still connected")
+				}
+				bad.Close()
+
+				callsAs.Store(int64(main))
+				if which == "in use" { // hung up with it, so that it gets a new key
+					eventually(t, busy, "the main agent's key to go", func() bool { _, on := srv.toolKeys.Load(key); return !on })
+					cs = toolsOf(t, dial, ids["harness"], "/")
+				}
+				typed(t, cs, "good"+text) // so what was typed before it would be there
+				if seen := screenOf(ts, till); strings.Contains(seen, "bad") || strings.Contains(seen, "own") {
+					t.Errorf("it typed there:\n%s", seen)
+				}
+			})
+		}
 	}
 }
 
