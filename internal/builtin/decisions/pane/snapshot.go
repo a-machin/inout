@@ -59,6 +59,7 @@ type Snapshot struct {
 	Session string `json:"session"`
 	Project string `json:"project"`
 	Step    int    `json:"step"`
+	Decides string `json:"decides,omitempty"` // Step in words: "decides the easy ones"
 	// Decisions are the tab's session's decisions, every state.
 	Decisions []Decision `json:"decisions"`
 	// Others are the decisions that wait for the user from the project's other
@@ -225,12 +226,11 @@ type Asker struct {
 type Project struct {
 	// Name is the repository, and Label what the heading says
 	// when Name is a folder.
-	Name  string `json:"name"`
-	Label string `json:"label,omitempty"`
-	Step  int    `json:"step,omitempty"`
-	// StepName is what Step is called.
-	StepName string     `json:"stepName,omitempty"`
-	Tabs     []EveryTab `json:"tabs"`
+	Name    string     `json:"name"`
+	Label   string     `json:"label,omitempty"`
+	Step    int        `json:"step,omitempty"`
+	Decides string     `json:"decides,omitempty"` // Step in words
+	Tabs    []EveryTab `json:"tabs"`
 }
 
 // EveryTab is one tab's waiting decisions, or a closed session's (Closed,
@@ -246,6 +246,7 @@ type EveryTab struct {
 	ProjectID string `json:"projectId,omitempty"`
 	// Step is its step when that isn't the one its heading shows.
 	Step      int        `json:"step,omitempty"`
+	Decides   string     `json:"decides,omitempty"`
 	Name      string     `json:"name"`
 	Session   string     `json:"session,omitempty"`
 	Closed    bool       `json:"closed,omitempty"`

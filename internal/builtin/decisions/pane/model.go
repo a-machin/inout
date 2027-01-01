@@ -893,10 +893,11 @@ func (m Model) header() string {
 		return h + calls
 	}
 	h := fmt.Sprintf("Decisions · this tab · %d waiting", countsOf(m.snap.Decisions).Open)
-	if m.snap.Step > 0 {
-		h += fmt.Sprintf(" · step %d", m.snap.Step)
+	h += calls
+	if m.snap.Decides != "" { // last, as it's what a narrow pane can do without
+		h += " · " + m.snap.Decides
 	}
-	return h + calls
+	return h
 }
 
 func (m Model) View() tea.View {
