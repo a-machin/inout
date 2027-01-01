@@ -449,3 +449,21 @@ func TestWhoseAWeeklyRunIs(t *testing.T) {
 		t.Errorf("the week's own is placed %+v", p)
 	}
 }
+
+// One that says it's from a tab that isn't open is refused, as it would go by the step
+// of whichever it named.
+func TestAWeeklyRunFromATabThatIsNotOpen(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	srv.registerImprove()
+	one, _ := sessionTab(t, ts, t.TempDir(), "1B1", claude.Working)
+	ts.Close(one)
+	eventually(t, busy, "it to close", func() bool { return ts.Get(one) == nil })
+	before := len(ts.List())
+	id, err := srv.callsBy[improveRunOp](one, 0, json.RawMessage(`{"force": true}`))
+	if err == nil || !strings.Contains(err.Error(), "no tab has the id "+one) {
+		t.Errorf("it was answered %v, %v", id, err)
+	}
+	if n := len(ts.List()); n != before {
+		t.Errorf("%d tabs are open, and %d were", n, before)
+	}
+}

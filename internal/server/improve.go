@@ -170,6 +170,11 @@ func (s *Server) registerImprove() *weekly.Runner {
 		return id, nil
 	}
 	s.callsBy[improveRunOp] = func(caller string, pid int, raw json.RawMessage) (any, error) {
+		if caller != "" {
+			if _, err := s.callerRecord(improveRunOp, caller); err != nil {
+				return nil, err
+			}
+		}
 		return start(false, s.whoseDoing(caller, pid), raw)
 	}
 	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, "", raw) }
