@@ -88,8 +88,8 @@ On every step, 4 too, a session is told to ask you before a push, a pull request
 
 There are three ways to change it:
 
-- Under a session, the strip's bottom border always has the slider, and so does the big view's for the session or project you're looking at. Click a stop, or press InOut's prefix then `U` for the sliders themselves.
-- In InOut, the sliders opened from the session's block set the project's step and the session's own.
+- Under a session in a project, the strip's bottom border always has the project's slider, and so does the big view's for the session you're looking at there. For one in no project it's the session's own. Click a stop, or press InOut's prefix then `U` for the sliders themselves.
+- In InOut, the sliders set the project's step and the session's own.
 - In the pane's list of every session, `t` moves the project of the session you're on to its next step, and says what that means. For a session in no project it moves the session's own.
 
 A session's own step stays with its tab through `/clear`, a resume, and closing the tab and reopening it.

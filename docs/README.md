@@ -17,7 +17,8 @@ Start with the [README](../README.md) if you haven't used InOut before. These pa
 | [Settings](settings.md) | Every setting, themes, your own shortcuts, and moving to another computer |
 | [Using plugins](using-plugins.md) | Installing plugins and looking after them |
 | [Commands](commands.md) | `inout` in a shell, and what agents can ask InOut to do |
-| [Release notes for v0.1.1](release-notes-v0.1.1.md) | What's new in this release, and its known faults |
+| [Release notes for v0.1.2](release-notes-v0.1.2.md) | What's new in this release, and its known faults |
+| [Release notes for v0.1.1](release-notes-v0.1.1.md) | What was new in v0.1.1, and its known faults |
 | [Release notes for v0.1.0](release-notes-v0.1.0.md) | What to know about the first release, and its known faults |
 | [When it's slow](troubleshooting.md) | Finding out why |
 
