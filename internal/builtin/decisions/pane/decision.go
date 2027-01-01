@@ -501,8 +501,9 @@ type decisionView struct {
 	drag         bool             // the user is holding the item highlighted, last seen at row dragY
 	dragY        int
 	// went is what became of dec when it stopped waiting with the page open, "" for
-	// one that hasn't, and half what was typed in its box then (went.go).
-	went, half string
+	// one that hasn't, and half what the user had typed for it and not sent (went.go).
+	went string
+	half []words
 }
 
 // heldOne is a held 1's wait ending.
@@ -556,7 +557,7 @@ func decisionHints(d Decision, v decisionView, c decisionCtx) []hint {
 	isOption := hasOption(d, v.highlight)
 	var out []hint
 	if !sent && isOwn(d) {
-		for _, h := range c.own(d, mustPick(d, v.highlight, v.own, orderOf(d, c.drafts[orderKey(d)]))) {
+		for _, h := range c.own(d, v.onWent() || mustPick(d, v.highlight, v.own, orderOf(d, c.drafts[orderKey(d)]))) {
 			key := h.Key
 			if h.Press == "enter" {
 				key, h.Label = "enter", "save" // s sends from here
@@ -1060,7 +1061,7 @@ func decisionLines(d Decision, v decisionView, c decisionCtx) listOut {
 			border = "claude"
 		}
 		talk = append(talk, boxLines(Seg{}, 0, width, border, askKey(d), inside)...)
-	} else if !compact {
+	} else if !compact && !isHidden(d) {
 		talk = append(talk, plain(askElsewhere, dim))
 	}
 
@@ -1078,7 +1079,7 @@ func decisionLines(d Decision, v decisionView, c decisionCtx) listOut {
 			add(l)
 		}
 	}
-	if !isEdit(d) && v.half == "" && (v.box == nil || v.box.kind != "text") {
+	if !isEdit(d) && len(v.half) == 0 && (v.box == nil || v.box.kind != "text") {
 		for _, l := range draftLines("Your draft: ", c.drafts[answerKey(d)], width) {
 			add(l)
 		}
@@ -1107,7 +1108,11 @@ func (m Model) openDecision(d Decision) Model {
 		m.drafts = map[string]string{}
 	}
 	// Its draft may be from another view, or another session's decision.
-	return m.loadDecisionDrafts(d)
+	m = m.loadDecisionDrafts(d)
+	if isHidden(d) && !m.cfg.Strip { // no box shows what was typed for it
+		m.dv.went, m.dv.half = whyGone(d, []Decision{d}), m.halfWritten()
+	}
+	return m
 }
 
 // canAsk is whether the ask box is offered: only for a decision of the
@@ -1156,6 +1161,19 @@ func (m Model) findDecision(folder, id string) (Decision, bool) {
 	for _, c := range m.snap.Calls {
 		if c.ID == id && c.Folder == folder {
 			return c.Decision, true
+		}
+	}
+	return Decision{}, false
+}
+
+// findNow is findDecision for one that may have just left the lists.
+func (m Model) findNow(folder, id string) (Decision, bool) {
+	if d, ok := m.findDecision(folder, id); ok {
+		return d, true
+	}
+	for _, d := range m.snap.Went {
+		if d.ID == id && d.Folder == folder {
+			return d, true
 		}
 	}
 	return Decision{}, false

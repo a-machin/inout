@@ -2040,6 +2040,17 @@ func TestAPaneIsToldWhatStoppedWaiting(t *testing.T) {
 	})
 }
 
+// A serve that has just started tells of one that changed a moment before it did.
+func TestANewServeTellsWhatStoppedWaiting(t *testing.T) {
+	x := holdRig(t)
+	x.add(choice("Where the config lives", "s1", func(d *store.Decision) { d.State = "withdrawn" }))
+	x.add(choice("Cache place", "s1", nil))
+	gone := x.h.wentOf(x.world())
+	if len(gone) != 1 || gone[0].ID != "d1" {
+		t.Errorf("it told of %+v", gone)
+	}
+}
+
 // The tab that's open hears of it with the list it has gone from.
 func TestTheOpenTabHearsWhatBecameOfOne(t *testing.T) {
 	r := startServe(t, twoTabs)

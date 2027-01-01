@@ -528,11 +528,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.screen == screenDecision {
 			was := m.dv.dec
-			d, ok := m.findDecision(was.Folder, was.ID)
-			if i := slices.IndexFunc(msg.Went, func(x Decision) bool { return sameDecision(x, was) }); !ok && i >= 0 {
-				d, ok = msg.Went[i], true
-			}
-			if ok {
+			if d, ok := m.findNow(was.Folder, was.ID); ok {
 				m.dv.dec, m.dv.toShow = d, map[toShowAt]int{}
 				m = m.wentElsewhere(was, half)
 			}

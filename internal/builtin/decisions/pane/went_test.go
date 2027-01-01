@@ -121,6 +121,7 @@ func TestAnOpenDecisionSaysItWasAnswered(t *testing.T) {
 	}
 	// Waiting again, the page is as it was.
 	next, _ = next.Update(s)
+	eq(t, "status", next.(Model).status, "")
 	if v := view(next); strings.Contains(v, "was answered") || strings.Contains(v, "What you'd written") {
 		t.Errorf("waiting again:\n%s", v)
 	}
@@ -163,6 +164,9 @@ func TestANewPaneSaysTheOpenDecisionWasWithdrawn(t *testing.T) {
 	n := somethingElseNumber(at.dv.dec)
 	m, _ = at.choose(n)
 	m = press(t, m, "x")
+	// A letter more as it goes, which the pause drops, and then InOut starts again.
+	m, _ = m.Update(snap("withdrawn"))
+	m = press(t, m, "y")
 
 	a := &acts{}
 	m = placedPane(t, a, data, newTab, oldTab)
@@ -173,6 +177,43 @@ func TestANewPaneSaysTheOpenDecisionWasWithdrawn(t *testing.T) {
 		t.Error("its box is open")
 	}
 	if v := view(m); !strings.Contains(v, "was withdrawn.") || !strings.Contains(v, "\nx") {
+		t.Errorf("the page:\n%s", v)
+	}
+}
+
+// What was left in another box of the page shows too, as none can be opened now.
+func TestAllThatWasHalfWrittenShows(t *testing.T) {
+	clockAt(t)
+	s := snapshot()
+	s.Decisions[0].Folder = t.TempDir()
+	m, _ := New(Config{Act: (&acts{}).act}).Update(tea.WindowSizeMsg{Width: 90, Height: 40})
+	m, _ = m.Update(s)
+	at := m.(Model).openDecision(s.Decisions[0])
+	d := at.dv.dec
+	at = at.setDraft(answerKey(d), "one\ntwo", nil).setDraft(askKey(d), "why not?", nil).
+		setDraft(decisionBoxKey(d, answerBox{kind: "condition", option: 2}), "only on Mondays", nil)
+	next := snapshot()
+	next.Decisions[0].Folder, next.Decisions[0].State = d.Folder, "withdrawn"
+	m, _ = at.Update(next)
+	for _, want := range []string{"What you'd written, to copy:\none\ntwo", "Your question, not sent, to copy:\nwhy not?", "Your condition on option 2, to copy:\nonly on Mondays"} {
+		if v := view(m); !strings.Contains(v, want) {
+			t.Errorf("the page lacks %q:\n%s", want, v)
+		}
+	}
+}
+
+// One open from every session that went meanwhile is found in what serve says went.
+func TestANewPaneFindsTheDecisionInWhatWent(t *testing.T) {
+	clockAt(t)
+	data := t.TempDir()
+	m := placedPane(t, &acts{}, data, oldTab, "")
+	s := snapshot()
+	m, _ = m.Update(s)
+	press(t, m, "tab", "enter")
+	m = placedPane(t, &acts{}, data, newTab, oldTab)
+	m, _ = m.Update(wentAs(s, "withdrawn"))
+	eq(t, "screen", m.(Model).screen, screenDecision)
+	if v := view(m); !strings.Contains(v, "d31 was withdrawn.") {
 		t.Errorf("the page:\n%s", v)
 	}
 }

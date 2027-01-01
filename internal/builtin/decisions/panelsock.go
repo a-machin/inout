@@ -706,13 +706,22 @@ func (h *panes) goneOf(w world) []pane.Decision {
 }
 
 // wentOf is what has just stopped waiting for the user as of w, as it is now. A pane
-// can have one of them open from every session, which lists only those that wait.
+// can have one of them open from every session, which lists only those that wait. One
+// changed in the last minute counts too, as this serve may have only just started.
 func (h *panes) wentOf(w world) []pane.Decision {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var out []pane.Decision
+	left := map[string]bool{}
 	for _, l := range h.waitLeft.of(w, func(l store.Located) bool { return waitsForUser(l.Decision) }) {
+		left[holdKey(w.root, l)] = true
 		out = append(out, paneOf(w, l))
+	}
+	for _, l := range w.every {
+		at, err := time.Parse(time.RFC3339, l.Decision.UpdatedAt)
+		if err == nil && time.Since(at) < leftLasts && !waitsForUser(l.Decision) && !left[holdKey(w.root, l)] {
+			out = append(out, paneOf(w, l))
+		}
 	}
 	return out
 }

@@ -103,6 +103,9 @@ func (m Model) place() place {
 	p := place{Every: m.every, EveryRing: m.everyRing, List: m.list, Tab: m.snap.Tab.ID}
 	if m.screen == screenDecision && !m.dv.call {
 		p.Folder, p.ID, p.Ring, p.State = m.dv.dec.Folder, m.dv.dec.ID, m.dv.ring, m.dv.dec.State
+		if m.dv.went != "" {
+			p.State = "open" // so that the next pane says so too
+		}
 		if b := m.dv.box; b != nil {
 			p.Box = &placeBox{b.kind, b.option, b.pending, b.answer}
 		}
@@ -191,7 +194,7 @@ func (m Model) goBackTo(p place) Model {
 	if p.ID == "" {
 		return m.settle()
 	}
-	d, ok := m.findDecision(p.Folder, p.ID)
+	d, ok := m.findNow(p.Folder, p.ID)
 	if !ok {
 		return m.settle()
 	}
