@@ -94,6 +94,7 @@ func TestStartInitialises(t *testing.T) {
 	if len(got) != 1 || got[0]["method"] != "initialize" {
 		t.Fatalf("fake received %v", got)
 	}
+	l.Init.Placed = true // every start says so
 	want, _ := json.Marshal(l.Init)
 	var wantParams any
 	json.Unmarshal(want, &wantParams)
