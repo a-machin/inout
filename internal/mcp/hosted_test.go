@@ -160,16 +160,14 @@ func TestEveryToolIsTheSameWhenShared(t *testing.T) {
 // nothing is done.
 func TestAToolFromAnOlderList(t *testing.T) {
 	f := startFake(t)
-	f.fails["plugin-tool"] = `no plugin has a tool called "tab_paint"`
+	f.answers["plugin-tools"] = tally
 	cs, _ := hosted(t, usual("/"))
 	says, bad := callTool(t, cs, "tab_paint", map[string]any{"colour": "red"})
 	if !bad || !strings.Contains(says, "tab_paint") {
 		t.Errorf("one that has gone: %q", says)
 	}
 	for _, m := range f.got() {
-		if m.Op != "plugin-tool" {
-			t.Errorf("it made the call %s", m.Op)
-		}
+		t.Errorf("it made the call %s", m.Op)
 	}
 	before := len(f.all())
 	for _, args := range []map[string]any{{"tab": "t2"}, {"id": 4}, {}} {
@@ -183,15 +181,60 @@ func TestAToolFromAnOlderList(t *testing.T) {
 	}
 }
 
-// A plugin that isn't back yet when a session connects again still has its tools.
+// A session that connects again before InOut can say what the plugins' tools are has
+// them once it can. Until then none is passed on, as it could be one that's turned off
+// for what doesn't show in it, and that one never is.
 func TestAPluginsToolAfterARestart(t *testing.T) {
 	f := startFake(t)
-	cs, _ := hosted(t, usual("/"))
-	f.mu.Lock()
-	f.answers["plugin-tool"] = sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "3"}}}
-	f.mu.Unlock()
-	if says, bad := callTool(t, cs, "tally", nil); bad || says != "3" {
-		t.Errorf("it says %q", says)
+	first, longest := firstRetry, longestRetry
+	firstRetry, longestRetry = 5*time.Millisecond, 20*time.Millisecond
+	var busy atomic.Bool
+	busy.Store(true)
+	via := usual("/")
+	via.Call = func(ctx context.Context, op, tab string, args, out any) error {
+		if busy.Load() && op != "plugin-tool" {
+			return errors.New("busy")
+		}
+		return client.Call(ctx, op, tab, args, out)
+	}
+	off := map[string]any{"name": "tally_set", "description": "Sets it.", "inputSchema": map[string]any{"type": "object",
+		"properties": map[string]any{"by\u200b": map[string]any{"type": "object"}}}}
+	f.answers["plugin-tools"] = append([]any{off}, tally...)
+	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "4\u200b turns"}}}
+	cs, ended := hosted(t, via)
+	defer func() {
+		cs.Close()
+		<-ended
+		time.Sleep(50 * time.Millisecond) // for a try under way
+		firstRetry, longestRetry = first, longest
+	}()
+	asked := func() (n int) {
+		for _, c := range f.all() {
+			if c.Op == "plugin-tool" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, name := range []string{"tally_get", "tally_set"} {
+		if says, bad := callTool(t, cs, name, nil); !bad || !strings.Contains(says, "still starting") || !strings.Contains(says, "Try again") {
+			t.Errorf("%s says %q, an error %v", name, says, bad)
+		}
+	}
+	if n := asked(); n != 0 {
+		t.Errorf("the plugin was asked %d times before its tools were known", n)
+	}
+	busy.Store(false)
+	for end := time.Now().Add(20 * time.Second); !slices.Contains(toolNames(t, cs), "tally_put"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it never has them")
+		}
+	}
+	if says, bad := callTool(t, cs, "tally_set", nil); !bad || !strings.Contains(says, "turned this tool off") || asked() != 0 {
+		t.Errorf("the one that's off says %q, an error %v, and the plugin was asked %d times", says, bad, asked())
+	}
+	if says, bad := callTool(t, cs, "tally_get", nil); bad || !strings.Contains(says, "4 turns") || strings.Contains(says, "\u200b") {
+		t.Errorf("it says %+q, an error %v", says, bad)
 	}
 }
 
@@ -504,16 +547,5 @@ func TestAToolTurnedOffStaysOffWhenShared(t *testing.T) {
 		if c.Op == "plugin-tool" {
 			t.Error("the plugin was asked")
 		}
-	}
-}
-
-// What a plugin's tool answers has nothing in it that doesn't show, also when it's
-// one the session hasn't been given since a restart.
-func TestALateToolGivesNothingThatDoesntShow(t *testing.T) {
-	f := startFake(t)
-	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "4\u200b turns"}}}
-	cs, _ := hosted(t, usual(t.TempDir()))
-	if got, isErr := callTool(t, cs, "tally_get", nil); isErr || strings.Contains(got, "\u200b") || !strings.Contains(got, "4 turns") {
-		t.Errorf("it answers %+q, an error %v", got, isErr)
 	}
 }

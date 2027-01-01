@@ -182,19 +182,32 @@ func guarded(tab string, conn io.Closer) sdk.Middleware {
 	}
 }
 
-// lateTools passes a call to a tool there isn't on as a plugin's. The session
-// was told the plugins' tools as it started, and after a restart they may not be
-// back yet when it connects again.
+// What a call to a plugin's tool the session hasn't been given is told.
+const (
+	stillStarting = "InOut is still starting and doesn't know this plugin's tools yet, so nothing was done. Try again in a few seconds."
+	noSuchTool    = "No plugin has a tool called %q that this session can use, so nothing was done."
+)
+
+// lateTools answers a call to a plugin's tool the session hasn't been given. Its
+// Claude was told the tools as it started, and may call one before these, which
+// started after a restart, have them. That one isn't passed on, as the plugin's tools
+// haven't been gone through yet: it could be one that's turned off (see addPluginTools).
 func (s *server) lateTools(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		call, ok := req.(*sdk.CallToolRequest)
-		if !ok || call.Params == nil || s.hasPlugins(call.Params.Name) || slices.Contains(plugin.BuiltinTools, call.Params.Name) {
+		if !ok || call.Params == nil || slices.Contains(plugin.BuiltinTools, call.Params.Name) {
 			return next(ctx, method, req)
 		}
-		res, err := s.pluginToolHandler(call.Params.Name)(ctx, call)
-		if err != nil || res == nil {
-			return res, err
+		given, known := s.plugins(call.Params.Name)
+		if given {
+			return next(ctx, method, req)
 		}
-		return cleanAnswer(res, ""), nil // noneUnseen is inside this, so it never has it
+		why := stillStarting
+		if known {
+			why = fmt.Sprintf(noSuchTool, call.Params.Name)
+		}
+		res := text(why)
+		res.IsError = true
+		return res, nil
 	}
 }

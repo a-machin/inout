@@ -310,6 +310,7 @@ type server struct {
 	via   Via
 	hasMu sync.Mutex
 	has   map[string]bool // the plugins' tools it has been given
+	known bool            // the server has said what those are
 	// toolsMissing and rulesMissing are that the server didn't answer when asked
 	// for the plugins' tools, and for their instructions, as this started.
 	toolsMissing, rulesMissing bool
@@ -548,7 +549,7 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 					res.IsError = true
 					return res, nil
 				})
-			s.gave(t.Name) // so that a call to it isn't passed on by lateTools
+			s.gave(t.Name) // so that lateTools lets this answer a call to it
 			continue
 		}
 		about, more := unseen.Text(t.Description)
@@ -557,6 +558,9 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 			s.gave(t.Name)
 		}
 	}
+	s.hasMu.Lock()
+	s.known = true
+	s.hasMu.Unlock()
 	return nil
 }
 
@@ -586,11 +590,12 @@ func (s *server) gave(name string) {
 	s.has[name] = true
 }
 
-// hasPlugins is whether it has been given a plugin's tool called name.
-func (s *server) hasPlugins(name string) bool {
+// plugins is whether it has been given a plugin's tool called name, and whether it
+// knows yet which there are.
+func (s *server) plugins(name string) (given, known bool) {
 	s.hasMu.Lock()
 	defer s.hasMu.Unlock()
-	return s.has[name]
+	return s.has[name], s.known
 }
 
 // firstRetry is how long until the server is asked again for the plugins'
