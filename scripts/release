@@ -66,7 +66,7 @@ git remote get-url github >/dev/null 2>&1 ||
 if [ "$dry" = 0 ]; then
 	# Found out now, not once the tag is public.
 	command -v gh >/dev/null 2>&1 || die "gh isn't installed, and it puts the release's files on github."
-	gh auth status --hostname github.com >/dev/null 2>&1 || die "gh isn't signed in to github: gh auth login"
+	gh auth status --hostname github.com --active >/dev/null 2>&1 || die "gh isn't signed in to github: gh auth login"
 fi
 git fetch --quiet --tags origin || die "Could not fetch origin."
 # Pruned, so a github that was emptied doesn't look as if it still has it all.

@@ -69,7 +69,9 @@ func newRepo(t *testing.T) repo {
 	if err := os.Mkdir(filepath.Join(at, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gh := "#!/bin/sh\necho \"$*\" >>\"$HOME/gh.log\"\n[ ! -e \"$HOME/gh.fails\" ] || [ \"$1\" = auth ]\n"
+	// It has an old account that's signed out beside the one in use, and says so
+	// unless it's asked about that one alone.
+	gh := "#!/bin/sh\necho \"$*\" >>\"$HOME/gh.log\"\ncase \"$*\" in *--active) exit ;; auth*) exit 1 ;; esac\n[ ! -e \"$HOME/gh.fails\" ]\n"
 	if err := os.WriteFile(filepath.Join(at, "bin", "gh"), []byte(gh), 0o755); err != nil {
 		t.Fatal(err)
 	}
