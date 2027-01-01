@@ -166,7 +166,7 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 	if held == nil {
 		return []listRow{summaryRow("◆", firstWhole(w-2, head+" for you", head), w)}
 	}
-	who := shortName(*held)
+	who := m.shortName(*held)
 	words := []string{head + ". Holding up " + who + ":", head + ". Holding up " + who, head + ". " + who + " held up:", head + ":"}
 	if len(agents) == 1 {
 		words = []string{head + ". Holding it up:", head + ":"}
@@ -179,10 +179,11 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 }
 
 // shortName is what the summary calls a session: its key, as its row under
-// SESSIONS starts with it, else its title.
-func shortName(t protocol.TabInfo) string {
-	if t.Key == "main" {
-		return "main agent"
+// SESSIONS starts with it, else its title, and the main agent what its own row
+// calls it.
+func (m *Model) shortName(t protocol.TabInfo) string {
+	if t.Key == "main" || t.Role == "harness" {
+		return cmp.Or(harnessWord(m.projects, t), projectHarnessName)
 	}
 	return ansi.Truncate(cmp.Or(cleanWhole(t.Key), tabTitle(t)), 16, "…")
 }
@@ -200,14 +201,14 @@ func (m *Model) needsRows(agents []protocol.TabInfo, one *protocol.TabInfo, w, m
 	type need struct{ symbol, name, what string }
 	var all []need
 	for _, t := range agents {
-		n := need{symbol: "●", name: shortName(t) + " needs you"}
+		n := need{symbol: "●", name: m.shortName(t) + " needs you"}
 		switch {
 		case needsNow(t):
 			if ask := cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look)); ask != "" {
 				n.what = ": " + ask
 			}
 		case t.State == "error":
-			n = need{"✗", shortName(t), " " + stoppedText(t)}
+			n = need{"✗", m.shortName(t), " " + stoppedText(t)}
 		default:
 			continue
 		}
