@@ -114,6 +114,8 @@ type Model struct {
 	heldTop        int
 	still          bool
 	stripSessions  map[string]stripSession
+	// others is that the strip has the project's other decisions too (withOthers).
+	others bool
 	// card is what the user chose for the details card with m. rowsMost is the most
 	// rows InOut has given the strip at this width, and rowsCapped that it gave
 	// fewer than were asked for (cardplace.go).
@@ -469,6 +471,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.sizedTo(msg), nil
 	case tea.FocusMsg:
 		m.blurred = false
+		if m.have {
+			m = m.withOthers(true)
+		}
 		if m.screen == screenDecision {
 			m = m.loadDecisionDrafts(m.dv.dec)
 		}
@@ -478,6 +483,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "" // not news by the next time the user steps in
 		}
 		m = m.leaveList()
+		if m.have {
+			m = m.withOthers(true)
+		}
 	case undoTick:
 		m.undoTicking = false
 	case unseenOver:
@@ -516,8 +524,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			msg.Calls = local
 		}
-		nameClashes(&msg)
+		moved := msg.Session != m.snap.Session || msg.Tab.ID != m.snap.Tab.ID || !m.have || msg.View != ""
 		m.snap, m.have = msg, true
+		m = m.withOthers(moved)
+		nameClashes(&m.snap)
 		m = m.reapply()
 		m = m.loadDrafts()
 		if msg.View == "every" {

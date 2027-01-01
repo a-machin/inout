@@ -625,9 +625,9 @@ var afterPrefix = map[Group][]prefixItem{
 		on("L k", "update, runaway", ReloadTab, StopPrograms),
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
-		on("i P", "decisions, pins", SessionDecisions, Pins),
+		on("i U", "decisions, level", SessionDecisions, Decides),
 		on("& *", "loose ends, tour", LooseEnds, Tour),
-		on("W", "improve prompt", ImprovePrompt),
+		on("P W", "pins, prompt", Pins, ImprovePrompt),
 	},
 	GroupView: {
 		on("b", "sessions list", FocusList),

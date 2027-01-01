@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -578,6 +579,7 @@ func (h *panes) Refresh() {
 		}
 		if j.pc.strip {
 			s.Total = waiting
+			s.Others, s.Main = othersFor(w, j.tab)
 			if j.pc.settings != "" {
 				key := pane.StripKey(j.pc.settings)
 				s.StripKey = &key
@@ -591,9 +593,13 @@ func (h *panes) Refresh() {
 		}
 		s.Calls = callsFor(w, since)
 		if j.pc.strip && s.Session != "" {
+			others := map[string]bool{}
+			for _, d := range s.Others {
+				others[filepath.Join(d.Folder, d.ID)] = true
+			}
 			for _, hd := range running {
-				if hd.Session == s.Session {
-					s.StripHolds = append(s.StripHolds, pane.Hold{ID: hd.ID, Keys: hd.Keys, Kind: hd.Kind, Decisions: hd.IDs, Until: hd.Until})
+				if hd.Session == s.Session || slices.ContainsFunc(hd.Keys, func(k string) bool { return others[k] }) {
+					s.StripHolds = append(s.StripHolds, pane.Hold{ID: hd.ID, Session: hd.Session, Keys: hd.Keys, Kind: hd.Kind, Decisions: hd.IDs, Until: hd.Until})
 				}
 			}
 		}

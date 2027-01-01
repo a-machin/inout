@@ -41,10 +41,18 @@ type hintsNow struct {
 	Hints []Hint `json:"hints"`
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
+	About *about `json:"about,omitempty"`
+}
+
+// about is the session or project being looked at, for InOut's line that says how
+// much it decides: the session's tab, and its project for one with no tab open.
+type about struct {
+	Tab     string `json:"tab,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 func (h hintsNow) same(o hintsNow) bool {
-	return h.Crumb == o.Crumb && h.Aside == o.Aside && slices.Equal(h.Hints, o.Hints)
+	return h.Crumb == o.Crumb && h.Aside == o.Aside && (h.About == nil) == (o.About == nil) && (h.About == nil || *h.About == *o.About) && slices.Equal(h.Hints, o.Hints)
 }
 
 func sendHintsNow(cfg Config, now hintsNow) tea.Cmd {
@@ -89,6 +97,7 @@ func (t TabModel) Hints() []Hint {
 func (t TabModel) sendHints() (TabModel, tea.Cmd) {
 	now := hintsNow{Hints: t.Hints()}
 	now.Crumb, now.Aside = t.title()
+	now.About = t.about()
 	if t.hints.busy || t.hints.waiting || t.hints.known && t.hints.sent.same(now) {
 		return t, nil
 	}
@@ -113,6 +122,37 @@ func (t TabModel) title() (crumb, aside string) {
 		return tabCrumb, "grouped by session"
 	}
 	return tabCrumb, ""
+}
+
+// about is the session of the decision the user is on, else the one they came from.
+func (t TabModel) about() *about {
+	o := t.waiting.snap.Overlay
+	of := func(d Decision) *about {
+		a := about{Project: d.ProjectID}
+		if o != nil && d.Session != "" {
+			a.Tab = o.Open[d.Session].ID
+		}
+		if a == (about{}) {
+			return nil
+		}
+		return &a
+	}
+	if list := t.list(); list != nil {
+		if d, _, ok := list.panelDecision(); ok {
+			return of(d)
+		}
+		if at, on := list.body().At[list.ring]; on && at.Fold == "" && at.Dec.ID != "" {
+			return of(at.Dec)
+		}
+	} else if items := t.dash.items(); len(items) > 0 {
+		if it := items[t.dash.selIndex(items)]; it.Fold == 0 {
+			return of(it.D.Decision)
+		}
+	}
+	if o == nil || o.Here == "" {
+		return nil
+	}
+	return &about{Tab: o.Here}
 }
 
 // hintsLanded is a send done: taken, or refused and tried again in a while.
@@ -164,6 +204,9 @@ func (m Model) sendStripHints() (Model, tea.Cmd) {
 	now := hintsNow{Hints: m.stripHints()}
 	if !m.cfg.Strip {
 		now.Hints = m.paneHints()
+		if !m.every {
+			now.About = &about{Tab: m.snap.Tab.ID}
+		}
 	}
 	h := &m.hints
 	if h.busy || h.waiting || h.known && h.sent.same(now) {

@@ -176,7 +176,8 @@ func (f *spaceFloat) View(m *Model, w, h int) string {
 		}
 		return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(border).Render(text)
 	}
-	return m.frameBox(f.title, "", w, h, text, true)
+	foot, _ := m.programDecides(f.tab, w)
+	return m.withFoot(m.frameBox(f.title, "", w, h, text, true), foot, w, true)
 }
 
 // Key sends every key to the space's program but the window's own: the
@@ -212,6 +213,9 @@ func (m *Model) spaceEsc(msg spaceEscMsg) tea.Cmd {
 }
 
 func (f *spaceFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	if cmd, ok := m.pressProgramDecides(f.tab, m.slotRect(f), e); ok {
+		return cmd
+	}
 	m.tabFloatMouse(e)
 	return nil
 }

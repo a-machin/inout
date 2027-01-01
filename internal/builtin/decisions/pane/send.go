@@ -40,7 +40,7 @@ func (m Model) sendReady() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var refs []Ref
-	for _, d := range readyOf(m.snap.Decisions) {
+	for _, d := range readyOf(m.ownDecisions()) {
 		if m.cfg.Strip && settledOverrule(d) {
 			continue // serve would refuse the lot
 		}

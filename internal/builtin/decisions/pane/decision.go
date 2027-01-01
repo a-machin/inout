@@ -1115,10 +1115,11 @@ func (m Model) openDecision(d Decision) Model {
 	return m
 }
 
-// canAsk is whether the ask box is offered: only for a decision of the
-// session in this tab, as a question goes to the main session there.
+// canAsk is whether the ask box is offered: for a decision of the session in
+// this tab, or in the strip of another in its project, as the question goes there.
 func (m Model) canAsk(d Decision) bool {
-	return m.snap.Session != "" && d.Session == m.snap.Session && m.snap.Tab.ID != "" && !isHidden(d)
+	_, session := m.askedIn(d)
+	return session != "" && d.Session == session && m.snap.Tab.ID != "" && !isHidden(d)
 }
 
 // decisionAll is the decisions a decision is drawn among, for its crumb and
@@ -1716,7 +1717,8 @@ func (m Model) askField(f field, done fieldDone) (tea.Model, tea.Cmd) {
 		if isBlank(f.text()) {
 			return back(m), nil
 		}
-		return back(m), m.act(Action{Do: "ask", Folder: d.Folder, ID: d.ID, Text: f.sendText(), Tab: m.snap.Tab.ID, Session: m.snap.Session})
+		tab, session := m.askedIn(d)
+		return back(m), m.act(Action{Do: "ask", Folder: d.Folder, ID: d.ID, Text: f.sendText(), Tab: tab, Session: session})
 	}
 	return m, nil
 }

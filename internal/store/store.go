@@ -223,6 +223,9 @@ type TabRecord struct {
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
+	// About is what it says it's showing, nil for nothing. It is replaced,
+	// never changed.
+	About *protocol.TabAbout `json:"about,omitempty"`
 	// Worktree is the git worktree Cwd is in, nil in a repo's main folder or no
 	// repo. It's kept once that has gone, when git may no longer say. It is
 	// replaced, never changed.

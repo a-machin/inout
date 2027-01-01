@@ -68,7 +68,7 @@ In the projects list itself, the moves and `1`-`9` keep the keys there, and `ent
 
 The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working`, `done` or `paused` finds sessions by state. The prefix then `c` opens a new Claude session.
 
-The prefix then `D` opens all decisions, in the Decisions tab of the global float. `ctrl+shift+d` opens this session's, in the decisions strip under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The strip says in its border how many are waiting, and whichever of the two has the keys has the blue border.
+The prefix then `D` opens all decisions, in the Decisions tab of the global float. `ctrl+shift+d` opens this session's, in the decisions strip under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The strip says in its border how many are waiting (under a main agent, in the whole project), and whichever of the two has the keys has the blue border.
 
 ### In a split
 
@@ -171,9 +171,10 @@ These, and the keys named in the rest of these pages, are the ones InOut comes w
 | `R` | Claude's record of this session |
 | `Y` | Timeline of this session |
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
-| `P` | Pins: the list of this tab's pinned text |
+| `U` | How much this session decides, and how it tells you when it's stuck: two sliders. In the Decisions tab, for the session or project you're looking at there |
 | `&` | What this session left undone, its [loose ends](sessions.md#loose-ends): sends it back to finish them |
 | `*` | [A tour of what this session changed](sessions.md#a-tour-of-a-change), or asks it to write one |
+| `P` | Pins: the list of this tab's pinned text |
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |

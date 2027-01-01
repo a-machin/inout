@@ -55,7 +55,7 @@ func toPane(root string, l store.Located) pane.Decision {
 	}
 	d.Folder = filepath.Join(root, l.Repo)
 	// Serve alone says what is held or drafted: a stored key never does.
-	d.Holding = false
+	d.Holding, d.From = false, nil
 	_, err := os.Stat(filepath.Join(d.Folder, d.ID+".draft.json"))
 	d.Drafted = err == nil || d.TakenBack != nil && pane.Waiting(d)
 	return d
@@ -393,6 +393,32 @@ func snapshotFor(w world, tab string, every []pane.Project) pane.Snapshot {
 		}
 	}
 	return s
+}
+
+// othersFor is what waits for the user from the other sessions of tab's project,
+// with each one's asker, and whether tab is the project's main agent. An answer
+// on its way is among them, as its countdown shows where it was given. Only
+// sessions with a tab open count: a closed one's are in the decisions tab.
+func othersFor(w world, tab string) (others []pane.Decision, isMain bool) {
+	t, ok := w.tabs[tab]
+	if !ok || t.ProjectID == "" || t.Session == "" && !paneTab(t).Claude {
+		return nil, false
+	}
+	open := bySession(w.tabs)
+	for _, l := range w.every {
+		d := l.Decision
+		from, isOpen := open[d.Session]
+		if !isOpen || d.Session == t.Session || from.ID == tab || from.ProjectID != t.ProjectID {
+			continue
+		}
+		if !w.held[holdKey(w.root, l)] && !countsForUser(d, true, w.off[d.Session], w.now) {
+			continue
+		}
+		x := paneOf(w, l)
+		x.From = &pane.Asker{Tab: from.ID, Name: from.Name, Order: barOrder(from)}
+		others = append(others, x)
+	}
+	return others, t.Key == "main"
 }
 
 // tabLabel is how a notice names a tab: "tab 3 in decisions-revamp", "tab

@@ -19,7 +19,7 @@ type stripSession struct {
 }
 
 // The strip's tabs: one for each decision waiting on the user, a blocked one first
-// and marked "waits". Its lists are keys beside them (stripcaps.go).
+// and marked "waits", and this session's before the project's others'. Its lists are keys beside them (stripcaps.go).
 
 // stripTabs are the decisions that wait on the user, those answered but not sent, and
 // those on their way: the ones Claude is blocked on first, then in the order
@@ -35,6 +35,14 @@ func stripTabs(all []Decision) []Decision {
 		bi, bj := out[i].Waiting == "blocked", out[j].Waiting == "blocked"
 		if bi != bj {
 			return bi
+		}
+		if a, b := out[i].From, out[j].From; a != nil || b != nil {
+			switch {
+			case a == nil || b == nil:
+				return a == nil
+			case a.Tab != b.Tab:
+				return a.Order < b.Order
+			}
 		}
 		return out[i].Number < out[j].Number
 	})

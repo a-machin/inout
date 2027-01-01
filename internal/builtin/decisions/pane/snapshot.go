@@ -61,6 +61,11 @@ type Snapshot struct {
 	Step    int    `json:"step"`
 	// Decisions are the tab's session's decisions, every state.
 	Decisions []Decision `json:"decisions"`
+	// Others are the decisions that wait for the user from the project's other
+	// sessions with a tab open, for the strip, and Main that this session is the
+	// project's main agent, which always shows them (withOthers).
+	Others []Decision `json:"others,omitempty"`
+	Main   bool       `json:"main,omitempty"`
 	// Every is what waits for the user in every session, by project then tab.
 	Every []Project `json:"every"`
 	// EveryOlder is how many of those the top bar doesn't count: from a
@@ -205,6 +210,14 @@ type Hold struct {
 	Keys  []string  `json:"keys,omitempty"`
 	Until time.Time `json:"until"`
 	Kind  string    `json:"kind,omitempty"`
+}
+
+// Asker is the session a decision in Snapshot.Others is from: its tab, and the
+// tab's name and place in the bar.
+type Asker struct {
+	Tab   string `json:"tab"`
+	Name  string `json:"name"`
+	Order int    `json:"order,omitempty"`
 }
 
 // Project is one project in the every-session view. Step is 0 when it is a
@@ -430,6 +443,7 @@ type Decision struct {
 	SentAt    string        `json:"sentAt,omitempty"`
 	Session   string        `json:"session,omitempty"`
 	Project   string        `json:"project,omitempty"`
+	ProjectID string        `json:"projectId,omitempty"`
 	Tab       string        `json:"tab,omitempty"`
 	DecidedBy string        `json:"decidedBy,omitempty"`
 	Overruled bool          `json:"overruled,omitempty"`
@@ -458,6 +472,8 @@ type Decision struct {
 	sendsIn string
 	// Drafted is set by serve only: something typed on it is saved on disk.
 	Drafted bool `json:"drafted,omitempty"`
+	// From is set by serve only: another session of the project asked it.
+	From *Asker `json:"from,omitempty"`
 	// Waiting is "blocked" or "carrying-on", or empty when Claude didn't say.
 	Waiting  string    `json:"waiting,omitempty"`
 	Context  *Context  `json:"context,omitempty"`

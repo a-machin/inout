@@ -314,6 +314,7 @@ func questionLines(d Decision, v panelView, width int) []Line {
 	for i := range out {
 		out[i].Name = headRow
 	}
+	out = append(out, askedBy(d, width)...)
 	for _, r := range v.decided {
 		out = append(out, wrapped(r.text, 0, width, r.style, "")...)
 	}

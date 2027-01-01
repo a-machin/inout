@@ -127,6 +127,9 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		}
 		m.Focus(BlockTerminal)
 		if _, box := m.dockSplit(m.dockOver()); within(box, c.X, c.Y) {
+			if cmd, ok := m.pressDockDecides(c, box); ok {
+				return cmd, true
+			}
 			m.pressDock(c) // map the click before expanding the strip
 			m.dockEnter()
 			return nil, true

@@ -124,7 +124,7 @@ func TestTheMenuFollowsTheKeys(t *testing.T) {
 		"a pair that lost one":     {map[string]string{"forum": "prefix n"}, map[string]string{"n": "Project: n = forum", "p": "Session: p = previous session"}},
 		"a number moved":           {map[string]string{"go-to-tab-1": "prefix !"}, map[string]string{"!": "Session: ! 2-9 = go to session"}},
 		"a number taken":           {map[string]string{"zoom": "prefix 9"}, map[string]string{"1": "Session: 1-8 = go to session"}},
-		"an arrow moved":           {map[string]string{"focus-up": "prefix U"}, map[string]string{"U": "View: ← ↓ U → = go to an area"}},
+		"an arrow moved":           {map[string]string{"focus-up": "prefix #"}, map[string]string{"#": "View: ← ↓ # → = go to an area"}},
 		"one of two for the same":  {map[string]string{"zoom": "prefix /"}, map[string]string{":": "Global: : = palette"}},
 		"one with no key till now": {map[string]string{"toggle-theme": "prefix T"}, map[string]string{"T": "View: T = toggle light an…"}},
 		"the palette's own":        {map[string]string{"palette": "prefix ;"}, map[string]string{":": "Global: : ; = palette", ";": "Global: : ; = palette"}},
@@ -160,9 +160,9 @@ func TestTheMenuFollowsTheKeys(t *testing.T) {
 
 func TestAPluginsKeyAfterThePrefixCanBeChanged(t *testing.T) {
 	pk := []PluginKey{{Key: "prefix T", Command: "tally.show", Label: "Show"}, {Key: "ctrl+shift+y", Command: "tally.show", Label: "Show"}}
-	km := Resolve(own(map[string]string{"tally.show": "prefix U"})).WithPlugins(pk, PluginCommand{ID: "tally.show", Label: "Show", Plugin: "tally"})
-	if a, _ := km.AfterPrefix("U"); a != "tally.show" {
-		t.Errorf("U is %q", a)
+	km := Resolve(own(map[string]string{"tally.show": "prefix #"})).WithPlugins(pk, PluginCommand{ID: "tally.show", Label: "Show", Plugin: "tally"})
+	if a, _ := km.AfterPrefix("#"); a != "tally.show" {
+		t.Errorf("# is %q", a)
 	}
 	if _, ok := km.AfterPrefix("T"); ok {
 		t.Error("T still works")
@@ -170,13 +170,13 @@ func TestAPluginsKeyAfterThePrefixCanBeChanged(t *testing.T) {
 	if a, _ := km.Direct("ctrl+shift+y"); a != "tally.show" {
 		t.Error("its direct key went")
 	}
-	if got := menuLine(km, "U"); got != "Plugins: U = Show" {
+	if got := menuLine(km, "#"); got != "Plugins: # = Show" {
 		t.Errorf("the menu has %q", got)
 	}
 	// One whose own key was taken has no entry in pk.
-	km = Resolve(own(map[string]string{"tally.show": "prefix U"})).WithPlugins([]PluginKey{}, PluginCommand{ID: "tally.show", Label: "Show", Plugin: "tally"})
-	if a, _ := km.AfterPrefix("U"); a != "tally.show" || !slices.Contains(km.PluginKeys("tally.show"), "ctrl+b U") {
-		t.Errorf("U is %q, keys %v", a, km.PluginKeys("tally.show"))
+	km = Resolve(own(map[string]string{"tally.show": "prefix #"})).WithPlugins([]PluginKey{}, PluginCommand{ID: "tally.show", Label: "Show", Plugin: "tally"})
+	if a, _ := km.AfterPrefix("#"); a != "tally.show" || !slices.Contains(km.PluginKeys("tally.show"), "ctrl+b #") {
+		t.Errorf("# is %q, keys %v", a, km.PluginKeys("tally.show"))
 	}
 	// A key InOut has moved off is a plugin's to take.
 	km = Resolve(own(map[string]string{"forum": "prefix F"})).WithPlugins([]PluginKey{{Key: "prefix f", Command: "tally.show", Label: "Show"}})
@@ -190,7 +190,7 @@ func TestAPluginsOwnKeyThatIsTakenIsSaid(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].Text, "tally.show can't have prefix f: forum has it") {
 		t.Errorf("problems %+v", got)
 	}
-	got = OwnProblems(own(map[string]string{"tally.show": "prefix U", "tally.hide": "prefix U"}))
+	got = OwnProblems(own(map[string]string{"tally.show": "prefix #", "tally.hide": "prefix #"}))
 	if len(got) != 1 || got[0].Name != "tally.show" {
 		t.Errorf("problems %+v", got)
 	}
