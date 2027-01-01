@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd -P)
 out=${OUT:-$repo/site/screens}
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
-[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest wide-settings
+[ $# -gt 0 ] || set -- wide-fewest wide-highest phone-fewest phone-highest wide-settings wide-slider phone-slider
 work=$(mktemp -d /tmp/inout-screens.XXXXXX)
 dir=
 clean() {
@@ -35,6 +35,6 @@ for one in "$@"; do
 	cp "$work/seed-demo" "$dir/b/claude"
 	echo "site-screens: recording $one" >&2
 	"$repo/scripts/throwaway" run "$dir" seed-demo record "${one#*-}" $size "$work/$one.json" || { cat "$dir/s/seed-demo.log" >&2; exit 1; }
-	mv "$work/$one.json" "$out/$one.json"
+	{ printf '(window.SCREENS ||= {})["%s"] = ' "$one"; cat "$work/$one.json"; echo ';'; } >"$out/$one.js"
 	clean
 done

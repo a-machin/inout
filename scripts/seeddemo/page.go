@@ -222,14 +222,14 @@ func day(f *fake, _ <-chan struct{}, keys <-chan byte) {
 		c.say("● (seed-demo: " + err.Error() + ")")
 		return
 	}
-	then := map[string]string{"Fewest things to buy first": "the omelette comes up first", "Highest rated first": "the lasagne comes up first"}
-	first := ""
-	// What was answered is after the options, which name both.
+	first, then := "", ""
+	// What was answered is after the options.
 	if i := strings.LastIndex(got, `"answer"`); i >= 0 {
-		for name := range then {
-			if strings.Contains(got[i:], name) {
-				first = name
-			}
+		switch said := strings.Join(strings.Fields(got[i:]), ""); {
+		case strings.Contains(said, `"option":1`):
+			first, then = "Fewest things to buy first", "the omelette comes up first"
+		case strings.Contains(said, `"option":2`):
+			first, then = "Highest rated first", "the lasagne comes up first"
 		}
 	}
 	if first == "" {
@@ -237,7 +237,7 @@ func day(f *fake, _ <-chan struct{}, keys <-chan byte) {
 		return
 	}
 	c.say("> You answered: " + first)
-	c.say("● Told Search by fridge: " + then[first] + ".")
+	c.say("● Told Search by fridge: " + then + ".")
 	finish("Search by fridge")
 	time.Sleep(1200 * time.Millisecond)
 	finish("Stay signed in")
@@ -294,7 +294,26 @@ var settingsScene = scene{Start: "Recipe app", Length: at(7), Steps: []step{
 	{At: at(.5), Keys: ctrlB}, {At: at(.8), Keys: ","}, {At: at(3), Keys: "prefix"}, {At: at(5), Caption: "end"},
 }}
 
-var pageScenes = map[string]scene{"settings": settingsScene, "fewest": dayScene("1"), "highest": dayScene("2")}
+const (
+	left, right, down = "\x1b[D", "\x1b[C", "\x1b[B"
+)
+
+// sliderScene moves the two sliders of how much a session decides to every
+// stop. The page shows the box from the first mark on.
+var sliderScene = scene{Start: "Recipe app", Length: at(14), Steps: []step{
+	{At: at(.2), Keys: ctrlAltP}, {At: at(1), Keys: "how much this session decides"}, {At: at(2.5), Keys: enter},
+	{At: at(4), Caption: "start"},
+	{At: at(4.5), Keys: left}, {At: at(5.3), Caption: "1"},
+	{At: at(5.5), Keys: right}, {At: at(6.3), Caption: "2"},
+	{At: at(6.5), Keys: right}, {At: at(7.3), Caption: "3"},
+	{At: at(7.5), Keys: right}, {At: at(8.3), Caption: "4"},
+	{At: at(8.5), Keys: left}, {At: at(8.8), Keys: left}, {At: at(9.1), Keys: down},
+	{At: at(9.6), Keys: left}, {At: at(10.4), Caption: "notification"},
+	{At: at(10.6), Keys: right}, {At: at(11.4), Caption: "card"},
+	{At: at(11.6), Keys: right}, {At: at(12.4), Caption: "box"},
+}}
+
+var pageScenes = map[string]scene{"slider": sliderScene, "settings": settingsScene, "fewest": dayScene("1"), "highest": dayScene("2")}
 
 func pageScene(name string) (scene, error) {
 	sc, ok := pageScenes[name]

@@ -29,7 +29,7 @@ type recording struct {
 }
 
 type frame struct {
-	At   int           `json:"at"`
+	At   int             `json:"at"`
 	Rows map[int][]piece `json:"rows"`
 }
 
