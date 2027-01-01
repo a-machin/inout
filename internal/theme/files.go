@@ -262,6 +262,20 @@ func All(t Theme) map[string]string {
 	return out
 }
 
+// Repos is how each of RepoColours is drawn in t, #rrggbb, as repo1 and so on.
+// It's for the web page, and a test in internal/app keeps it what the window
+// draws.
+func Repos(t Theme) map[string]string {
+	out := map[string]string{}
+	mr, mg, mb, _ := t.Muted.RGBA()
+	for i, c := range RepoColours {
+		r, g, b, _ := lipgloss.Color(c).RGBA()
+		mix := func(a, b uint32) uint8 { return uint8((a>>8*3 + b>>8*2) / 5) }
+		out[fmt.Sprintf("repo%d", i+1)] = hex(Readable(color.RGBA{R: mix(r, mr), G: mix(g, mg), B: mix(b, mb), A: 255}, t.Hardest))
+	}
+	return out
+}
+
 // Keys is t's key colours as it draws them, #rrggbb by their names in a
 // theme file.
 func Keys(t Theme) map[string]string {

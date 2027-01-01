@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +87,23 @@ func named() map[string]string {
 	for _, name := range []string{"background", "text", "muted", "accent", "needsYou", "working", "done", "error", "surface", "raised", "border", "selected", "bar", "button", "keyCap", "waits", "open", "came", "gone", "hover", "hoverRow", "highlight", "pluginAccent", "running", "plan"} {
 		if hex := colours[name]; hex != "" && out[hex] == "" {
 			out[hex] = name
+		}
+	}
+	for name, hex := range theme.Repos(theme.Default()) {
+		if out[hex] == "" {
+			out[hex] = name
+		}
+	}
+	// Behind a box the window is dimmed, as internal/app's Dim does it: 30% of
+	// the way to black, or to white in a light theme.
+	for hex, name := range maps.Clone(out) {
+		var c [3]int
+		fmt.Sscanf(hex, "#%02x%02x%02x", &c[0], &c[1], &c[2])
+		for i := range c {
+			c[i] = int(float64(c[i])*.7 + .5)
+		}
+		if hex := fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]); out[hex] == "" || strings.HasPrefix(out[hex], "dim ") && "dim "+name < out[hex] {
+			out[hex] = "dim " + name
 		}
 	}
 	return out
