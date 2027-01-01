@@ -153,6 +153,7 @@ func (s *Server) typeAsked(c *client, pop *popup) {
 			if why != nil {
 				return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
 			}
+			s.tabs.userIn(id, true) // they said yes to it, so what it runs is theirs
 			return nil
 		}, nil)
 	}

@@ -113,6 +113,9 @@ type Tab struct {
 	// Typed is when something was last typed in it and left unsent, zero
 	// when that was before the server started.
 	Typed time.Time
+	// DraftTaken is that the last of what the user typed went to a program that takes
+	// each key as it comes, so it isn't left unsent once that ends. Not saved.
+	DraftTaken bool
 	// toRead is the command Record.ToRead is about, "" after a restart.
 	toRead string
 	// toReadEnters is how many enters there have been since (unsaidEnters).
@@ -1812,6 +1815,29 @@ func (ts *Tabs) keyed(id string) {
 	if e := ts.tabs[id]; e != nil {
 		e.tab.Keyed = time.Now()
 		e.tab.Record.OutputAt = time.Now().Unix()
+	}
+}
+
+// userIn keeps whether the user has pressed a key in tab id since a session last ran
+// something there (pressHeld).
+func (ts *Tabs) userIn(id string, on bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	changed := e != nil && e.tab.Record.UserIn != on
+	if changed {
+		e.tab.Record.UserIn = on
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
+	}
+}
+
+func (ts *Tabs) setDraftTaken(id string, taken bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.tab.DraftTaken = taken
 	}
 }
 

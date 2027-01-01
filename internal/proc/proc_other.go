@@ -69,6 +69,12 @@ func Started(pid int) time.Time {
 	return time.Time{}
 }
 
+// Stopped reports whether pid is stopped, as a program is by ctrl+z.
+func Stopped(pid int) bool {
+	f := stat(pid)
+	return len(f) > 0 && f[0] == "T"
+}
+
 // Alive reports whether pid is running: it exists and hasn't exited.
 func Alive(pid int) bool {
 	f := stat(pid)

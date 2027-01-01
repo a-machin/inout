@@ -432,12 +432,22 @@ func (s *Server) registerMCPCalls() {
 	s.calls["esc-used"] = s.escUsed
 	s.callsBy["send-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
-			ID    string `json:"id"`
-			Text  string `json:"text"`
-			Enter bool   `json:"enter"`
+			ID    string   `json:"id"`
+			Text  string   `json:"text"`
+			Enter bool     `json:"enter"`
+			Keys  []string `json:"keys"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
+		}
+		if len(a.Keys) > 0 {
+			if a.Text != "" || a.Enter {
+				return nil, errors.New("nothing was typed or pressed: give either text or keys, with enter as one of the keys")
+			}
+			if err := s.pressFor(caller, a.ID, a.Keys); err != nil {
+				return nil, err
+			}
+			return "ok", nil
 		}
 		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
 			return nil, err

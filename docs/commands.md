@@ -52,8 +52,10 @@ Which tabs a session may touch:
 
 - `read_tab` reads any tab in the same project or the same repo.
 - `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included. `update_tab` works on its own tab too.
+- `send_to_tab` can also press keys, but only in a shell tab that same session opened, main agents included, and only to vi, vim, nvim, nano, less, man and the Python and Node prompts. Ctrl+C goes to other programs too. It presses none when an agent, InOut, tmux, ssh or Docker runs in the tab, or once you've pressed a key, pasted or clicked there yourself, until the session runs something else at the shell's prompt. At a prompt, a password or a question it only presses Ctrl+C.
+- Text `send_to_tab` types is refused at a password. It's refused at a yes or no too, unless the session's own last command there started the program that asks and you haven't touched the tab since.
 - `sessions_find`, `session_open` and `notifications_list` go by the same sessions `read_tab` can read. They give short extracts with passwords and tokens taken out, never a whole record.
-- The harness and main agents aren't held to any of these: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs).
+- The harness and main agents can use any tab, but the rules on pressing keys and on passwords and questions hold for them too: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs).
 
 | Tool | Who | What it does |
 | --- | --- | --- |
@@ -64,7 +66,7 @@ Which tabs a session may touch:
 | `loose_ends` | anyone | Records what it left undone in work it finished ([loose ends](sessions.md#loose-ends)) |
 | `offer_file` | anyone | Offers you a file to view, edit or copy the path of |
 | `new_tab`, `update_tab`, `close_tab` | anyone | Opens a tab, changes one's name, group or place, or closes one |
-| `read_tab`, `send_to_tab` | anyone | Reads a tab's screen, or types into it |
+| `read_tab`, `send_to_tab` | anyone | Reads a tab's screen, or types or presses keys in it |
 | `sessions_find` | anyone | Finds a session, open or closed long ago, by what was said in it or by its name |
 | `session_open` | anyone | Opens one of those again in a tab, when you ask |
 | `notifications_list` | anyone | Reads your notifications |

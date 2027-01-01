@@ -447,7 +447,9 @@ func (c *client) handle(m protocol.Message) bool {
 				return
 			}
 			c.srv.tabs.keyed(id)
+			c.srv.tabs.userIn(id, true)
 			c.srv.keyTyped(id, k)
+			c.srv.draftTaken(id)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
 			tm.SendKey(k)
@@ -463,6 +465,8 @@ func (c *client) handle(m protocol.Message) bool {
 			}
 			if m.Text != "" {
 				c.srv.drafting(id, true)
+				c.srv.tabs.userIn(id, true)
+				c.srv.draftTaken(id)
 			}
 			tm.Paste(m.Text)
 		})
@@ -488,7 +492,12 @@ func (c *client) handle(m protocol.Message) bool {
 			})
 			return true
 		}
-		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
+		c.inputIn(m, "a mouse event", func(id string, tm *term.Term) {
+			if m.Mouse.Kind == protocol.MousePress && len(tm.Modes().Mouse) > 0 {
+				c.srv.tabs.userIn(id, true)
+			}
+			tm.Mouse(*m.Mouse)
+		})
 	case protocol.TypeHistory:
 		// A window left scrolled back on a busy tab asks for history on
 		// every screen, so asking isn't a sign A is there. What A does to
@@ -1222,6 +1231,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 			go c.srv.askWhere(id, c) // again, for one they left asleep
 		}
 		return ""
+	}
+	if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste || m.Mouse != nil && m.Mouse.Kind == protocol.MousePress {
+		c.srv.userCame(id, 1)
 	}
 	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {

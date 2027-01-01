@@ -151,9 +151,10 @@ type (
 		Limit int     `json:"limit,omitempty" jsonschema:"30 by default, at most 50"`
 	}
 	sendArgs struct {
-		ID    string `json:"id" jsonschema:"from list_tabs"`
-		Text  string `json:"text"`
-		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it; without it the text waits there unsent"`
+		ID    string   `json:"id" jsonschema:"from list_tabs"`
+		Text  string   `json:"text,omitempty"`
+		Enter bool     `json:"enter,omitempty" jsonschema:"then Enter; without it the text waits there unsent"`
+		Keys  []string `json:"keys,omitempty" jsonschema:"or keys: escape, ctrl+c, :"`
 	}
 	startArgs struct {
 		Role     string `json:"role" jsonschema:"from roles_list"`
@@ -385,7 +386,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 		func(a notificationsArgs) (string, any) { return "notifications-list", a })
 	add(m, s, "agents_list", "The agents a session can run on, with their models and which is the default.",
 		func(noArgs) (string, any) { return "agents-list", nil })
-	add(m, s, "send_to_tab", "Types text into a tab this session opened, such as a command in a shell (read_tab gives the result). Main agents can type into any session.",
+	add(m, s, "send_to_tab", "Types into a tab this session opened (read_tab gives the result). Main agents can type into any session.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
@@ -398,7 +399,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 		})
 	add(m, s, "forum_post", "Posts to this project's forum as it happens, and gives the post's id. With project, to that project's main agent.",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
-	add(m, s, "forum_read", "Forum posts, oldest first. A long answer sums up older posts in a line (id gives one whole) and leaves out the oldest (before gives those).",
+	add(m, s, "forum_read", "Forum posts, oldest first. A long answer sums up older posts in a line and leaves out the oldest.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "board_add", "Adds a card to the project's board, for work that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })

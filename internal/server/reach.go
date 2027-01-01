@@ -62,7 +62,7 @@ func sentHides(tab *Tab, text string) error {
 	case strings.HasPrefix(first, unusualBreak):
 		do = plainBreaks
 	case shell && strings.HasPrefix(first, "a terminal code"):
-		do = "to press Escape, send that by itself and then the rest, or else send it without the code"
+		do = "press Escape with keys and then send the rest, or else send it without the code"
 	}
 	return fmt.Errorf("can't take that text, as it has characters in it that don't show and the user couldn't see them. The first is %s. So nothing was typed: %s", first, do)
 }
@@ -135,6 +135,9 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 	if err := sentHides(s.tabs.Get(id), text); err != nil {
 		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
 	}
+	if err := pasteTakesKeys(s.tabs.Get(id), text); err != nil {
+		return nil, fmt.Errorf("%s %w", s.calledTab(id), err)
+	}
 	return s.queueText(id, by, text, enter, func(tab *Tab) error {
 		if _, err := s.touch("send-tab", caller, id); err != nil {
 			return err
@@ -146,12 +149,28 @@ func (s *Server) sendFor(caller, by, id, text string, enter bool) (noEnter, err 
 		if err := sentHides(tab, text); err != nil { // a Claude may have started in it
 			return fmt.Errorf("%s %w", s.calledTab(id), err)
 		}
-		why := typingHeld(tab, openedBy(from, tab.Record))
+		opened := openedBy(from, tab.Record)
+		why := typingHeld(tab, opened)
+		if _, unread := s.tabs.commandToRead(id); unread && opened && why == nil {
+			why = errToRead
+		}
+		if why == nil && opened {
+			why = answerHeld(tab)
+		}
 		if why == nil {
 			why = untypable(tab, text) // which refuses keys in it
 		}
 		if why != nil {
 			return fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
+		}
+		if err := pasteTakesKeys(tab, text); err != nil { // its program may have turned that on since
+			return fmt.Errorf("%s %w", s.calledTab(id), err)
+		}
+		switch {
+		case !opened:
+			s.tabs.userIn(id, true) // what runs next isn't by the session that opened it
+		case (enter || runsALine(text)) && tab.Record.UserIn && !usersDraft(tab) && !bringsBack(text) && shellAtPrompt(tab.Record, tab.Term) && nothingStopped(tab):
+			s.tabs.userIn(id, false) // what runs next is the session's own
 		}
 		return nil
 	}, func() { s.acted(caller, id, "typed", "") })()
@@ -219,7 +238,8 @@ func runsALine(text string) bool {
 // typingHeld is why nothing may be typed into tab now, nil when it may. A
 // question up there is the user's to answer, whoever is asking. In a tab the
 // caller didn't open, neither is anything added to what is half typed, nor
-// typed at a program, which may be asking something InOut can't see. A Claude
+// typed at a program, which may be asking something InOut can't see (one the caller
+// did open has answerHeld). A Claude
 // there has to have its prompt box open and empty.
 func typingHeld(tab *Tab, opened bool) error {
 	switch {

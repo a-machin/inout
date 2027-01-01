@@ -80,6 +80,15 @@ func Trees(list []Process, roots []int, memory func(pid int) (uint64, bool)) map
 // executable's whole name, which Name may have only the start of.
 func (p Process) FullName() string { return nameOf(path(p.PID), p.Name) }
 
+// File is what p's executable is called, whichever app it's in, or Name when that
+// can't be told.
+func (p Process) File() string {
+	if file := path(p.PID); file != "" {
+		return file[strings.LastIndexByte(file, '/')+1:]
+	}
+	return p.Name
+}
+
 func nameOf(path, name string) string {
 	// Docker and the like have the system run theirs.
 	if strings.HasSuffix(path, "/com.apple.Virtualization.VirtualMachine") {
