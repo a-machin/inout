@@ -16,33 +16,62 @@ import (
 // snapshotWait is the most time a snapshot gives the server.
 const snapshotWait = 5 * time.Second
 
-// snapshot connects to the throwaway's server as a window does (hello, then
-// the welcome) and gives the first tabs message. It dials the socket
-// itself rather than through client.Connect, which would start a server
-// when none answers, or swap one from another build.
-func snapshot() (protocol.Message, error) {
+// asWindow connects to the throwaway's server as a window does (hello, then
+// the welcome). It dials the socket itself rather than through client.Connect,
+// which would start a server when none answers, or swap one from another build.
+func asWindow() (net.Conn, error) {
 	nc, err := net.DialTimeout("unix", paths.Socket(), time.Second)
 	if err != nil {
-		return protocol.Message{}, fmt.Errorf("no throwaway InOut answers on %s: %w", paths.Socket(), err)
+		return nil, fmt.Errorf("no throwaway InOut answers on %s: %w", paths.Socket(), err)
 	}
-	defer nc.Close()
 	nc.SetDeadline(time.Now().Add(snapshotWait))
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version}); err != nil {
-		return protocol.Message{}, err
+		nc.Close()
+		return nil, err
 	}
+	return nc, nil
+}
+
+// until is the first message from nc of type want.
+func until(nc net.Conn, want string) (protocol.Message, error) {
 	dec := protocol.NewDecoder(nc)
 	for {
 		m, err := dec.Next()
 		if err != nil {
-			return protocol.Message{}, fmt.Errorf("waiting for the server's tabs: %w", err)
+			return protocol.Message{}, fmt.Errorf("waiting for the server's %s: %w", want, err)
 		}
 		switch m.Type {
 		case protocol.TypeError:
-			return protocol.Message{}, errors.New("the server refused hello: " + m.Text)
-		case protocol.TypeTabs:
+			return protocol.Message{}, errors.New("the server refused: " + m.Text)
+		case want:
 			return m, nil
 		}
 	}
+}
+
+// snapshot is the first tabs message a window gets.
+func snapshot() (protocol.Message, error) {
+	nc, err := asWindow()
+	if err != nil {
+		return protocol.Message{}, err
+	}
+	defer nc.Close()
+	return until(nc, protocol.TypeTabs)
+}
+
+// setForProject changes one of a project's own settings, as its page in
+// Settings does.
+func setForProject(project, name, text string) error {
+	nc, err := asWindow()
+	if err != nil {
+		return err
+	}
+	defer nc.Close()
+	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeProjectSet, ID: "1", Project: project, Name: name, Text: text}); err != nil {
+		return err
+	}
+	_, err = until(nc, protocol.TypeProjectSet)
+	return err
 }
 
 // dumpTab is one tab as dump prints it: the facts this work added, and

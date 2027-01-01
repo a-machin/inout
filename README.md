@@ -2,15 +2,26 @@
 
 InOut is a terminal app for working with several coding agents at once. It keeps your Claude Code sessions, other agents and shells running in the background, and shows which are working, which have finished and which are waiting for you.
 
-![InOut's window: projects on the left, one project's sessions beside them with their state, and the open session on the right](docs/images/window.png)
+![Four agents are working. The one called Login page turns purple because it needs permission to run a command. ctrl+shift+g goes to it, the answer is yes, and it carries on working.](docs/images/needs-you.gif)
 
-*A made-up project, with sample sessions. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. Names such as 5K1 are ones a main agent gives the parts of a bigger job.*
+*InOut with a made-up project and stand-in agents. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. The other pictures are of a narrower window, where the lists on the left shrink to a strip of symbols.*
 
 It's for you if you run more than one agent at a time and lose track of which one asked you something. If you use one agent in one terminal, you probably don't need it. It keeps programs running as tmux does, and also knows what each agent is doing.
 
-- **Nothing stops when you close the window.** Sessions and shells carry on, and are there when you open it again. After a restart of the computer, Claude sessions pick up their conversations.
 - **You see what needs you.** A session that asks a question or wants permission turns purple, and one key takes you to it.
-- **Sessions are kept by project.** Each project has its sessions, notes, a forum its agents post to, and a board. A main agent can plan a bigger job and start sessions under it.
+- **You can answer without reading back.** A session's question comes with an example, its options and the one it would pick. Your answer goes to the session, which carries on.
+
+  ![A question waits under a session: which recipes should come first in a search. ctrl+shift+d opens it with its options, enter sends the first one, there are 5 seconds to undo it, and then the agent gets the answer and carries on.](docs/images/answer.gif)
+
+- **Nothing stops when you close the window.** Sessions and shells carry on, and are there when you open it again. After a restart of the computer, Claude sessions pick up their conversations.
+
+  ![An agent is part-way through resizing 2400 photos. ctrl+b then d closes the window and leaves an empty shell. Typing inout opens it again: all 2400 are done, and the agent is asking to run its next command.](docs/images/close.gif)
+
+- **One box finds the rest.** Type a few letters of a session, a project, an action or a setting.
+
+  ![ctrl+alt+p opens a search box over the window. Typing frost leaves one session, Frost warnings in the Garden notes project, with an offer to ask Claude under it, and enter goes to the session.](docs/images/find.gif)
+
+- **Sessions are kept by project.** Each project has its sessions, notes, a forum its agents post to, and a board. For a bigger job, a project can have a main agent: a Claude that plans it and starts the other sessions.
 - **Any program works in a tab.** Claude Code gets the most from it. [Other agents](docs/agents.md), such as Codex, and plain shells work too.
 
 ## Install
@@ -32,11 +43,16 @@ This builds InOut, puts it at `~/.local/bin/inout` and connects it to Claude Cod
 5. For a bigger piece of work, open the main harness (`ctrl+b` then `space`) and tell it what you want. It makes a project and starts the sessions.
 6. Press `ctrl+b` then `d` to close the window. Everything keeps running. `inout` opens it again.
 
+![InOut's window: projects on the left, one project's sessions beside them with their state, and the open session on the right](docs/images/window.png)
+
+*The whole window, with a bigger made-up project open. Names such as 5K1 are ones a main agent gives the parts of a bigger job.*
+
 | What it does | Key | After `ctrl+b` |
 | --- | --- | --- |
 | New shell | `ctrl+t` | `t` |
 | New Claude | | `c` |
 | Go to what needs you | `ctrl+shift+g` | `g` |
+| Answer the open session's question | `ctrl+shift+d` | `i` |
 | Next / previous session | `ctrl+shift+n` / `ctrl+shift+p` | `n` / `p` |
 | Move between the lists and the terminal | `ctrl+shift` with an arrow | an arrow |
 | The main harness | `ctrl+shift+space` | `space` |

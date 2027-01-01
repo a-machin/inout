@@ -77,8 +77,10 @@ In code comments, A is the person using InOut.
 - **A test** that fails without it.
 - **Its docs.** Tests check that every key, setting and command in the docs is a real one, and that every key and setting is there. A setting's row is in [settings.md](docs/settings.md) and a key's in [keys.md](docs/keys.md).
 - **The [design guidelines](docs/design-guidelines.md)**, when it shows on screen. There's a list to go through at the end.
+- **New README pictures**, when it changes what they show. `scripts/gifs` records them all again from a real InOut in a throwaway, and `OUT=<folder> scripts/gifs <name>` records one somewhere else to look at first. Commit one only when it's right, as every version stays in the repo's history.
 - **A check on what it spends.** Anything that calls a model, starts a turn in a session or adds text to one goes through `internal/spend`, so that turning `tokenUse` down stops it, or makes it shorter or wait.
 - **Nothing slow in the window.** `internal/app` reads no files while it draws or takes a key.
+- **The website still being true**, when it changes something its mock-up shows. It's the `site` folder, and opening `site/index.html` in a browser is all it takes to try it. GitHub serves it from the `gh-pages` branch, which holds that folder and nothing else. A maintainer updates it with `new=$(git commit-tree main:site -m 'The website') && git push -f origin "$new:refs/heads/gh-pages"`, which makes that branch one commit of what's in `main`.
 - **Made-up names only** in code, tests, pictures and commits. This repo is public.
 - **Plain words**, in UK English, on screen and in the docs.
 

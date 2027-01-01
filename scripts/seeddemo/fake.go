@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ type scenario struct {
 
 // states are the states a scenario may start a session in. idle sends
 // nothing after SessionStart.
-var states = map[string]bool{"working": true, "needs-you": true, "done": true, "flagged": true, "idle": true}
+var states = map[string]bool{"working": true, "needs-you": true, "done": true, "flagged": true, "idle": true, "story": true}
 
 // parseScenario reads a seeded prompt. The state is up to the first colon
 // after "demo:" and the context after the last, so the tool can hold colons.
@@ -161,10 +162,11 @@ func writeTranscript(path string, pct int) error {
 // fake is the fake Claude: a running copy of this program called claude.
 type fake struct {
 	s     fakeSession
-	inout string    // the inout that runs hooks
-	out   io.Writer // the tab's terminal
-	dir   string    // where control files and transcripts live
-	tool  string    // the name of the tool last started, for a permission prompt's text
+	inout string          // the inout that runs hooks
+	out   io.Writer       // the tab's terminal
+	dir   string          // where control files and transcripts live
+	tool  string          // the name of the tool last started, for a permission prompt's text
+	goOn  chan<- struct{} // tells a story to go on, nil with none playing
 }
 
 // runFake is the program run as claude. `claude plugin ...` and `claude
@@ -186,6 +188,12 @@ func runFake(args []string, getenv func(string) string, home string) int {
 			fmt.Println("0.0.0 (seed-demo's fake Claude Code)")
 			return 0
 		}
+	}
+	if slices.Contains(args, "-p") {
+		// InOut asking a small Claude something: whether a decision reads
+		// clearly. OK is that it does.
+		fmt.Println(`{"result":"OK"}`)
+		return 0
 	}
 	state, tab := getenv("INOUT_STATE_DIR"), getenv("INOUT_TAB_ID")
 	realState := filepath.Join(home, ".local", "share", "inout")
@@ -231,6 +239,10 @@ func (f *fake) act(sc scenario) {
 	f.fire(f.s.sessionStart())
 	if sc.State == "idle" {
 		f.say("✻ Ready")
+		return
+	}
+	if sc.State == "story" {
+		f.story(sc)
 		return
 	}
 	prompt := strings.TrimSpace(sc.Prompt)
@@ -307,7 +319,7 @@ func (f *fake) flag(text string) {
 // listen acts on the control file seed-demo state writes, every pollEvery,
 // for ever: `needs-you [text]`, `flagged [text]`, `working [tool]`, `done`
 // `tool <name> <json>` (call an inout mcp tool) or `call <op> <json>` (make a
-// server call, see callFrom). The file is removed once read.
+// server call, see callFrom) and `go` (a story goes on). The file is removed once read.
 func (f *fake) listen() {
 	path := filepath.Join(f.dir, f.s.Tab+".cmd")
 	for {
@@ -345,6 +357,11 @@ func (f *fake) command(line string) {
 		f.callTool(text)
 	case "call":
 		f.call(text)
+	case "go":
+		select {
+		case f.goOn <- struct{}{}:
+		default: // no story, or it has been told
+		}
 	default:
 		f.say("(seed-demo: no such command " + verb + ")")
 	}

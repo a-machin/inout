@@ -1,0 +1,78 @@
+#!/bin/sh
+# Makes the README's GIFs again: a real InOut, in a throwaway of its own, with
+# stand-in Claude sessions and a made-up project. Each GIF is a scene in
+# scripts/seeddemo/stage.go, which says what happens and when.
+#
+#   scripts/gifs                 all of them, into docs/images
+#   scripts/gifs needs-you find  just those
+#   OUT=/tmp/try scripts/gifs    somewhere else, to look at first
+#
+# It needs vhs, ttyd and ffmpeg (brew install vhs brings all three). The font is
+# Menlo, or FONT=<name>, and the captions' is ffmpeg's own pick, or
+# CAPTION_FONT=<file>. Run it when the computer is quiet, or they stutter.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+for tool in vhs ttyd ffmpeg; do
+	command -v "$tool" >/dev/null || { echo "gifs: $tool isn't installed (brew install vhs brings it)" >&2; exit 1; }
+done
+out=${OUT:-$repo/docs/images}
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+[ $# -gt 0 ] || set -- needs-you answer close find
+
+work=$(mktemp -d /tmp/inout-gifs.XXXXXX)
+dir=
+clean() {
+	[ -z "$dir" ] || "$repo/scripts/throwaway" remove "$dir" >/dev/null || echo "gifs: $dir is still there" >&2
+	dir=
+}
+trap 'clean; rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+(cd "$repo" && go build -buildvcs=false -o "$work/seed-demo" ./scripts/seeddemo)
+
+for scene in "$@"; do
+	# Columns and rows, and the size of the letters in the captions.
+	case $scene in
+	needs-you) cols=148 rows=31 letters=62 ;;
+	*) cols=100 rows=31 letters=44 ;;
+	esac
+	length=$("$work/seed-demo" length "$scene")
+	# One throwaway each, as an answered decision can't be asked again.
+	dir=$("$repo/scripts/throwaway" new 2>/dev/null)
+	cp "$work/seed-demo" "$dir/b/seed-demo"
+	cp "$work/seed-demo" "$dir/b/claude"
+	rm -rf "$work/frames"
+	cat >"$work/scene.tape" <<-EOF
+		Output frames/
+		Set Shell bash
+		Set Framerate 10
+		Set FontSize 20
+		Set FontFamily "${FONT:-Menlo}"
+		Set LineHeight 1.0
+		Set Padding 16
+		Set Width $((cols * 1205 / 100 / 2 * 2 + 70))
+		Set Height $((rows * 24 + 44))
+		Set CursorBlink false
+		Set Theme { "name": "inout", "black": "#14151e", "red": "#f7768e", "green": "#9ece6a", "yellow": "#e5b567", "blue": "#6cb6ff", "magenta": "#c79bff", "cyan": "#4fc1c9", "white": "#d7d9e6", "brightBlack": "#969bb2", "brightRed": "#f7768e", "brightGreen": "#9ece6a", "brightYellow": "#e5b567", "brightBlue": "#6cb6ff", "brightMagenta": "#c79bff", "brightCyan": "#4fc1c9", "brightWhite": "#ffffff", "background": "#101118", "foreground": "#d7d9e6", "selection": "#2f3349", "cursor": "#d7d9e6" }
+		Hide
+		Type "exec $repo/scripts/throwaway run $dir seed-demo stage $scene"
+		Enter
+		Wait+Screen@180s /STAGE-READY/
+		Space
+		Sleep 2s
+		Show
+		Space
+		Sleep ${length}s
+		Hide
+		Space
+	EOF
+	echo "gifs: recording $scene" >&2
+	(cd "$work" && vhs scene.tape >"$work/vhs.log" 2>&1) || { cat "$work/vhs.log" "$dir/s/seed-demo.log" >&2; exit 1; }
+	clean
+	captions=$("$work/seed-demo" captions "$scene" "$letters" "$work")
+	ffmpeg -loglevel error -y -framerate 10 -i "$work/frames/frame-text-%05d.png" -framerate 10 -i "$work/frames/frame-cursor-%05d.png" \
+		-filter_complex "[0][1]overlay=format=rgb,format=rgb24,pad=iw+24:ih+24:12:12:color=0x101118,$captions,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+		-loop 0 "$out/$scene.gif"
+	ls -l "$out/$scene.gif" | awk '{ printf "gifs: %s, %.1f MB\n", $NF, $5 / 1000000 }' >&2
+done
