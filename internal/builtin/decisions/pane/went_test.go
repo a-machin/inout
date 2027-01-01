@@ -217,3 +217,40 @@ func TestANewPaneFindsTheDecisionInWhatWent(t *testing.T) {
 		t.Errorf("the page:\n%s", v)
 	}
 }
+
+// An answer taken back elsewhere at once takes the notice away with it.
+func TestTheNoticeGoesWhenItWaitsAgain(t *testing.T) {
+	clockAt(t)
+	m, s := openWith(t, &acts{}, "mine")
+	next, _ := m.Update(wentAs(s, "ready", answered(2)))
+	if got := next.(Model).status; !strings.Contains(got, "d31 was answered.") {
+		t.Fatalf("the notice: %q", got)
+	}
+	next, _ = next.Update(s)
+	eq(t, "the notice once it waits", next.(Model).status, "")
+}
+
+// A key pressed after it was answered doesn't lose the page's line as InOut starts
+// again.
+func TestANewPaneSaysTheOpenDecisionWasAnswered(t *testing.T) {
+	clockAt(t)
+	data, folder := t.TempDir(), t.TempDir()
+	snap := func(over ...func(*Decision)) Snapshot {
+		s := snapshot()
+		s.Decisions[0].Folder = folder
+		for _, f := range over {
+			f(&s.Decisions[0])
+		}
+		return s
+	}
+	m := placedPane(t, &acts{}, data, oldTab, "")
+	m, _ = m.Update(snap())
+	m = m.(Model).openDecision(snap().Decisions[0])
+	m, _ = m.Update(snap(state("ready"), answered(2)))
+	press(t, m, "y")
+	m = placedPane(t, &acts{}, data, newTab, oldTab)
+	m, _ = m.Update(snap(state("ready"), answered(2)))
+	if v := view(m); !strings.Contains(v, "› "+m.(Model).dv.dec.ID+" was answered.") {
+		t.Errorf("the page:\n%s", v)
+	}
+}
