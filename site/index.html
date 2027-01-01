@@ -35,22 +35,23 @@
   <section class="hero" aria-labelledby="h1">
     <h1 id="h1">Say what to build. <em>Decide</em> what matters.</h1>
     <p class="lead">InOut runs your coding agents in one terminal. A main agent plans the job with you, starts the sessions and keeps them moving. You're asked when it's yours to decide. The rest gets on without you.</p>
+    <div class="try">
+      <p class="note">Try it. This is a mock-up with made-up projects, and no agents are running.</p>
+      <div class="panel" id="build"><noscript>This part needs JavaScript.</noscript></div>
+    </div>
   </section>
 
-  <section class="build" aria-labelledby="h-build">
-    <h2 id="h-build" class="hidden">Try it: have something built</h2>
-    <div class="panel" id="build"><noscript>This part needs JavaScript.</noscript></div>
-    <p class="note">This page is a mock-up with made-up projects, and no agents are running. It works the way InOut does.</p>
+  <section class="build" aria-label="How main agents work">
     <dl class="three">
-      <div><dt>It splits the work</dt><dd>Each part gets a session of its own, and its own git worktree when it needs one. You see the split first, and nothing starts until you say go.</dd></div>
-      <div><dt>The sessions talk</dt><dd>What one settles goes in the project's forum, so the next builds on it. When a part is done, the main agent starts whatever was waiting for it.</dd></div>
+      <div><dt>It splits the work</dt><dd>Each part gets its own agent, and its own copy of the repo when it needs one. You see the split first, and nothing starts until you say go.</dd></div>
+      <div><dt>They tell each other</dt><dd>What one settles goes in the project's forum, so the next builds on it. When a part is done, the main agent starts whatever was waiting for it.</dd></div>
       <div><dt>You have the last word</dt><dd>Agents are told to ask before a push, a pull request, a deploy or a message to anybody.</dd></div>
     </dl>
   </section>
 
-  <section class="split" aria-labelledby="h-decide">
+  <section class="split band" aria-labelledby="h-decide">
     <div class="say">
-      <h2 id="h-decide">Questions you can answer cold.</h2>
+      <h2 id="h-decide">Questions that make sense on their own.</h2>
       <p>You've been away an hour and an agent asks "shall I go with the second approach?" What was the first?</p>
       <p>In InOut a question has to say what was checked, give an example, set out the options and pick one. If it doesn't, it goes back to the agent, not to you.</p>
     </div>
@@ -65,6 +66,7 @@
     </div>
     <div>
       <div class="panel" id="slide"></div>
+      <h3 class="also">And how they get your attention.</h3>
       <div class="panel" id="stuck"></div>
     </div>
   </section>
@@ -78,6 +80,8 @@
     </div>
   </section>
 
+  <p class="only-phone"><a href="https://github.com/a-machin/inout/blob/main/docs/images/window.png">See a picture of the whole window</a>, or open this page on a wide screen to play with it.</p>
+
   <section class="window" aria-labelledby="try">
     <h2 id="try">All of it, in one window.</h2>
     <p class="wide-p">Every project down the left, its sessions beside them, and the one you're in on the right. Click in it, or use InOut's own keys.</p>
@@ -90,10 +94,10 @@
     <p id="keys" class="keys"><kbd>ctrl+shift+g</kbd> goes to what needs you, <kbd>ctrl+shift+d</kbd> opens a question, <kbd>ctrl+alt+p</kbd> finds something and <kbd>ctrl+b</kbd> lists more. If your browser keeps one of those for itself, the ones after <kbd>ctrl+b</kbd> still work.</p>
   </section>
 
-  <section class="install" id="install" aria-labelledby="h-install">
+  <section class="install band" id="install" aria-labelledby="h-install">
     <h2 id="h-install">Put it to work.</h2>
     <div class="line">
-      <pre tabindex="0" aria-label="Install command"><code id="command">git clone https://github.com/a-machin/inout ~/.local/share/inout/source &amp;&amp; ~/.local/share/inout/source/scripts/setup</code></pre>
+      <pre tabindex="0" aria-label="Install command"><code id="command"><span>git clone</span> <span>https://github.com/a-machin/inout</span> <span>~/.local/share/inout/source</span> <span>&amp;&amp;</span> <span>~/.local/share/inout/source/scripts/setup</span></code></pre>
       <button type="button" id="copy" class="go" hidden>Copy</button>
     </div>
     <dl class="three">

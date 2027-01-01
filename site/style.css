@@ -48,18 +48,37 @@ section { padding-block: clamp(3.2rem, 8vw, 5.5rem); }
 .hero { padding-block: clamp(2.2rem, 7vw, 5rem) 1.6rem; }
 .lead { font-size: clamp(1.15rem, 2.2vw, 1.45rem); line-height: 1.45; max-width: 40rem; margin: 1.5rem 0 0; }
 .build { padding-top: 0; }
-.say p, .wide-p { max-width: 36rem; color: var(--muted); font-size: 1.125rem; }
+.build .three { margin-top: 0; }
+.say p, .wide-p { max-width: 36rem; font-size: 1.125rem; }
 .say h2, .wide-p { margin-bottom: 1.2rem; }
 h2 + .wide-p { margin-top: 1.2rem; }
-.note { color: var(--muted); font-size: .95rem; margin: .9rem 0 0; }
+.note { color: var(--muted); font-size: .95rem; margin: 0 0 1.3rem; }
+.try { margin-top: 1.8rem; min-width: 0; }
+.also { font: 700 1.25rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.04em; margin: 2.8rem 0 1.7rem; }
+.only-phone { padding: 0 1.15rem; max-width: 76rem; margin: 0 auto 3.5rem; }
+@media (min-width: 60rem) { .only-phone { display: none; } }
+/* A section on a colour of its own, out to the edges of the screen. */
+.band { background: var(--waits); box-shadow: 0 0 0 100vmax var(--waits); clip-path: inset(0 -100vmax); transition: background-color .35s, box-shadow .35s; margin-bottom: clamp(3.2rem, 8vw, 5.5rem); }
+.install.band { --waits: var(--accent); color: var(--background); margin-bottom: 0; }
+.install.band a, .install.band dt { color: inherit; }
+.install.band pre { color: var(--text); }
+.install.band #copy { background: var(--background); color: var(--text); border-color: var(--background); }
+.install.band :focus-visible { outline-color: var(--background); }
 .three { display: grid; gap: 1.6rem; margin: clamp(2.5rem, 6vw, 4rem) 0 0; }
 .three dt { font: 700 1rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.02em; margin-bottom: .35rem; }
-.three dd { margin: 0; color: var(--muted); max-width: 30rem; }
+.three dd { margin: 0; max-width: 30rem; }
 @media (min-width: 56rem) {
   .three { grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
   .split { display: grid; grid-template-columns: 5fr 7fr; gap: 4.5rem; align-items: start; }
   .say { position: sticky; top: 6rem; }
-  .hero h1 { max-width: 15ch; }
+  .split.band .say { position: static; }
+}
+@media (min-width: 68rem) {
+  .hero { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; column-gap: 4rem; padding-bottom: 4rem; }
+  .hero h1 { font-size: 5.1rem; }
+  .hero .lead { grid-row: 2; }
+  .hero .try { grid-area: 1 / 2 / 3 / 3; margin: .4rem 0 0; }
+  .hero .panel { min-height: 43rem; }
 }
 
 @media (max-width: 56rem) { .split .say { margin-bottom: 2.4rem; } }
@@ -98,16 +117,14 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .jobs button { display: flex; gap: .7rem; align-items: baseline; }
 .jobs button::before { content: ">"; color: var(--accent); font-weight: 700; }
 .jobs button[aria-pressed=true] { border-color: var(--accent); background: var(--open); }
-@media (min-width: 56rem) { .jobs { grid-template-columns: repeat(3, 1fr); } }
 #build .project { display: grid; gap: 0 2.5rem; margin-top: 1.2rem; }
-@media (min-width: 56rem) { #build .project { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 44rem) and (max-width: 67.9rem) { #build .project { grid-template-columns: 1fr 1fr; } }
 #build .head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; grid-column: 1 / -1; }
 #build .head b { font-size: 1.15em; color: var(--accent); }
 .parts { list-style: none; margin: 0 calc(var(--pad) * -.5); padding: 0; }
-.parts li { display: grid; grid-template-columns: 2rem 1fr auto; gap: 0 .5rem; align-items: baseline; padding: .5rem calc(var(--pad) * .5); border-radius: 7px; transition: background-color .5s; }
+.parts li { display: grid; grid-template-columns: 1fr auto; gap: 0 .8rem; align-items: baseline; padding: .5rem calc(var(--pad) * .5); border-radius: 7px; transition: background-color .5s; }
 .parts li.decides { background: var(--waits); animation: flash 1.2s; }
-.parts .what { grid-column: 2 / -1; color: var(--muted); min-height: 1.6em; }
-.parts .key { color: var(--muted); }
+.parts .what { grid-column: 1 / -1; color: var(--muted); min-height: 1.6em; }
 .posts { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
 .posts .by { font-weight: 700; }
 .asked { background: var(--waits); border-radius: 8px; padding: .8rem; margin-top: .6rem; display: grid; gap: .5rem; animation: rise .45s var(--ease); }
@@ -118,10 +135,16 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .foot button { background: none; }
 
 /* 2. A decision */
-.facts { margin: .8rem 0; display: grid; gap: .5rem; }
-.facts dt { color: var(--muted); font-size: .92em; }
+.facts { margin: .8rem 0; display: grid; gap: .6rem; }
+.facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
-@media (min-width: 40rem) { .facts { grid-template-columns: 7.5rem 1fr; } }
+.facts:not(.all) .rest { display: none; }
+#decide .fold { background: none; border: 0; color: var(--accent); padding: 0; margin: -.6rem 0 .3rem; text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 39.99rem) { .options button[aria-pressed=false] .extra { display: none !important; } }
+@media (min-width: 40rem) {
+  #decide .fold { display: none; }
+  .facts:not(.all) .rest, .facts > div { display: grid; grid-template-columns: 7.5rem 1fr; }
+}
 #decide .big { font-weight: 700; font-size: 1.2em; line-height: 1.4; }
 .options { display: grid; gap: .5rem; }
 #decide .options button { width: 100%; display: grid; grid-template-columns: 1.4rem 1fr; background: none; }
@@ -172,17 +195,20 @@ h2 + .wide-p { margin-top: 1.2rem; }
 .wearing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; margin-top: 2.5rem; align-items: start; }
 .wearing > * { min-width: 0; }
 @media (min-width: 56rem) { .wearing { grid-template-columns: 4fr 8fr; gap: 2.5rem; } }
-@media (max-width: 40rem) {
-  #picker { grid: auto auto / auto-flow 9.2rem; overflow-x: auto; margin-inline: -1.15rem; padding: .3rem 1.15rem 1rem; scroll-snap-type: x proximity; scroll-padding: 1.15rem; }
-  .swatch { scroll-snap-align: start; }
-}
 .swatch { position: relative; border: 2px solid var(--b); border-radius: 9px; background: var(--bg); color: var(--t); padding: .7rem; cursor: pointer; display: grid; gap: .6rem; font: 700 .78rem/1.3 var(--mono); font-stretch: 75%; letter-spacing: -.02em; transition: transform .25s var(--ease); }
 .swatch:hover { transform: translateY(-2px); }
 .swatch:has(:checked) { border-color: var(--a); box-shadow: 0 0 0 2px var(--a); }
 .swatch .lines { display: grid; gap: .35rem; }
 .swatch .lines i { height: .4rem; border-radius: 2px; }
 .swatch input, .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.swatch .name { display: flex; justify-content: space-between; gap: .4rem; min-height: 2.6em; align-items: end; }
+.swatch .name { display: flex; min-height: 2.6em; align-items: end; }
+@media (max-width: 56rem) { #worn { position: sticky; top: 4.4rem; z-index: 2; } }
+@media (max-width: 40rem) {
+  #picker { grid: auto / repeat(3, minmax(0, 1fr)); gap: .55rem; }
+  .swatch { padding: .55rem; gap: .4rem; font-size: .72rem; }
+  .swatch .lines { grid-template-columns: repeat(4, 1fr); gap: .25rem; }
+  .swatch .lines i { width: auto !important; height: .7rem; }
+}
 
 /* The window, for screens that have the room */
 .window { display: none; }
@@ -195,7 +221,8 @@ kbd { font: 400 .85em var(--mono); font-stretch: 75%; background: var(--cap); co
 .touch { display: none; }
 
 .install .line { display: grid; gap: .6rem; margin-top: 1.5rem; }
-.install pre { margin: 0; padding: 1.1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.install pre { margin: 0; overflow-x: auto; font-size: clamp(.69rem, 3.25vw, 1rem); padding: 1.1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; line-height: 1.6; white-space: normal; }
+.install pre span { display: inline-block; white-space: pre; }
 #copy { min-height: 3rem; border-radius: 9px; padding: 0 1.6rem; }
 @media (min-width: 56rem) { .install .line { grid-template-columns: 1fr auto; } }
 footer { display: flex; flex-wrap: wrap; gap: 0 1.4rem; padding-block: 1.5rem 6.5rem; border-top: 1px solid var(--border); }
@@ -203,7 +230,8 @@ footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
 /* The page's own bottom bar, which does what InOut's does. */
 #bar { position: fixed; z-index: 6; inset: auto 0 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 3.4rem; padding: .3rem max(1.15rem, calc((100vw - 73.7rem) / 2)) calc(.3rem + env(safe-area-inset-bottom)); background: var(--raised); border-top: 1px solid var(--border); font: 400 .82rem/1.3 var(--mono); font-stretch: 75%; animation: rise .4s var(--ease); transition: background-color .35s; }
-#bar-go { border: 0; background: var(--needs); color: var(--background); font-weight: 700; border-radius: 7px; min-height: 2.75rem; padding: 0 .9rem; }
+#bar-go { border: 1px solid var(--border); background: var(--button); color: var(--text); font-weight: 700; border-radius: 7px; min-height: 2.75rem; padding: 0 .9rem; }
+#bar-go.n { border-color: var(--needs); background: var(--needs); color: var(--background); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

@@ -9,7 +9,7 @@ Say what to build. Decide what matters. InOut runs your coding agents in one ter
 *InOut with a made-up project and stand-in agents. In InOut `^` is ctrl, `⇧` shift and `⌥` alt. The other pictures are of a narrower window, where the lists on the left shrink to a strip of symbols.*
 
 - **Main agents run the job.** Say what you want in a sentence. A small job gets one session. For a bigger one, a main agent shows you how it would split the work, and once you say go it starts a session for each part. They tell each other what they've settled in the project's forum, and the main agent starts the next part when the one before it is done.
-- **Questions you can answer cold.** A session's question says what it checked, gives an example, and sets out the options with the one it would pick. After you answer there are five seconds to undo it, and then the session carries on.
+- **Questions that make sense on their own.** A session's question says what it checked, gives an example, and sets out the options with the one it would pick. After you answer there are five seconds to undo it, and then the session carries on.
 
   ![A question waits under a session: which recipes should come first in a search. ctrl+shift+d opens it with its options, enter sends the first one, there are 5 seconds to undo it, and then the agent gets the answer and carries on.](docs/images/answer.gif)
 

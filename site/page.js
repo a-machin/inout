@@ -42,21 +42,21 @@
       parts: [
         { key: '1A', name: 'Keep recipes on the phone', now: ['Reading how recipes are saved', 'Writing the store', 'Running its tests'] },
         { key: '1B', name: 'The recipe pages', now: ['Drawing the list', 'Building the recipe page', 'Checking it on a small screen'] },
-        { key: '2A', name: 'Search by ingredient', after: '1A', now: ['Reading the store 1A made', 'Writing the search', 'Running every test'] }],
+        { key: '2A', name: 'Search by ingredient', after: '1A', now: ['Reading how recipes are kept', 'Writing the search', 'Running every test'] }],
       q: { title: 'What to show when a photo is missing', yes: ['A drawing of the dish', 'A plain space'] },
       posts: { contract: 'Recipes are saved on the phone first and sent on when there\'s signal.', done: 'The store is in, with tests. Search can use it.' } },
     { ask: 'Split the bills with my flatmates', name: 'Flat bills',
       parts: [
         { key: '1A', name: 'Who owes what', now: ['Reading how a bill is stored', 'Writing the sums', 'Testing odd pennies'] },
         { key: '1B', name: 'Adding a bill', now: ['Drawing the form', 'Building the form', 'Trying it by keyboard'] },
-        { key: '2A', name: 'Settling up', after: '1A', now: ['Reading the sums 1A made', 'Building the page', 'Running every test'] }],
+        { key: '2A', name: 'Settling up', after: '1A', now: ['Reading how the sums work', 'Building the page', 'Running every test'] }],
       q: { title: 'Who pays the odd penny', yes: ['Whoever added the bill', 'Each flatmate in turn'] },
       posts: { contract: 'Every amount is in whole pennies, never pounds.', done: 'The sums are in, with tests. Settling up can use them.' } },
     { ask: 'Warn me the evening before a frost', name: 'Garden notes',
       parts: [
         { key: '1A', name: 'Read the forecast', now: ['Comparing two forecasts', 'Writing the reader', 'Testing a missing day'] },
         { key: '1B', name: 'The list of plants', now: ['Drawing the list', 'Adding the tender ones', 'Trying it on a phone'] },
-        { key: '2A', name: 'The evening warning', after: '1A', now: ['Reading the forecast 1A made', 'Writing the warning', 'Running every test'] }],
+        { key: '2A', name: 'The evening warning', after: '1A', now: ['Reading what the forecast gives', 'Writing the warning', 'Running every test'] }],
       q: { title: 'When to send the warning', yes: ['Six in the evening', 'As soon as it\'s forecast'] },
       posts: { contract: 'A frost is two degrees or under, as the forecast is for the air and not the ground.', done: 'The forecast is in, with tests. The warning can use it.' } },
   ];
@@ -71,7 +71,7 @@
     due = [];
     posts = [];
     chosen = '';
-    parts = job.parts.map(p => ({ ...p, state: 'soon', line: p.after ? `Waits for ${p.after}` : 'Ready to start', shown: false }));
+    parts = job.parts.map(p => ({ ...p, state: 'soon', line: p.after ? 'Waits for the first part' : 'Ready to start', shown: false }));
     parts.forEach((p, n) => later(still.matches ? 0 : .9 + n * .5, () => { p.shown = true; }));
     later(still.matches ? 0 : 2.6, () => { phase = 'ready'; tell(`The main agent split it in three: ${job.parts.map(p => p.name).join(', ')}. Nothing starts until you say go.`); });
   }
@@ -88,7 +88,7 @@
     p.line = 'Done';
     if (parts.every(q => q.state === 'done')) later(.8, () => {
       phase = 'done';
-      post('main', 'status', 'All three parts are done and the tests pass. Nothing has been pushed. Tell me when you want it to be.');
+      post('Main agent', 'status', 'All three parts are done and the tests pass. Nothing has been pushed. Tell me when you want it to be.');
       tell(job.name + ' is finished.');
     });
   }
@@ -99,25 +99,25 @@
     const [a, b, c] = parts;
     later(.4, () => work(a, 9, () => {
       finish(a);
-      post('1A1', 'status', job.posts.done);
+      post(a.name, 'status', job.posts.done);
       later(1, () => work(c, 8, () => finish(c)));
     }));
     later(1, () => work(b, 5.5, () => {
       b.state = 'decides';
       b.line = 'Has a question for you';
       auto = false;
-      tell(`1B1 needs you: ${job.q.title}`);
+      tell(`${b.name} needs you: ${job.q.title}`);
     }));
-    later(4, () => post('1A1', 'contract', job.posts.contract));
+    later(4, () => post(a.name, 'decision', job.posts.contract));
   }
   function choose(i) {
     const b = partOf('1B');
     if (b.state !== 'decides') return;
     chosen = job.q.yes[i];
-    post('1B1', 'decision', `${job.q.title}: ${chosen.charAt(0).toLowerCase() + chosen.slice(1)}.`);
+    post(b.name, 'decision', `${job.q.title}: ${chosen.charAt(0).toLowerCase() + chosen.slice(1)}.`);
     b.now = [b.now[1], b.now[2], b.now[2]];
     work(b, 4, () => finish(b));
-    tell('1B1 has your answer and carries on.');
+    tell(b.name + ' has your answer and carries on.');
   }
   function drawBuild() {
     const asks = parts.find(p => p.state === 'decides'), busy = parts.filter(p => p.state === 'works').length;
@@ -127,16 +127,16 @@
       const shown = parts.filter(p => p.shown);
       out += `<div class="project"><p class="head"><b>${job.name}</b><span>${phase === 'plan' ? g('works') + ' planning' : phase === 'ready' ? 'the plan' : phase === 'done' ? g('done') + ' finished' : (busy ? `${g('works')} ${busy} working ` : '') + (asks ? `<span class="n">${g('decides')} 1 asks</span>` : '')}</span></p><div>` +
         `<h3>${phase === 'plan' || phase === 'ready' ? 'HOW IT WOULD SPLIT IT' : 'SESSIONS'}</h3><ul class="parts">` +
-        shown.map(p => `<li class="${p.state}"><span class="key">${p.key}</span><b>${p.name}</b>${g(p.state, { soon: 'not started', works: 'working', decides: 'needs you', done: 'finished' }[p.state])}<span class="what">${esc(p.line)}</span></li>`).join('') + '</ul>' + (asks ? `<div class="asked"><p>${g('decides')} <b>1B1 asks: ${job.q.title}</b></p><div class="two">${job.q.yes.map((y, i) => button('choose', i, `<b>${i + 1}</b> ${y}${i ? '' : ' <span class="d">Suggested</span>'}`)).join('')}</div></div>` : '') + '</div>';
+        shown.map(p => `<li class="${p.state}"><b>${p.name}</b>${g(p.state, { soon: 'not started', works: 'working', decides: 'needs you', done: 'finished' }[p.state])}<span class="what">${esc(p.line)}</span></li>`).join('') + '</ul>' + (asks ? `<div class="asked"><p>${g('decides')} <b>${job.q.title}?</b></p><div class="two">${job.q.yes.map((y, i) => button('choose', i, `<b>${i + 1}</b> ${y}${i ? '' : ' <span class="d">Suggested</span>'}`)).join('')}</div></div>` : '') + '</div>';
       if (phase !== 'plan' && phase !== 'ready') out += `<div><h3>FORUM</h3><ul class="posts">` + (posts.length ? posts.map(p => `<li><span class="by">${p.by}</span> <span class="m">${p.kind}</span><br>${esc(p.text)}</li>`).join('') : '<li class="m">The sessions post here as they go.</li>') + '</ul></div>';
-      if (phase === 'ready') out += `<div class="ready">${button('go', '', 'Go ahead', 'go')}<span class="m">Or tell it what to change.</span></div>`;
+      if (phase === 'ready') out += `<div class="ready">${button('go', '', 'Go ahead', 'go')}<span class="m">In InOut you can ask for changes first.</span></div>`;
       out += '</div>';
     }
-    if (auto) out += `<div class="foot">${button('pause', '', paused ? 'Play' : 'Pause')}</div>`;
+    if (auto) out += `<div class="foot">${button('pause', '', paused ? 'Play the demo' : 'Pause the demo')}</div>`;
     put(buildEl, out);
   }
   listen(buildEl, {
-    plan: i => { auto = false; paused = false; plan(+i); },
+    plan: i => { auto = false; paused = false; plan(+i); drawBuild(); const head = buildEl.querySelector('.head'); if (head.getBoundingClientRect().top > innerHeight * .55) head.scrollIntoView({ block: 'start' }); },
     go: () => { auto = false; paused = false; go(); }, choose: i => { auto = false; choose(+i); }, pause: () => { paused = !paused; },
   });
 
@@ -155,9 +155,10 @@
         { name: 'Delete them', does: 'I delete the full-size photos and keep the small copies.', plus: 'Less to store', why: "Not picked: they can't be brought back.", then: ['● Deleting the full-size photos. The small copies stay.', '● Bash(npm run photos:clean)'] }], pick: 0 },
   ];
   const decideEl = id('decide');
-  let card = 0, option = CARDS[0].pick, held = 0, state = 'open', lines = [], answered = false;
+  let all = false, card = 0, option = CARDS[0].pick, held = 0, state = 'open', lines = [];
   function open(n) {
     card = n;
+    all = false;
     state = 'open';
     // InOut picks nothing for you when it's hard to undo.
     option = CARDS[n].hard ? -1 : CARDS[n].pick;
@@ -172,7 +173,6 @@
   }
   function sent() {
     state = 'sent';
-    answered = true;
     const o = CARDS[card].options[option];
     lines = ['> You answered: ' + o.name];
     tell(`${CARDS[card].who} has your answer and carries on.`);
@@ -183,16 +183,16 @@
     decideEl.classList.toggle('calls', state === 'open');
     if (state === 'open') put(decideEl, title('Decisions · 1 waiting') +
       `<p>${g('decides')} <span class="n">${c.short}</span> <span class="m">from ${c.who}${c.hard ? ' · hard to undo' : ''}</span></p><p class="big">${c.title}</p>` +
-      `<dl class="facts">${c.facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="options">` +
-      c.options.map((o, i) => button('option', i, `<span>${i + 1}</span><span class="label">${o.name}${i === c.pick ? ' <span class="d">Suggested</span>' : ''}</span><span class="more"><span>${esc(o.does)}</span><span><span class="d">+</span> ${o.plus}</span><span class="m">${esc(o.why)}</span></span>`, '', `aria-pressed="${i === option}"`)).join('') +
-      `</div><div class="acts">${option < 0 ? '<span class="m">Pick one first. This can\'t be undone later.</span>' : button('send', '', `Send ${option + 1}`, 'go')}</div>`);
+      `<dl class="facts${all ? ' all' : ''}">${c.facts.map(([k, v]) => `<div class="${k === 'EXAMPLE' ? '' : 'rest'}"><dt>${k.charAt(0) + k.slice(1).toLowerCase()}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${all ? '' : button('all', '', 'What it checked', 'fold')}<div class="options">` +
+      c.options.map((o, i) => button('option', i, `<span>${i + 1}</span><span class="label">${o.name}${i === c.pick ? ' <span class="d">Suggested</span>' : ''}</span><span class="more"><span>${esc(o.does)}</span><span class="extra"><span class="d">+</span> ${o.plus}</span><span class="m extra">${esc(o.why)}</span></span>`, '', `aria-pressed="${i === option}"`)).join('') +
+      `</div><div class="acts">${option < 0 ? '<span class="m">Pick one first. This can\'t be undone later.</span>' : button('send', '', 'Send answer', 'go')}</div>`);
     else if (state === 'held') put(decideEl, title('Decisions') + `<div class="hold"><p class="big">${c.title}</p><p>You: <b>${c.options[option].name}</b></p>` +
       (still.matches ? '' : `<div class="track"><i style="transform:scaleX(${(held / 5).toFixed(3)})"></i></div>`) +
       `<div class="acts">${button('undo', '', 'Undo')}<span class="m">sending in ${Math.ceil(held)}s</span></div></div>`);
     else put(decideEl, title(c.who, g('works') + ' working') + `<div class="talk">${lines.map(l => `<div class="new">${esc(l)}</div>`).join('')}</div>` +
       (lines.length > c.options[option].then.length ? `<div class="acts">${button('open', 1 - card, card ? 'Back to the first one' : "Try one that's hard to undo")}</div>` : ''));
   }
-  listen(decideEl, { option: i => { option = +i; drawDecide(); }, send, undo: () => { state = 'open'; held = 0; tell('Undone. It waits for you again.'); drawDecide(); }, open: n => open(+n) });
+  listen(decideEl, { all: () => { all = true; drawDecide(); }, option: i => { option = +i; drawDecide(); }, send, undo: () => { state = 'open'; held = 0; tell('Undone. It waits for you again.'); drawDecide(); }, open: n => open(+n) });
 
   // ---- 3. How much a session decides, and how it tells you ----
 
@@ -236,7 +236,7 @@
   function drawStuck() {
     stuckEl.querySelector('.says').textContent = TELLS[how][1];
     const what = '<b class="n">' + g('decides') + ' Egg timer</b>', why = '<br>Which colour the bell should be';
-    stuckEl.querySelector('.screen').innerHTML = ['Photo upload', 'Egg timer', 'Login page', 'Weekly planner', 'Frost warnings', 'Shopping list', 'Search by ingredient'].map((n, i) =>
+    stuckEl.querySelector('.screen').innerHTML = ['Photo upload', 'Egg timer', 'Login page', 'Weekly planner', 'Frost warnings', 'Shopping list'].map((n, i) =>
       `<div class="row${i === 1 ? ' waits' : ''}">${g(i === 1 ? 'decides' : i === 4 ? 'done' : 'works')} ${n}</div>`).join('') +
       [`<div class="pop corner">${what} <span class="n">needs you</span></div>`, `<div class="pop card">${what}${why}</div>`, `<div class="pop box">${what}${why}<br><span class="m"><kbd>g</kbd> go to the session<br><kbd>x</kbd> dismiss it</span></div>`][how];
   }
@@ -253,7 +253,7 @@
   }
   const first = () => window.THEMES.find(t => t.id === (dark.matches ? 'dark' : 'light'));
   const order = [...window.THEMES].sort((a, b) => (a.light - b.light) * (dark.matches ? 1 : -1));
-  id('worn').innerHTML = title('Garden notes') + `<ul class="parts"><li class="works"><span class="key">1</span><b>Read the forecast</b>${g('works')}<span class="what">Testing a missing day</span></li><li class="decides"><span class="key">2</span><b>The evening warning</b>${g('decides')}<span class="what">Has a question for you</span></li><li class="done"><span class="key">3</span><b>The list of plants</b>${g('done')}<span class="what">Done, with tests</span></li></ul>`;
+  id('worn').innerHTML = title('Garden notes') + `<ul class="parts"><li class="works"><b>Read the forecast</b>${g('works')}<span class="what">Testing a missing day</span></li><li class="decides"><b>The evening warning</b>${g('decides')}<span class="what">Has a question for you</span></li><li class="done"><b>The list of plants</b>${g('done')}<span class="what">Done, with tests</span></li></ul>`;
   picker.setAttribute('role', 'radiogroup');
   picker.setAttribute('aria-label', 'Theme');
   picker.innerHTML = order.map(t => {
@@ -268,19 +268,17 @@
   // ---- The bar along the bottom ----
 
   const bar = id('bar'), barGo = id('bar-go');
-  let target = null;
   const seen = new Map();
   const watcher = new IntersectionObserver(es => { for (const e of es) seen.set(e.target, e.isIntersecting); inView = seen.get(buildEl) !== false; drawBar(); }, { threshold: .15 });
   function drawBar() {
     const busy = parts.filter(p => p.state === 'works').length, asks = parts.some(p => p.state === 'decides');
-    target = asks && !seen.get(buildEl) ? buildEl : !answered && state === 'open' && chosen && !seen.get(decideEl) && !seen.get(buildEl) && scrollY < decideEl.offsetTop ? decideEl : null;
-    bar.hidden = !(busy || asks) || (seen.get(buildEl) && !target);
+    bar.hidden = !(busy || asks) || !!seen.get(buildEl);
     if (bar.hidden) return;
-    put(id('bar-left'), busy ? `${g('works')} ${busy} working` : g('asks') + ' waiting for you');
-    barGo.hidden = !target;
-    put(barGo, target ? `${job.name} needs you` : '');
+    put(id('bar-left'), `<b>${job.name}</b> ${busy ? `${g('works')} ${busy} working` : ''}`);
+    put(barGo, asks ? 'Needs you' : 'Go to it');
+    barGo.className = asks ? 'n' : '';
   }
-  barGo.addEventListener('click', () => { if (!target) return; const to = target; to.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); });
+  barGo.addEventListener('click', () => { buildEl.querySelector('.head').scrollIntoView({ block: 'start' }); buildEl.focus({ preventScroll: true }); });
 
   // ---- The clock ----
 
@@ -314,7 +312,6 @@
   drawSlide();
   drawStuck();
   watcher.observe(buildEl);
-  watcher.observe(decideEl);
   // It plays by itself once, as far as the question, and then waits for you.
   if (!still.matches) setTimeout(() => { if (phase === 'pick') { auto = true; plan(0); } }, 1400);
 })();
