@@ -510,7 +510,7 @@ func (m Model) ownKey(k string) (next tea.Model, cmd tea.Cmd, ok bool) {
 		next, cmd = m.saveOwn(Action{Order: kinds.Suggested(len(d.Items)), Kept: keptOrder(d, m.orderNow())})
 		return next, cmd, true
 	case k == "enter":
-		if mustPick(d, m.dv.highlight, m.dv.own, m.orderNow()) {
+		if m.dv.onWent() || mustPick(d, m.dv.highlight, m.dv.own, m.orderNow()) {
 			return m, nil, true // the header says what to press
 		}
 		next, cmd = m.saveOwn(Action{Order: m.orderNow()})

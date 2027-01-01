@@ -493,6 +493,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case Disconnected:
 		m.have = false
 	case Snapshot:
+		half := m.halfWritten() // before the drafts are read again
 		if m.cfg.Strip {
 			if msg.Session != m.snap.Session || msg.Tab.ID != m.snap.Tab.ID {
 				m = m.leaveList()
@@ -526,8 +527,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.showDecision(ref)
 		}
 		if m.screen == screenDecision {
-			if d, ok := m.findDecision(m.dv.dec.Folder, m.dv.dec.ID); ok {
+			was := m.dv.dec
+			if d, ok := m.findNow(was.Folder, was.ID); ok {
 				m.dv.dec, m.dv.toShow = d, map[toShowAt]int{}
+				m = m.wentElsewhere(was, half)
 			}
 		}
 		return m.settle(), nil

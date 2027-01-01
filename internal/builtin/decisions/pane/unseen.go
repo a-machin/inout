@@ -234,6 +234,9 @@ func (m Model) answering() bool { return m.screen == screenDecision && !m.dv.cal
 func (m Model) changedUnder(before Model, msg tea.Msg) Model {
 	_, typing := before.activeField()
 	s, snapshot := msg.(Snapshot)
+	if snapshot && before.dv.went == "" && m.dv.went != "" && m.unseen.waits() {
+		return m // wentElsewhere has said why
+	}
 	if snapshot {
 		if s.View != "" && s.View != "open" || s.Session != before.snap.Session || s.Tab.ID != before.snap.Tab.ID {
 			if m.unseen.again && m.unseen.waits() {
