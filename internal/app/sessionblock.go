@@ -21,13 +21,13 @@ import (
 	"github.com/AaronMachin/inout/internal/spend"
 )
 
-// sessionMinRows and sessionSteadyMax are the block's height, border
-// included, at the least, and at the most while it hasn't the keys.
+// sessionMinRows is the height, border included, the block can always have when
+// it's open, and sessionOpenMax the most while it hasn't the keys.
 // sessionUsualMax is the most with them, before half of column 2 is more.
 const (
-	sessionMinRows   = 7
-	sessionUsualMax  = 11
-	sessionSteadyMax = 18
+	sessionMinRows  = 7
+	sessionUsualMax = 11
+	sessionOpenMax  = 18
 )
 
 // unbounded is a height no block's lines reach.
@@ -104,11 +104,11 @@ func (*sessionBlock) only(m *Model, tab string) bool {
 	return ok && one.ID == tab
 }
 
-// Rows is a line or two, and the rows of what the session asks. Open, it's three
-// eighths of column 2, between 7 and 18, whatever the block has to
-// say, so the rows above it stay put as A steps from session to session. While
-// it has the keys it grows to say more, up to half of column 2 (11 rows if that is more), and to its
-// close question's rows while that's up.
+// Rows is a line or two, the same for every session so that the list keeps its
+// height, and the rows of what one asks. Open, it's the rows it has something for,
+// up to three eighths of column 2 or 18, as the project's summary comes first.
+// While it has the keys that's up to half of column 2 (11 rows if that is more),
+// and its close question's rows while that's up.
 // The block doesn't show with Everything picked, as column 2 is all lists
 // then, nor in a window too narrow for both columns whole.
 func (b *sessionBlock) Rows(m *Model, w, avail int) int {
@@ -116,16 +116,16 @@ func (b *sessionBlock) Rows(m *Model, w, avail int) int {
 		return -1
 	}
 	b.sync(m)
-	if !b.whole(m) {
-		least := 2 // the same for each session, so the list keeps its height
-		if b.only(m, b.about(m)) {
-			least = 1
-		}
-		return max(len(b.summary(m, w-4, unbounded)), least) + 2
+	least := 2
+	if b.only(m, b.about(m)) {
+		least = 1
 	}
-	rows := min(max(avail*3/8, sessionMinRows), sessionSteadyMax)
-	if m.shell.focus == BlockSession {
-		rows = max(rows, min(len(b.summary(m, w-4, unbounded))+2, max(sessionUsualMax, avail/2)))
+	rows := max(len(b.summary(m, w-4, unbounded)), least) + 2
+	switch {
+	case m.shell.focus == BlockSession:
+		rows = min(rows, max(sessionUsualMax, avail/2))
+	case b.open:
+		rows = min(rows, max(avail*3/8, sessionMinRows), sessionOpenMax)
 	}
 	if b.asking {
 		if f, ok := b.facts(m); ok {

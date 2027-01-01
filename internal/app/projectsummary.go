@@ -23,19 +23,19 @@ import (
 
 // summaryRoom is the most rows, or things, each part of the summary has.
 type summaryRoom struct {
-	about, asked, needs, building, finished, next int
-	askedFirst                                    bool // the decisions go over how far it has got
+	about, asked, needs, building, doing, finished, next int
+	askedFirst                                           bool // the decisions go over how far it has got
 }
 
 // summaryRooms is the summary with all its rows, then in less and less room:
 // what has finished goes first, and what waits for the user stays.
 var summaryRooms = []summaryRoom{
-	{about: maxAboutRows, asked: 2, needs: 3, building: 3, finished: 3, next: 1},
-	{about: maxAboutRows, asked: 2, needs: 3, building: 3, finished: 1, next: 1},
-	{about: 3, asked: 2, needs: 3, building: 1, finished: 1, next: 1},
-	{about: 2, asked: 2, needs: 2, building: 1, finished: 1, next: 1},
-	{about: 2, asked: 1, needs: 1, building: 1, next: 1, askedFirst: true},
-	{about: 1, asked: 1, needs: 1, building: 1, askedFirst: true},
+	{about: maxAboutRows, asked: 2, needs: 3, building: 3, doing: 2, finished: 3, next: 1},
+	{about: maxAboutRows, asked: 2, needs: 3, building: 3, doing: 2, finished: 1, next: 1},
+	{about: 3, asked: 2, needs: 3, building: 1, doing: 1, finished: 1, next: 1},
+	{about: 2, asked: 2, needs: 2, building: 1, doing: 1, finished: 1, next: 1},
+	{about: 2, asked: 1, needs: 1, building: 1, doing: 1, next: 1, askedFirst: true},
+	{about: 1, asked: 1, needs: 1, building: 1, doing: 1, askedFirst: true},
 }
 
 // narrowSummary is the room it starts with beside the narrow projects list.
@@ -76,7 +76,7 @@ func (m *Model) summaryRows(p protocol.ProjectInfo, w, level int) []listRow {
 	}
 	rest := slices.Concat(got, asked, m.needsRows(agents, one, w, room.needs))
 	if one != nil {
-		rest = append(rest, doingRows(p, *one, w, now)...)
+		rest = append(rest, doingRows(p, *one, w, room.doing, now)...)
 	} else {
 		rest = append(rest, buildingRows(p, agents, w, room.building)...)
 	}
@@ -84,10 +84,7 @@ func (m *Model) summaryRows(p protocol.ProjectInfo, w, level int) []listRow {
 	if next := nextUp(p, one); next != "" && room.next > 0 {
 		rest = append(rest, summaryRow("", "Next: "+next, w))
 	}
-	switch {
-	case p.Main == "":
-		rest = append(rest, listRow{Kind: lrSummary, Left: "No main agent running.", Dim: true})
-	case len(rest) == 0 && one != nil:
+	if len(rest) == 0 && one != nil {
 		rest = append(rest, listRow{Kind: lrSummary, Left: "No plan yet", Dim: true})
 	}
 	rows = append(rows, rest...)
@@ -160,11 +157,12 @@ func (m *Model) askedRows(project string, agents []protocol.TabInfo, w, lines in
 	if held == nil {
 		return []listRow{summaryRow("◆", firstWhole(w-2, head+" for you", head), w)}
 	}
-	whose := ". Holding up " + shortName(*held) + ":"
+	who := shortName(*held)
+	words := []string{head + ". Holding up " + who + ":", head + ". Holding up " + who, head + ". " + who + " held up:", head + ":"}
 	if len(agents) == 1 {
-		whose = ". Holding it up:"
+		words = []string{head + ". Holding it up:", head + ":"}
 	}
-	rows := []listRow{summaryRow("◆", firstWhole(w-2, head+whose, head+". Holding up:", head+":"), w)}
+	rows := []listRow{summaryRow("◆", firstWhole(w-2, words...), w)}
 	for _, r := range wrapTo(cleanWhole(held.Stuck.Decision), w-2, lines) {
 		rows = append(rows, listRow{Kind: lrSummary, Left: "  " + r})
 	}
@@ -180,6 +178,9 @@ func shortName(t protocol.TabInfo) string {
 	return ansi.Truncate(cmp.Or(cleanWhole(t.Key), tabTitle(t)), 16, "…")
 }
 
+// needsNow reports whether t has a question or a flag up, at work or not.
+func needsNow(t protocol.TabInfo) bool { return asksUser(t) || t.NeedsYou != "" || t.Look != "" }
+
 // needsRows is the sessions that need the user for something other than a
 // decision, each with what for: most at most, the last saying how many more. The
 // one agent is left out while the Session block says it.
@@ -190,14 +191,14 @@ func (m *Model) needsRows(agents []protocol.TabInfo, one *protocol.TabInfo, w, m
 	type need struct{ symbol, name, what string }
 	var all []need
 	for _, t := range agents {
-		n := need{name: shortName(t) + " needs you"}
-		switch n.symbol, _ = stateBase(t, m.now()); n.symbol {
-		case "●", "✦":
+		n := need{symbol: "●", name: shortName(t) + " needs you"}
+		switch {
+		case needsNow(t):
 			if ask := cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look)); ask != "" {
 				n.what = ": " + ask
 			}
-		case "✗":
-			n.name, n.what = shortName(t), " "+stoppedText(t)
+		case t.State == "error":
+			n = need{"✗", shortName(t), " " + stoppedText(t)}
 		default:
 			continue
 		}
@@ -219,7 +220,7 @@ func buildingRows(p protocol.ProjectInfo, agents []protocol.TabInfo, w, most int
 	var names []string
 	main := false
 	for _, t := range agents {
-		if t.State != "working" || t.NeedsYou != "" {
+		if t.State != "working" || needsNow(t) {
 			continue
 		}
 		if t.ID == p.Main {
@@ -257,12 +258,26 @@ func activeStep(t protocol.TabInfo) (protocol.PlanStep, int) {
 // doingRows is what the one agent t of project p is on: its plan's step, else
 // what it last said it was doing, with how long ago that was and how much has
 // finished since.
-func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w int, now time.Time) []listRow {
-	if s, n := activeStep(t); n > 0 {
-		if t.State == "working" && t.NeedsYou == "" {
-			return []listRow{summaryRow("◌", cleanWhole(s.Text), w)}
+func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int, now time.Time) []listRow {
+	wrapped := func(symbol, text string) (rows []listRow) {
+		lead := ""
+		if symbol != "" {
+			lead = "  "
 		}
-		return []listRow{summaryRow("", "Step "+strconv.Itoa(n)+": "+cleanWhole(s.Text), w)}
+		for i, r := range wrapTo(text, w-len(lead), lines) {
+			if i == 0 {
+				rows = append(rows, listRow{Kind: lrSummary, Symbol: symbol, Left: r})
+				continue
+			}
+			rows = append(rows, listRow{Kind: lrSummary, Left: lead + r})
+		}
+		return rows
+	}
+	if s, n := activeStep(t); n > 0 {
+		if t.State == "working" && !needsNow(t) {
+			return wrapped("◌", cleanWhole(s.Text))
+		}
+		return wrapped("", "Step "+strconv.Itoa(n)+": "+cleanWhole(s.Text))
 	}
 	a := accountOf(t)
 	if a.Now == "" {
@@ -283,11 +298,7 @@ func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w int, now time.Time)
 			label += ", " + strconv.Itoa(since) + " finished since"
 		}
 	}
-	var rows []listRow
-	for _, r := range wrapTo(label+": "+a.Now, w, 2) {
-		rows = append(rows, listRow{Kind: lrSummary, Left: r})
-	}
-	return rows
+	return wrapped("", label+": "+a.Now)
 }
 
 // finishedRows is what finished last, newest first, most at most: cards and
