@@ -90,8 +90,13 @@ func (m *Model) decidesWords(t protocol.TabInfo) (decides, tells [2]string) {
 		s := decideStops[n-1]
 		decides = [2]string{strings.ToLower(s.name), s.short}
 	}
-	s := tellStops[tellsStop(m.tellsWith(&t))]
-	return decides, [2]string{map[string]string{"card": "card", "box": "popup box", "notice": "notification"}[s.short], s.short}
+	how := m.tellsWith(&t)
+	return decides, [2]string{tellsWord(how), tellStops[tellsStop(how)].short}
+}
+
+// tellsWord is how the user hears, in a row's words.
+func tellsWord(how string) string {
+	return map[string]string{"card": "card", "box": "popup box", "notice": "notification"}[tellStops[tellsStop(how)].short]
 }
 
 // decidesRow is the row that says both, in the fewest words that fit w, nil for

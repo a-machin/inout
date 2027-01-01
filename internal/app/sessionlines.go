@@ -79,15 +79,17 @@ const (
 	actDecisions
 	actClose
 	actKeep
-	actPoints   // opens the user's points
-	actRecord   // the session's record, which has all of the closing answers
-	actWaits    // opens what sessions are waiting for
-	actLoose    // opens its loose ends
-	actTour     // opens the tour of its change
-	actTokenUse // opens Settings on the token use setting
-	actDecides  // opens the two sliders
-	actStopBack // puts a slider back on what it follows
-	actStops    // the first stop of the sliders (decides.go); the rest follow it
+	actPoints          // opens the user's points
+	actRecord          // the session's record, which has all of the closing answers
+	actWaits           // opens what sessions are waiting for
+	actLoose           // opens its loose ends
+	actTour            // opens the tour of its change
+	actTokenUse        // opens Settings on the token use setting
+	actDecides         // opens the two sliders
+	actProjectDecides  // opens them on the project's
+	actProjectSettings // opens the project's settings page
+	actStopBack        // puts a slider back on what it follows
+	actStops           // the first stop of the sliders (decides.go); the rest follow it
 )
 
 // lineSeg is a piece of a line in one style.

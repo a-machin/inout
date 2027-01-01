@@ -2,10 +2,14 @@ package app
 
 // This file is the line in the bottom border of the decisions strip, and of the
 // Decisions tab and panel: how much the session there decides by itself, as the
-// slider it is, and whose setting that is. A click on a stop moves it, and the
-// rest of the line, and its key, open the two sliders (decides.go).
+// slider it is, whose setting that is and how the user hears it's stuck. For a
+// project's main agent it's the project's. A click on a stop moves it, the
+// right end opens the project's settings, and the rest of the line, and its key,
+// open the two sliders (decides.go).
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,20 +31,52 @@ const footAt = 3
 // tokensLow is whether InOut's token use is low.
 func (m *Model) tokensLow() bool { return m.set.TokenUse == string(spend.Low) }
 
+// runsProject is whether t is a project's main agent, so what's asked there about
+// how much is decided is about the project.
+func runsProject(t protocol.TabInfo) bool { return t.ProjectID != "" && t.Key == "main" }
+
+// ownSteps says how many of project's open sessions have a step of their own, ""
+// for none.
+func (m *Model) ownSteps(project string) string {
+	n := 0
+	for id := range m.decides.Tabs {
+		if t, ok := m.toastTab(id); ok && t.ProjectID == project && t.OtherAgent == "" && hasClaude(t) {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return " · 1 has its own"
+	}
+	return " · " + strconv.Itoa(n) + " have their own"
+}
+
 // decidesLine is the line for what about is, at most w cells, nil when there's
 // nothing to say or no room. named is that it says whose it is.
 func (m *Model) decidesLine(about protocol.TabAbout, w int, named bool) styledLine {
 	var step int
-	var from, who string
-	if t, ok := m.toastTab(about.Tab); ok && about.Tab != "" {
+	var from, who, own, tells string
+	project, name := about.Project, "Decides: "
+	fromAct := actDecides
+	t, open := m.toastTab(about.Tab)
+	open = open && about.Tab != ""
+	if open {
+		project = t.ProjectID
+	}
+	if open && !runsProject(t) {
 		n, f, ok := m.decidesFor(t)
 		if !ok {
 			return nil
 		}
-		step, from, who = n, f, m.whoOf(t)
-	} else if _, ok := m.settingsOf(about.Project); ok && m.decides != nil {
-		step, from = m.projectDecides(about.Project)
-		who = m.projectName(about.Project)
+		step, from, who, tells = n, f, m.whoOf(t), m.tellsWith(&t)
+		if _, has := m.decides.Tabs[t.ID]; !has && project != "" {
+			fromAct = actProjectDecides
+		}
+	} else if _, ok := m.settingsOf(project); (ok || open) && m.decides != nil {
+		step, from = m.projectDecides(project)
+		who, own, tells, name = "Project "+m.projectName(project), m.ownSteps(project), m.projectTells(project), "Project decides: "
 		if from == "the project's" {
 			from = ""
 		}
@@ -48,10 +84,10 @@ func (m *Model) decidesLine(about protocol.TabAbout, w int, named bool) styledLi
 		return nil
 	}
 	muted, text := lipgloss.NewStyle().Foreground(m.theme.Muted), lipgloss.NewStyle().Foreground(m.theme.Text)
-	lead := styledLine{{text: "Decides: ", style: text, act: actDecides}}
+	lead := styledLine{{text: name, style: text, act: actDecides}}
 	short := lead
 	if who = cleanWhole(who); named && who != "" {
-		lead = styledLine{{text: ansi.Truncate(who, 30, "…") + " decides: ", style: text, act: actDecides}}
+		lead = styledLine{{text: ansi.Truncate(who, 38, "…") + " decides: ", style: text, act: actDecides}}
 	}
 	var key styledLine
 	if k := m.rowKey(keys.Decides); k != "" {
@@ -69,23 +105,50 @@ func (m *Model) decidesLine(about protocol.TabAbout, w int, named bool) styledLi
 	}
 	words := func(s string, st lipgloss.Style) styledLine { return styledLine{{text: s, style: st, act: actDecides}} }
 	now := decideStops[step-1]
+	named4, lit := m.stopsLine(step-1, true), join(m.stopsLine(step-1, false), words(" "+now.name, text.Bold(true)))
+	whose := styledLine{{text: from, style: muted, act: fromAct}}
+	others := words(own, muted)
+	told := words(" · Tells you: "+tellsWord(tells), muted)
 	tries := []styledLine{
-		join(lead, m.stopsLine(step-1, true), words(from, muted), key),
-		join(lead, m.stopsLine(step-1, false), words(" "+now.name, text.Bold(true)), words(from, muted), key),
-		join(lead, m.stopsLine(step-1, false), words(" "+now.name, text.Bold(true)), key),
+		join(lead, named4, whose, others, told, key),
+		join(lead, named4, whose, others, key),
+		join(lead, lit, whose, others, told, key),
+		join(lead, lit, whose, others, key),
+		join(lead, lit, others, key),
+		join(short, lit, others),
 		join(short, m.stopsLine(step-1, false), words(" "+now.name, text.Bold(true))),
 		join(short, m.stopsLine(step-1, false), words(" "+now.short, text.Bold(true))),
 		m.stopsLine(step-1, false),
 	}
 	if m.tokensLow() {
-		tries = []styledLine{join(lead, words(settlesNothing, muted), key), join(short, words(settlesNothing, muted))}
+		tries = []styledLine{join(lead, words(settlesNothing, muted), told, key), join(lead, words(settlesNothing, muted), key), join(short, words(settlesNothing, muted))}
 	}
 	for _, l := range tries {
 		if ansi.StringWidth(l.text()) <= w {
-			return l
+			return m.withSettings(l, project, w)
 		}
 	}
 	return nil
+}
+
+// withSettings is l with the way into project's settings page at its right end,
+// w cells in all, or only l when there's no room or no project.
+func (m *Model) withSettings(l styledLine, project string, w int) styledLine {
+	if project == "" {
+		return l
+	}
+	var way styledLine
+	if k := m.rowKey(keys.ProjectSettings); k != "" && m.pageProject() == project { // else it goes to another's
+		way = styledLine{{text: k + " ", style: lipgloss.NewStyle().Foreground(m.theme.Focus), act: actProjectSettings}}
+	}
+	way = append(way, lineSeg{text: "project settings", style: lipgloss.NewStyle().Foreground(m.theme.Muted), act: actProjectSettings})
+	gap := w - ansi.StringWidth(l.text()) - ansi.StringWidth(way.text()) - 2
+	if gap < 1 {
+		return l
+	}
+	// The border runs on between them: withFoot gives what has no act its colour.
+	l = append(l, lineSeg{text: " " + strings.Repeat(m.theme.Edge.Bottom, gap) + " "})
+	return append(l, way...)
 }
 
 // stopsLine is the slider's four stops with the one at now lit, each with its
@@ -128,27 +191,35 @@ func (m *Model) withFoot(box string, foot styledLine, w int, focused bool) strin
 	if focused {
 		line = line.Foreground(m.theme.Focus)
 	}
+	foot = slices.Clone(foot)
+	for i := range foot {
+		if foot[i].act == actNone {
+			foot[i].style = line
+		}
+	}
 	fill := max(w-footAt-ansi.StringWidth(foot.text())-2, 0)
 	return box[:at+1] + line.Render(e.BottomLeft+e.Bottom) + " " + foot.render() + " " + line.Render(strings.Repeat(e.Bottom, fill)+e.BottomRight)
 }
 
 // pressDecides is a click on what a of the line for about: a stop moves the
-// slider there, and anything else opens both.
+// slider there, and anything else opens what it names.
 func (m *Model) pressDecides(about protocol.TabAbout, a lineAct) tea.Cmd {
-	_, ok := m.toastTab(about.Tab)
-	ofProject := about.Tab == "" || !ok
-	if a < actStops {
-		if ofProject {
-			return m.openProjectDecides(about.Project)
-		}
-		return m.openDecides(about.Tab)
+	f := &decidesFloat{project: about.Project, ofProject: true}
+	if t, ok := m.toastTab(about.Tab); ok && about.Tab != "" {
+		f.tab, f.project, f.ofProject = t.ID, t.ProjectID, runsProject(t)
 	}
-	f := &decidesFloat{tab: about.Tab, project: about.Project, ofProject: ofProject}
-	if ofProject {
-		f.tab = ""
+	switch {
+	case a >= actStops:
+		f.move(m, 0, int(a-actStops))
+		return nil
+	case a == actProjectSettings:
+		return m.openProjectSettings(f.project)
+	case a == actProjectDecides:
+		f.ofProject = true
+	case !f.ofProject:
+		return m.openDecides(f.tab)
 	}
-	f.move(m, 0, int(a-actStops))
-	return nil
+	return m.OpenFloatOver(f)
 }
 
 // dockDecides is the line for the strip in box, and what it's about.
@@ -210,7 +281,8 @@ func (m *Model) pressProgramDecides(id string, r Rect, e BlockMouse) (tea.Cmd, b
 }
 
 // openDecidesHere is the sliders' key: for what the Decisions float is showing
-// when that's open, else for the session the user is on.
+// when that's open, else for the session the user is on, or its project
+// when that's the main agent.
 func (m *Model) openDecidesHere() tea.Cmd {
 	id := ""
 	switch f := m.shell.float.(type) {
@@ -223,7 +295,10 @@ func (m *Model) openDecidesHere() tea.Cmd {
 	}
 	about, ok := m.programAbout(id)
 	if !ok {
-		return m.openDecides(m.aboutTab())
+		about = protocol.TabAbout{Tab: m.aboutTab()}
+		if t, ok := m.toastTab(about.Tab); !ok || !runsProject(t) {
+			return m.openDecides(about.Tab)
+		}
 	}
 	return m.pressDecides(about, actDecides)
 }
