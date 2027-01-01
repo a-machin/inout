@@ -131,6 +131,9 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 	} else {
 		got, err = s.actInWindow(from.ID, ask)
 	}
+	if got.Offered {
+		return actOffered, nil
+	}
 	unanswered := errors.Is(err, errNoAnswer)
 	if err == nil || unanswered {
 		s.logAnAct(from, ask, unanswered)
@@ -419,6 +422,9 @@ func (s *Server) actHistory(from store.TabRecord, pid int) string {
 	return strings.Join(out, "\n")
 }
 
+// actOffered is what an agent hears once the window offers what it asked for.
+const actOffered = "not yet: the user is in the middle of something, so nothing has moved. Their window's bottom bar now offers it on a key, for when they're ready. Don't ask again."
+
 // actInWindow has the window the user last typed in do ask, asking again for a
 // while when they're in the middle of something there. One that goes somewhere
 // also waits for a line half typed where their keys are, however long ago, or
@@ -447,6 +453,8 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 			in = s.halfTypedIn(w, caller)
 		}
 		ask.Unsent = in != ""
+		last := time.Now().After(until)
+		ask.Offer = goes && last
 		on := w.onNow()
 		got, err := s.askWindow(w, ask)
 		switch {
@@ -465,9 +473,9 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 				got.Undo = "act " + got.Undo
 			}
 			return got, nil
-		case time.Now().After(until) && got.Unsent:
+		case last && got.Unsent:
 			return got, fmt.Errorf("nothing was done: %s has something half typed or waiting to be sent, or a question for the user, and what they type next would go to the wrong place. Try again once they've sent, cleared or answered it", in)
-		case time.Now().After(until):
+		case last:
 			return got, errors.New("nothing was done: the user is in the middle of something in the window, such as typing, a question or the settings. Try again once they've finished")
 		}
 		time.Sleep(actRetry)
@@ -475,27 +483,29 @@ func (s *Server) actInWindow(caller string, ask protocol.Act) (protocol.Act, err
 }
 
 // mayGo waits, as an action that goes somewhere does, until the window can be
-// taken to tab id for the agent in tab caller, and is why it can't be. A window
-// that can't say is taken there, as it always was.
-func (s *Server) mayGo(caller, id string) error {
+// taken to tab id for the agent in tab caller, and is why it can't be. offered is
+// that the window has it on a key instead. A window that can't say is taken there,
+// as it always was.
+func (s *Server) mayGo(caller, id string) (offered bool, err error) {
 	w := s.lastUsed()
 	if w == nil {
-		return nil // goTo says so
+		return false, nil // goTo says so
 	}
 	w.mu.Lock()
 	takes, on := w.takesActs, w.focused
 	w.mu.Unlock()
 	if !takes || on == id || on == s.lookTab(id) {
-		return nil
+		return false, nil
 	}
-	got, err := s.actInWindow(caller, protocol.Act{Name: protocol.ActMayGo})
+	from, _ := s.tabs.listedRecord(caller)
+	got, err := s.actInWindow(caller, protocol.Act{Name: protocol.ActMayGo, Tab: id, By: tabTitle(from)})
 	switch {
 	case got.Why != "": // it's from a build that doesn't know the question
-		return nil
+		return false, nil
 	case errors.Is(err, errNoAnswer):
-		return errors.New("nothing was done: the window didn't answer")
+		return false, errors.New("nothing was done: the window didn't answer")
 	}
-	return err
+	return got.Offered, err
 }
 
 // halfTypedIn is the name of the tab that window w shows for its keys when

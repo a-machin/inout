@@ -40,6 +40,11 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	} else {
 		answer, cmd = m.act(a, known.Goes)
 	}
+	if answer.Busy && a.Offer && m.keepShow(a) {
+		answer = protocol.Act{Offered: true}
+	} else if known.Goes && answer.Why == "" && !answer.Busy {
+		m.toShow = wantShow{} // the user has been taken somewhere since
+	}
 	answer.Name = a.Name
 	if answer.Said != "" && (answer.Undo != "" || known.Goes || a.Name == acts.EvenPanes) && m.notice == "" {
 		m.notice = cleanLine(a.By) + ": " + answer.Said
