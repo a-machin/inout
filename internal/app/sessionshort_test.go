@@ -57,7 +57,7 @@ func TestSessionSummaryOpens(t *testing.T) {
 	if whole() {
 		t.Fatalf("it starts open:\n%s", sessionText(h))
 	}
-	h.press("ctrl+b", "O")
+	h.press("ctrl+b", "'")
 	if !whole() {
 		t.Fatalf("the key doesn't open it:\n%s", sessionText(h))
 	}
@@ -65,7 +65,7 @@ func TestSessionSummaryOpens(t *testing.T) {
 	if !whole() {
 		t.Errorf("the next session's is shut:\n%s", sessionText(h))
 	}
-	h.press("ctrl+b", "O")
+	h.press("ctrl+b", "'")
 	if whole() {
 		t.Error("the key doesn't shut it")
 	}

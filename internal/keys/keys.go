@@ -625,7 +625,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("c", "new Claude", NewClaudeTab),
 		on("C", "new, pick agent", NewAgentTab),
 		on("x r", "close, rename", CloseTab, RenameTab),
-		on("O X", "summary, clear notes", SessionSummary, ClearAgentNotes),
+		on("' X", "summary, clear notes", SessionSummary, ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
 		on("L k", "update, runaway", ReloadTab, StopPrograms),

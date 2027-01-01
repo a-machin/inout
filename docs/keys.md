@@ -161,7 +161,7 @@ These, and the keys named in the rest of these pages, are the ones InOut comes w
 | `C` | New session, pick the agent from a list, such as Codex |
 | `x` | Close the session |
 | `r` | Rename the session |
-| `O` | Show all of each session's summary under the sessions list, or go back to a line or two |
+| `'` | Show all of each session's summary under the sessions list, or go back to a line or two |
 | `X` | Clear the notes Claude has put in this session's summary |
 | `m` | Move the session (and those under it) to another project |
 | `<` / `>` | Move the session up / down |

@@ -55,7 +55,7 @@ The context Claude has used shows after it (`38%`). The figure comes from the se
 
 The Session block, under the sessions list, is a line or two on the open session, or on a harness while its row is highlighted: what it's doing, its step of how many, and how full its context is (`◌ working 9m · context 24%`), which is left out when it doesn't fit, as the session's row has it. A question or a flag shows whole. When it's the only one in its project, [the project's summary](projects.md#the-projects-summary) says what it's doing and the block doesn't say it again.
 
-Click the block, or go down to it from the end of the list, and it opens to say the rest. The prefix then `O` keeps it open for every session, and again closes it. Open, it has:
+Click the block, or go down to it from the end of the list, and it opens to say the rest. The prefix then `'` keeps it open for every session, and again closes it. Open, it has:
 
 - its state in words, with the tool it's running (`◌ working 2m · Edit text.go`)
 - how far its work has got and why (`Building: 3 files not committed, changed since its last tests`)

@@ -297,17 +297,29 @@ func doingRows(p protocol.ProjectInfo, t protocol.TabInfo, w, lines int, now tim
 		if ago := now.Sub(time.Unix(a.At, 0)); ago >= time.Minute {
 			label += ", " + workingFor(ago) + " ago"
 		}
-		since := 0
-		for _, f := range p.Finished {
-			if f.At > a.At {
-				since++
-			}
-		}
-		if since > 0 {
-			label += ", " + strconv.Itoa(since) + " finished since"
+		if since := finishedSince(p, a.At); since != "" {
+			label += ", " + since + " finished since"
 		}
 	}
 	return wrapped("", label+": "+a.Now)
+}
+
+// finishedSince is how many things finished in p after at, "" for none. Only the
+// last few are known here, so when they all did it's "3 or more".
+func finishedSince(p protocol.ProjectInfo, at int64) string {
+	n := 0
+	for _, f := range p.Finished {
+		if f.At > at {
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		return ""
+	case n == len(p.Finished) && n > 2:
+		return strconv.Itoa(n) + " or more"
+	}
+	return strconv.Itoa(n)
 }
 
 // finishedRows is what finished last, most at most: a card or a status post, with
